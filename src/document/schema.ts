@@ -61,6 +61,8 @@ const startSchema = z.object({
 
 const takeSchema = z.object({
   assetId: id,
+  /** What was actually spoken, to notice when the line has been rewritten since. */
+  text: z.string().max(2000),
   duration: seconds,
   /** Mouth shape changes, in order, timed from the start of the take. */
   mouth: z.array(z.object({ t: seconds, shape: z.enum(MOUTH_SHAPES) })),

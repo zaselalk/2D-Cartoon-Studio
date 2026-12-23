@@ -37,4 +37,6 @@ export const saveExport = (blob: Blob, name: string) =>
   call<{ path: string }>(`/api/save-export?name=${encodeURIComponent(name)}`, {
     method: 'POST', headers: { 'content-type': 'video/mp4' }, body: blob,
   });
+export const uploadAsset = (projectId: string, data: Blob, type: string) =>
+  call<{ file: string }>(`/api/projects/${projectId}/assets`, { method: 'POST', headers: { 'content-type': type }, body: data });
 export const assetUrl = (projectId: string, asset: Asset) => `/api/projects/${projectId}/assets/${asset.file}`;

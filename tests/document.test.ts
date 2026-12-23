@@ -4,7 +4,7 @@ import { projectSchema, type Clip, type Project, type Scene } from '../src/docum
 import { starterProject, syncTestProject } from '../src/document/templates';
 
 const options = { name: 'Test', shape: 'vertical', resolution: 1080 } as const;
-const take = (duration: number) => ({ assetId: 'a', duration, mouth: [] });
+const take = (duration: number) => ({ assetId: 'a', text: '', duration, mouth: [] });
 const line = (id: string, start: Clip['start'], versions: Extract<Clip, { type: 'dialogue' }>['versions']): Clip =>
   ({ id, type: 'dialogue', characterId: 'c', start, versions });
 const wave = (id: string, start: Clip['start']): Clip =>

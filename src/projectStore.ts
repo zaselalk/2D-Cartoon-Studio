@@ -6,10 +6,16 @@ export type SaveState = { kind: 'saved' } | { kind: 'saving' } | { kind: 'unsave
 
 const SAVE_AFTER_MS = 600;
 const RETRY_AFTER_MS = 5000;
+const MAX_UNDO = 200;
+/** Edits sharing a merge key within this time of each other undo as one. Drags have no limit. */
+const MERGE_MS = 1500;
 
 /** Holds the open project and writes every change to disk shortly after it happens. */
 export class OpenProject {
-  private state: { project: Project; save: SaveState };
+  private state: { project: Project; save: SaveState; canUndo: boolean; canRedo: boolean };
+  private past: Project[] = [];
+  private future: Project[] = [];
+  private lastMerge: { key: string; at: number } | null = null;
   private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private saving: Promise<void> | null = null;
@@ -19,7 +25,7 @@ export class OpenProject {
 
   /** `persistent: false` is for throwaway projects such as the sync test. */
   constructor(project: Project, readonly persistent = true) {
-    this.state = { project, save: { kind: 'saved' } };
+    this.state = { project, save: { kind: 'saved' }, canUndo: false, canRedo: false };
     this.revision = project.revision;
   }
 
@@ -29,10 +35,42 @@ export class OpenProject {
   };
   getState = () => this.state;
 
-  update(change: (project: Project) => Project): void {
-    const project = change(this.state.project);
-    if (project === this.state.project) return;
-    this.set({ project });
+  /**
+   * Applies an edit as one undo step. Give a run of small edits, such as a drag
+   * or typing in one box, the same `merge` key to undo them together. Every drag
+   * needs its own key, starting with `drag:`.
+   */
+  update(change: (project: Project) => Project, merge?: string): void {
+    const before = this.state.project;
+    const project = change(before);
+    if (project === before) return;
+    const now = Date.now();
+    const merged = merge !== undefined && this.lastMerge?.key === merge
+      && (merge.startsWith('drag:') || now - this.lastMerge.at < MERGE_MS);
+    if (!merged) this.past = [...this.past.slice(1 - MAX_UNDO), before];
+    this.future = [];
+    this.lastMerge = merge === undefined ? null : { key: merge, at: now };
+    this.replace(project);
+  }
+
+  undo(): void {
+    const project = this.past.pop();
+    if (!project) return;
+    this.future.push(this.state.project);
+    this.lastMerge = null;
+    this.replace(project);
+  }
+
+  redo(): void {
+    const project = this.future.pop();
+    if (!project) return;
+    this.past.push(this.state.project);
+    this.lastMerge = null;
+    this.replace(project);
+  }
+
+  private replace(project: Project): void {
+    this.set({ project, canUndo: this.past.length > 0, canRedo: this.future.length > 0 });
     if (!this.persistent) return;
     this.dirty = true;
     if (this.state.save.kind === 'error' && this.state.save.conflict) return;

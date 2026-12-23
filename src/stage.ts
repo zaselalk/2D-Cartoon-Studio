@@ -1,7 +1,7 @@
 import { autoDetectRenderer, Container, Graphics, ImageSource, Sprite, Texture, type Renderer } from 'pixi.js';
 import { makeBackdrop, type Backdrop } from './backgrounds';
 import type { Project, Scene } from './document/schema';
-import { backgroundRect, evaluate } from './evaluate';
+import { backgroundRect, evaluate, type CameraPose } from './evaluate';
 import { formatOf, type Format } from './project';
 import { Puppet } from './puppet';
 import { assetUrl } from './api';
@@ -76,10 +76,11 @@ export class Stage {
   }
   private latest: Project | null = null;
 
-  render(t: number): void {
+  /** `heldCamera` keeps the view still while something is dragged in the preview. */
+  render(t: number, heldCamera?: CameraPose): void {
     if (!this.project || this.destroyed) return;
     const pose = evaluate(this.project, t);
-    const { camera } = pose;
+    const camera = heldCamera ?? pose.camera;
     const { viewWidth, viewHeight } = this.format;
     this.world.scale.set(camera.zoom);
     this.world.position.set(viewWidth / 2 - camera.x * camera.zoom, viewHeight / 2 - camera.y * camera.zoom);

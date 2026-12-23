@@ -71,8 +71,8 @@ describe('evaluate', () => {
     const base = withClips([{
       id: 'l', type: 'dialogue', characterId: '', start: { at: 1 },
       versions: {
-        en: { text: 'hi', take: { assetId: 'a', duration: 1, mouth: [{ t: 0, shape: 'D' }, { t: 0.5, shape: 'F' }] } },
-        fr: { text: 'salut', take: { assetId: 'b', duration: 1, mouth: [{ t: 0, shape: 'A' }] } },
+        en: { text: 'hi', take: { assetId: 'a', text: 'hi', duration: 1, mouth: [{ t: 0, shape: 'D' }, { t: 0.5, shape: 'F' }] } },
+        fr: { text: 'salut', take: { assetId: 'b', text: 'salut', duration: 1, mouth: [{ t: 0, shape: 'A' }] } },
       },
     }]);
     const mouth = (p: Project, t: number) => evaluate(p, t).characters[0].face.mouth;
