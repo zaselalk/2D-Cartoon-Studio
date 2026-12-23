@@ -10,8 +10,10 @@ export interface Call {
   /** Name of the service, for messages. */
   service: string;
   url: string;
-  /** Sent as a bearer token and kept out of every error message. */
+  /** Kept out of every error message. */
   key?: string;
+  /** Header that carries the key. Without one it is sent as a bearer token. */
+  keyHeader?: string;
   /** Sent as JSON; its presence makes the request a POST. */
   body?: unknown;
   timeoutMs?: number;
@@ -42,7 +44,8 @@ async function readAll(response: Response): Promise<Buffer> {
 function explanation(body: Buffer): string {
   const text = body.toString('utf8');
   try {
-    const data = JSON.parse(text);
+    // Google sometimes wraps its errors in a list.
+    const data = [JSON.parse(text)].flat()[0];
     const found = data?.error?.message ?? data?.error ?? data?.message ?? data?.detail;
     return typeof found === 'string' ? found : '';
   } catch {
@@ -65,7 +68,7 @@ function describe(service: string, status: number, reason: string): string {
   }
 }
 
-export async function call({ service, url, key, body, timeoutMs = 60_000, signal }: Call): Promise<Answer> {
+export async function call({ service, url, key, keyHeader, body, timeoutMs = 60_000, signal }: Call): Promise<Answer> {
   const hide = (text: string) => (key ? text.replaceAll(key, '…') : text);
   for (let attempt = 1; ; attempt += 1) {
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -75,7 +78,7 @@ export async function call({ service, url, key, body, timeoutMs = 60_000, signal
       response = await fetch(url, {
         method: body === undefined ? 'GET' : 'POST',
         headers: {
-          ...(key ? { authorization: `Bearer ${key}` } : {}),
+          ...(key ? (keyHeader ? { [keyHeader]: key } : { authorization: `Bearer ${key}` }) : {}),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -96,7 +99,10 @@ export async function call({ service, url, key, body, timeoutMs = 60_000, signal
       await sleep(wait, undefined, { signal }).catch(() => { throw new HttpError(499, 'Cancelled.'); });
       continue;
     }
-    throw new ProviderError(response.status, hide(describe(service, response.status, explanation(answer))));
+    const reason = explanation(answer);
+    // Google answers 400 for a wrong key.
+    const status = /API key (not valid|expired)/i.test(reason) ? 401 : response.status;
+    throw new ProviderError(status, hide(describe(service, status, reason)));
   }
 }
 

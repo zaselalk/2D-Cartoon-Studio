@@ -33,6 +33,8 @@ export interface ConnectionInfo {
   builtIn: boolean;
 }
 
+export interface VoiceInfo { id: string; name?: string; note?: string }
+
 export interface ModelInfo {
   id: string;
   name: string;
@@ -42,7 +44,7 @@ export interface ModelInfo {
   /** Text: replies can be held to a schema. Undefined when unknown. */
   structured?: boolean;
   /** Speech: voices on offer. Undefined when the provider does not list them. */
-  voices?: string[];
+  voices?: VoiceInfo[];
   /** Speech: file formats and whether word times come with the sound. */
   formats?: string[];
   wordTimes?: boolean;

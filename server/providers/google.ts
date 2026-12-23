@@ -1,0 +1,134 @@
+/** Google AI Studio: Gemini models through Google's Interactions API. */
+import type { AiKind, ModelInfo, VoiceInfo } from '../../src/ai/types.ts';
+import { ProviderError } from '../errors.ts';
+import { callJson } from './http.ts';
+import { asAudio, asImage } from './media.ts';
+import type { Connection, ProviderAdapter } from './types.ts';
+
+const SERVICE = 'Google AI Studio';
+
+/** The voices every speech model has, with Google's own one-word descriptions. */
+const STUDIO_VOICES: VoiceInfo[] = Object.entries({
+  Zephyr: 'Bright', Puck: 'Upbeat', Charon: 'Informative', Kore: 'Firm', Fenrir: 'Excitable', Leda: 'Youthful', Orus: 'Firm',
+  Aoede: 'Breezy', Callirrhoe: 'Easy-going', Autonoe: 'Bright', Enceladus: 'Breathy', Iapetus: 'Clear', Umbriel: 'Easy-going',
+  Algieba: 'Smooth', Despina: 'Smooth', Erinome: 'Clear', Algenib: 'Gravelly', Rasalgethi: 'Informative', Laomedeia: 'Upbeat',
+  Achernar: 'Soft', Alnilam: 'Firm', Schedar: 'Even', Gacrux: 'Mature', Pulcherrima: 'Forward', Achird: 'Friendly',
+  Zubenelgenubi: 'Casual', Vindemiatrix: 'Gentle', Sadachbia: 'Lively', Sadaltager: 'Knowledgeable', Sulafat: 'Warm',
+}).map(([id, note]) => ({ id, note }));
+
+/** Speech models from before the voice library know only the studio voices. */
+const hasLibrary = (model: string) => !/^gemini-(2\.5|3\.1)-/.test(model);
+
+/** Google lists every model together, so what one is for has to be read from its name. */
+function kindOf(model: string): AiKind | null {
+  if (/embedding|live|transcribe|translate|robotics|computer-use|decision|native-audio|omni/.test(model)) return null;
+  if (!/^(gemini|gemma)-/.test(model)) return null;
+  if (/-tts/.test(model)) return 'speech';
+  return /-image|nano-banana/.test(model) ? 'image' : 'text';
+}
+
+/** Everything of one type that the model produced, leaving out its thinking. */
+function outputs(data: any, type: 'text' | 'audio' | 'image'): any[] {
+  const found = (data.steps ?? []).filter((s: any) => s.type === 'model_output').flatMap((s: any) => s.content ?? []).filter((c: any) => c.type === type);
+  if (data.status === 'incomplete' && type === 'text') {
+    throw new ProviderError(200, 'The model ran out of room before finishing its answer. Try another model.');
+  }
+  if (found.length === 0) {
+    const reason = String(data.errors?.[0]?.message ?? data.errors?.[0]?.code ?? '').slice(0, 300);
+    throw new ProviderError(200, `${SERVICE} sent no ${type === 'text' ? 'answer' : type === 'audio' ? 'sound' : 'picture'}.${reason ? ` It said: ${reason}` : ' Try again or pick another model.'}`);
+  }
+  return found;
+}
+
+/** `base` is replaceable so that tests can stand in for the real service. */
+export function googleAiStudio(base = 'https://generativelanguage.googleapis.com/v1beta'): ProviderAdapter {
+  const to = (connection: Connection, path: string, signal: AbortSignal) =>
+    ({ service: SERVICE, url: base + path, key: connection.config.apiKey, keyHeader: 'x-goog-api-key', signal });
+
+  /** `store: false` asks Google not to keep a copy of the request and its answer. */
+  const interact = (connection: Connection, body: object, timeoutMs: number, signal: AbortSignal) =>
+    callJson({ ...to(connection, '/interactions', signal), body: { ...body, store: false }, timeoutMs });
+
+  async function voiceLibrary(connection: Connection, signal: AbortSignal): Promise<VoiceInfo[]> {
+    const listed: any[] = [];
+    let page = '';
+    // The limit only guards against a list that never ends.
+    for (let i = 0; i < 10; i += 1) {
+      const data = await callJson(to(connection, `/voices?page_size=1000${page && `&page_token=${encodeURIComponent(page)}`}`, signal));
+      listed.push(...(data.voices ?? []));
+      page = data.next_page_token ?? '';
+      if (!page) break;
+    }
+    const studio = new Set(STUDIO_VOICES.map((v) => v.id));
+    const describe = (v: any): VoiceInfo => ({
+      id: v.id, name: v.display_name || v.id, note: [v.gender, v.accent, v.language_code, v.persona].flat().filter(Boolean).join(', '),
+    });
+    const usable = listed.filter((v) => typeof v?.id === 'string' && !studio.has(v.id));
+    return [
+      ...usable.filter((v) => v.type !== 'prebuilt').map((v) => ({ ...describe(v), note: 'Your own voice' })),
+      ...STUDIO_VOICES,
+      ...usable.filter((v) => v.type === 'prebuilt').map(describe),
+    ];
+  }
+
+  return {
+    info: {
+      id: 'google',
+      label: 'Google AI Studio',
+      about: 'Gemini models straight from Google: writing, voices and pictures. Has a free tier.',
+      fields: [{
+        key: 'apiKey', label: 'API key', kind: 'secret', required: true,
+        help: 'Create one at aistudio.google.com/apikey. On the free tier, Google may use what you send to improve its products.',
+      }],
+    },
+
+    async test(connection, signal) {
+      await callJson({ ...to(connection, '/models?pageSize=1', signal), timeoutMs: 20_000 });
+      return 'Connected.';
+    },
+
+    async listModels(connection, kind, signal) {
+      const { models = [] } = await callJson(to(connection, '/models?pageSize=1000', signal));
+      const wanted: ModelInfo[] = models
+        .map((m: any) => ({ id: String(m.name).replace(/^models\//, ''), name: m.displayName }))
+        .filter((m: any) => kindOf(m.id) === kind)
+        .map((m: any) => ({ id: m.id, name: m.name || m.id, ...(kind === 'text' && m.id.startsWith('gemini-') ? { structured: true } : {}) }));
+      if (kind !== 'speech' || wanted.length === 0) return wanted;
+      // The studio voices always work, so the library is a bonus rather than a must.
+      const library = wanted.some((m) => hasLibrary(m.id)) ? await voiceLibrary(connection, signal).catch(() => STUDIO_VOICES) : STUDIO_VOICES;
+      return wanted.map((m) => ({ ...m, voices: hasLibrary(m.id) ? library : STUDIO_VOICES }));
+    },
+
+    async generateText(connection, { model, messages, schema }, signal) {
+      const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+      const data = await interact(connection, {
+        model,
+        ...(system ? { system_instruction: system } : {}),
+        input: messages.filter((m) => m.role !== 'system').map((m) => ({
+          type: m.role === 'assistant' ? 'model_output' : 'user_input', content: [{ type: 'text', text: m.content }],
+        })),
+        ...(schema ? { response_format: { type: 'text', mime_type: 'application/json', schema: schema.schema } } : {}),
+      }, 240_000, signal);
+      const text = outputs(data, 'text').map((c) => c.text ?? '').join('');
+      if (!text.trim()) throw new ProviderError(200, `${SERVICE} sent an empty answer. Try again or pick another model.`);
+      return { text, usd: null };
+    },
+
+    async generateSpeech(connection, { model, voice, text }, signal) {
+      const data = await interact(connection, {
+        model, input: text, response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: voice ?? 'Kore' }] },
+      }, 180_000, signal);
+      const sound = outputs(data, 'audio').at(-1);
+      return { ...asAudio(SERVICE, Buffer.from(sound.data ?? '', 'base64'), sound.mime_type ?? ''), usd: null };
+    },
+
+    async generateImage(connection, { model, prompt, aspectRatio, references = [] }, signal) {
+      const data = await interact(connection, {
+        model,
+        input: [{ type: 'text', text: prompt }, ...references.map((r) => ({ type: 'image', mime_type: r.type, data: r.data.toString('base64') }))],
+        response_format: { type: 'image', aspect_ratio: aspectRatio },
+      }, 300_000, signal);
+      return { ...asImage(SERVICE, Buffer.from(outputs(data, 'image').at(-1).data ?? '', 'base64')), usd: null };
+    },
+  };
+}

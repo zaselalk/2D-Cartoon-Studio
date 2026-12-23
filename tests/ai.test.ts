@@ -9,6 +9,7 @@ import { Ai } from '../server/ai';
 import { createApi } from '../server/index';
 import { ProjectStore } from '../server/projects';
 import { demo, sampleOf } from '../server/providers/demo';
+import { googleAiStudio } from '../server/providers/google';
 import { openAiCompatible } from '../server/providers/openaiCompatible';
 import { openRouter } from '../server/providers/openrouter';
 import { SettingsStore } from '../server/settings';
@@ -17,7 +18,7 @@ import { starterProject } from '../src/document/templates';
 
 const KEY = 'sk-secret-1234567890';
 
-interface Seen { method: string; path: string; auth?: string; body: any }
+interface Seen { method: string; path: string; auth?: string; googleKey?: string; body: any }
 type Reply = { status?: number; headers?: Record<string, string>; body: unknown };
 
 let root: string;
@@ -45,7 +46,7 @@ beforeEach(async () => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const text = Buffer.concat(chunks).toString();
-    const request = { method: req.method!, path: req.url!, auth: req.headers.authorization, body: text ? JSON.parse(text) : undefined };
+    const request = { method: req.method!, path: req.url!, auth: req.headers.authorization, googleKey: req.headers['x-goog-api-key'] as string | undefined, body: text ? JSON.parse(text) : undefined };
     seen.push(request);
     res.on('close', () => { if (!res.writableEnded) onHangUp(); });
     const reply = answer(request);
@@ -55,7 +56,7 @@ beforeEach(async () => {
     res.end(raw || typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body));
   });
   serviceUrl = addressOf(service);
-  const api = createApi(root, { settingsFolder, providers: [openRouter(serviceUrl), openAiCompatible, demo] });
+  const api = createApi(root, { settingsFolder, providers: [openRouter(serviceUrl), googleAiStudio(serviceUrl), openAiCompatible, demo] });
   studio = await listen((req, res) => void api(req, res));
   base = addressOf(studio);
 });
@@ -183,7 +184,7 @@ describe('OpenRouter', () => {
       { id: 'a', name: 'A', free: false, structured: true, price: '$2 in, $10 out per million tokens' },
       { id: 'b', name: 'B', free: true, structured: false, price: 'Free' },
     ]);
-    expect(await models('speech')).toMatchObject([{ id: 's', voices: ['amy'], formats: ['pcm'], wordTimes: true }]);
+    expect(await models('speech')).toMatchObject([{ id: 's', voices: [{ id: 'amy' }], formats: ['pcm'], wordTimes: true }]);
     expect(await models('image')).toEqual([{ id: 'i', name: 'I', references: 3 }]);
     const asked = seen.length;
     await models('text');
@@ -263,6 +264,74 @@ describe('OpenRouter', () => {
     answer = withModels(() => { setTimeout(() => stop.abort(), 20); return undefined; });
     await expect(send('POST', '/ai/try', { job: 'writer', choice: { connection: id, model: 'm' } }, stop.signal)).rejects.toThrow();
     await hungUp;
+  });
+});
+
+describe('Google AI Studio', () => {
+  const connectGoogle = () => connect('google');
+  const run = async (job: string, extra = {}) =>
+    send('POST', '/ai/try', { job, choice: { connection: await connectGoogle(), model: 'gemini-x', ...extra } });
+  const done = (...content: object[]) => ({ body: { status: 'completed', steps: [{ type: 'thought', content: [{ type: 'text', text: 'hmm' }] }, { type: 'model_output', content }] } });
+  const listed = (rest: (r: Seen) => Reply | undefined) => (r: Seen) => (r.method === 'GET' ? { body: { models: [] } } : rest(r));
+
+  it('sends the key the way Google wants and recognises a wrong one', async () => {
+    const id = await connectGoogle();
+    answer = () => ({ body: { models: [] } });
+    expect((await send('POST', `/ai/connections/${id}/test`)).body.message).toMatch(/Connected/);
+    expect(seen[0]).toMatchObject({ googleKey: KEY, auth: undefined });
+    expect(seen[0].path).not.toContain(KEY);
+    answer = () => ({ status: 400, body: { error: { code: 400, message: 'API key not valid. Please pass a valid API key.' } } });
+    expect((await send('POST', `/ai/connections/${id}/test`)).body.error).toMatch(/did not accept the key/);
+  });
+
+  it('sorts models by what they are for, with voices from the library', async () => {
+    const id = await connectGoogle();
+    const names = ['gemini-helium', 'gemma-4-31b-it', 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts', 'gemini-nano-banana-3', 'gemini-3-pro-image',
+      'gemini-embedding-2', 'gemini-live-1', 'gemini-3.5-transcribe', 'imagen-4.0-generate', 'lyria-4', 'gemini-robotics-er-2-preview'];
+    const pages: Record<string, object> = {
+      '/voices?page_size=1000': { voices: [{ type: 'prompted', id: 'voice_1', display_name: 'Ogre' }, { type: 'prebuilt', id: 'Puck' }], next_page_token: 'p 2' },
+      '/voices?page_size=1000&page_token=p%202': { voices: [{ type: 'prebuilt', id: 'lib-1', display_name: 'Nora', gender: 'female', language_code: 'en-GB' }] },
+    };
+    answer = (r) => ({ body: pages[r.path] ?? { models: names.map((n) => ({ name: `models/${n}`, displayName: n.toUpperCase() })) } });
+    const models = async (kind: string) => (await send('GET', `/ai/connections/${id}/models?kind=${kind}`)).body;
+    expect(await models('text')).toEqual([{ id: 'gemini-helium', name: 'GEMINI-HELIUM', structured: true }, { id: 'gemma-4-31b-it', name: 'GEMMA-4-31B-IT' }]);
+    expect((await models('image')).map((m: any) => m.id)).toEqual(['gemini-nano-banana-3', 'gemini-3-pro-image']);
+    const [current, older] = await models('speech');
+    expect(current.voices).toHaveLength(32);
+    expect(current.voices[0]).toEqual({ id: 'voice_1', name: 'Ogre', note: 'Your own voice' });
+    expect(current.voices.at(-1)).toEqual({ id: 'lib-1', name: 'Nora', note: 'female, en-GB' });
+    expect(older.voices).toHaveLength(30);
+  });
+
+  it('asks for text held to a schema, and not to be stored', async () => {
+    answer = listed(() => done({ type: 'text', text: '{"line":' }, { type: 'text', text: '"Beep!"}' }));
+    expect((await run('writer')).body).toEqual({ kind: 'text', text: 'Beep!', usd: null });
+    expect(seen.at(-1)).toMatchObject({ path: '/interactions', body: {
+      model: 'gemini-x', store: false, system_instruction: expect.any(String), input: [{ type: 'user_input' }],
+      response_format: { type: 'text', mime_type: 'application/json', schema: { type: 'object' } },
+    } });
+  });
+
+  it('does speech and pictures', async () => {
+    const wav = Buffer.from('RIFF\0\0\0\0WAVE', 'latin1').toString('base64');
+    answer = listed((r) => (r.body.response_format.type === 'audio'
+      ? done({ type: 'audio', mime_type: 'audio/wav', data: wav }) : done({ type: 'text', text: 'Here!' }, { type: 'image', mime_type: 'image/png', data: PNG.toString('base64') })));
+    expect((await run('voice', { voice: 'Puck' })).body).toEqual({ kind: 'speech', type: 'audio/wav', data: wav, usd: null });
+    expect(seen.at(-1)!.body.generation_config).toEqual({ speech_config: [{ voice: 'Puck' }] });
+    expect((await run('background')).body).toMatchObject({ kind: 'image', data: PNG.toString('base64') });
+    expect(seen.at(-1)!.body.response_format).toEqual({ type: 'image', aspect_ratio: '9:16' });
+  });
+
+  it('explains why nothing came back, and waits out rate limits', async () => {
+    answer = listed(() => ({ body: { status: 'failed', steps: [], errors: [{ code: 'image_safety', message: 'Blocked for safety.' }] } }));
+    expect((await run('background')).body.error).toBe('Google AI Studio sent no picture. It said: Blocked for safety.');
+    answer = listed(() => ({ status: 400, body: [{ error: { code: 400, message: 'API key not valid.' } }] }));
+    expect((await run('background')).body.error).toMatch(/did not accept the key.*API key not valid/);
+    answer = listed(() => ({ body: { status: 'incomplete', steps: [{ type: 'model_output', content: [{ type: 'text', text: '{"li' }] }] } }));
+    expect((await run('writer')).body.error).toMatch(/ran out of room/);
+    let refusals = 1;
+    answer = listed(() => (refusals-- > 0 ? { status: 429, headers: { 'retry-after': '0' }, body: { error: { code: 'rate_limit_exceeded', message: 'slow' } } } : done({ type: 'text', text: '{"line":"ok"}' })));
+    expect((await run('writer')).body.text).toBe('ok');
   });
 });
 

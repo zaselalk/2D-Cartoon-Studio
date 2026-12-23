@@ -69,10 +69,10 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
         return models.map((m): ModelInfo => {
           const can = m.output_modalities?.[0]?.supported_parameters ?? {};
           const free = isFree(listed.get(m.id)?.pricing);
-          const voices = can.voice?.values ?? listed.get(m.id)?.supported_voices;
+          const voices: string[] | undefined = can.voice?.values ?? listed.get(m.id)?.supported_voices;
           return {
             id: m.id, name: m.name, free, price: free ? 'Free' : undefined,
-            voices: voices?.length ? voices : undefined,
+            voices: voices?.length ? voices.map((v) => ({ id: v })) : undefined,
             formats: can.response_format?.values,
             wordTimes: !!can.timestamp_granularities?.values?.includes('word'),
           };

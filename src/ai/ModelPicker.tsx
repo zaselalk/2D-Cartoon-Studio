@@ -20,7 +20,7 @@ export function ModelPicker({ ai, job, value, sample, onChange }: {
 
   const pickModel = (id: string, from = connection) => {
     const voices = models?.find((m) => m.id === id)?.voices;
-    const voice = kind !== 'speech' ? undefined : !voices || (value.voice && voices.includes(value.voice)) ? value.voice : voices[0];
+    const voice = kind !== 'speech' ? undefined : !voices || (value.voice && voices.some((v) => v.id === value.voice)) ? value.voice : voices[0]?.id;
     setPartial(null);
     onChange({ connection: from, model: id, ...(voice ? { voice } : {}) });
   };
@@ -51,7 +51,7 @@ export function ModelPicker({ ai, job, value, sample, onChange }: {
         {kind === 'speech' && model && (
           <Combobox
             key={`${connection}/${model}`} label="Voice" value={value.voice ?? ''} placeholder={info?.voices ? 'Choose a voice' : 'Voice name'}
-            options={(info?.voices ?? []).map((v) => ({ id: v, label: v }))}
+            options={(info?.voices ?? []).map((v) => ({ id: v.id, label: v.name ?? v.id, note: v.note }))}
             onPick={(voice) => onChange({ ...value, voice })}
           />
         )}

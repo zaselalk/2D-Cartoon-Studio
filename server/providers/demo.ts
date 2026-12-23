@@ -102,7 +102,7 @@ export const demo: ProviderAdapter = {
   test: async () => 'Always ready. The demo works offline.',
   listModels: async (_connection, kind) => [{
     id: 'demo', name: 'Demo', free: true, price: 'Free', structured: true,
-    ...(kind === 'speech' ? { voices: Object.keys(PITCHES), wordTimes: true } : {}),
+    ...(kind === 'speech' ? { voices: Object.keys(PITCHES).map((v) => ({ id: v })), wordTimes: true } : {}),
   }],
   generateText: async (_connection, { schema }) =>
     ({ text: schema ? JSON.stringify(sampleOf(schema.schema)) : 'This text comes from the demo, not from AI.', usd: 0 }),
