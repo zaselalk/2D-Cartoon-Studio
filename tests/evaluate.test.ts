@@ -19,6 +19,12 @@ const walk = (id: string, at: number, duration: number, toX: number): Clip =>
   ({ id, type: 'action', characterId: '', action: 'walkTo', toX, start: { at }, duration });
 
 describe('evaluate', () => {
+  it('fades between scenes, but never opens on black', () => {
+    const p = starterProject({ name: 'T', shape: 'vertical', resolution: 1080 });
+    expect(evaluate(p, layoutProject(p).scenes[1].start).fade).toBe(1);
+    expect(evaluate({ ...p, scenes: p.scenes.toReversed() }, 0).fade).toBe(0);
+  });
+
   it('gives the same picture for the same time, in any order', () => {
     const project = starterProject({ name: 'T', shape: 'vertical', resolution: 1080 });
     const { frameCount } = layoutProject(project);

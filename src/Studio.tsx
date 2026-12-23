@@ -81,7 +81,7 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
     if (!('sceneId' in next)) return;
     const placed = layoutProject(open.getState().project).scenes.find((s) => s.scene.id === next.sceneId);
     if (!placed) return;
-    const visibleFrom = placed.start + (placed.scene.transition === 'fade' ? Math.min(FADE_IN, placed.duration / 2) : 0);
+    const visibleFrom = placed.start + (placed.start > 0 && placed.scene.transition === 'fade' ? Math.min(FADE_IN, placed.duration / 2) : 0);
     const inScene = currentScene(open, player).scene.id === next.sceneId;
     if (!inScene || (next.kind === 'scene' && player.getTime() < visibleFrom)) player.seek(visibleFrom);
   }, [open, player, setSelection]);

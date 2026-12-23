@@ -216,7 +216,15 @@ dialog::backdrop { background: #0b0a0eb8; }
   .vertical .people { display: flex; flex-wrap: wrap; }
   .vertical .people button { padding: 5px 10px 5px 7px; }
 }
-@media (max-width: 760px) {
+@media (max-width: 860px) {
+  .editor { grid-template-columns: 158px minmax(0, 1fr) 218px; gap: 0 8px; }
+  .thumb { max-width: 50px; }
+  .tools > * { padding: 4px 8px 4px 6px; }
+}
+@media (max-width: 860px) and (min-width: 601px) {
+  .home-columns { grid-template-columns: 280px minmax(0, 1fr); gap: 24px; }
+}
+@media (max-width: 600px) {
   .home-columns { grid-template-columns: minmax(0, 1fr); }
   .editor { height: auto; display: flex; flex-direction: column; gap: 10px; }
   .top { flex-wrap: wrap; padding-top: 8px; }

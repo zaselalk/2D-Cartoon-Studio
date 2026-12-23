@@ -394,7 +394,8 @@ const FADE = 0.35;
 
 function fadeAt(scenes: PlacedScene[], current: PlacedScene, local: number): number {
   const next = scenes[scenes.indexOf(current) + 1];
-  const fadeIn = current.scene.transition === 'fade' ? 1 - ramp(local, 0, FADE) : 0;
+  // The opening scene follows nothing, and a cartoon should not start on a black picture.
+  const fadeIn = current !== scenes[0] && current.scene.transition === 'fade' ? 1 - ramp(local, 0, FADE) : 0;
   const fadeOut = next?.scene.transition === 'fade' ? ramp(local, current.duration - FADE, current.duration) : 0;
   return Math.max(fadeIn, fadeOut);
 }
