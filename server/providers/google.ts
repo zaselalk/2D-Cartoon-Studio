@@ -92,7 +92,7 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
       const wanted: ModelInfo[] = models
         .map((m: any) => ({ id: String(m.name).replace(/^models\//, ''), name: m.displayName }))
         .filter((m: any) => kindOf(m.id) === kind)
-        .map((m: any) => ({ id: m.id, name: m.name || m.id, ...(kind === 'text' && m.id.startsWith('gemini-') ? { structured: true } : {}) }));
+        .map((m: any) => ({ id: m.id, name: m.name || m.id, ...(kind === 'text' && m.id.startsWith('gemini-') ? { structured: true } : {}), ...(kind === 'image' ? { references: 1 } : {}) }));
       if (kind !== 'speech' || wanted.length === 0) return wanted;
       // The studio voices always work, so the library is a bonus rather than a must.
       const library = wanted.some((m) => hasLibrary(m.id)) ? await voiceLibrary(connection, signal).catch(() => STUDIO_VOICES) : STUDIO_VOICES;

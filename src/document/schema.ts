@@ -85,7 +85,12 @@ const takeSchema = z.object({
   mouth: z.array(z.object({ t: seconds, shape: z.enum(MOUTH_SHAPES) })),
 });
 
-const lineVersionSchema = z.object({ text: z.string().max(2000), take: takeSchema.optional() });
+const lineVersionSchema = z.object({
+  text: z.string().max(2000),
+  take: takeSchema.optional(),
+  /** For a translation: the words it was made from, to notice when those have changed since. */
+  source: z.string().max(2000).optional(),
+});
 
 const clipBase = { id, start: startSchema };
 const clipSchema = z.discriminatedUnion('type', [
@@ -151,9 +156,31 @@ const sceneSchema = z.object({
   /** Seconds, or null to end shortly after the last clip. */
   duration: z.number().min(0.5).max(600).nullable(),
   transition: z.enum(['cut', 'fade']),
+  /** What the place looks like, for painting its background. */
+  place: z.string().max(1000).optional(),
 });
 
 const languageSchema = z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/);
+
+/** What was said and by whom, before it is staged. Line and scene ids carry over to the finished scenes. */
+const scriptSchema = z.object({
+  title: z.string().max(80),
+  characters: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(500), look: lookSchema })),
+  scenes: z.array(z.object({
+    id,
+    title: z.string().max(200),
+    place: z.string().max(1000),
+    lines: z.array(z.object({ id, characterId: id, text: z.string().max(2000) })),
+  })),
+});
+
+/** How far a cartoon made from an idea has come. The idea itself is the project's `brief`. */
+const storySchema = z.object({
+  step: z.enum(['idea', 'script', 'storyboard', 'voices', 'done']),
+  tone: z.string().max(200),
+  seconds: z.number().min(5).max(300),
+  script: scriptSchema.nullable(),
+});
 
 export const projectSchema = z.object({
   version: z.literal(SCHEMA_VERSION),
@@ -174,6 +201,8 @@ export const projectSchema = z.object({
   music: z.object({ assetId: id, volume: z.number().min(0).max(1) }).nullable(),
   /** Models for this cartoon only. Jobs left out use the choice for all cartoons. */
   ai: z.partialRecord(z.enum(AI_JOBS), aiChoiceSchema).optional(),
+  /** Only for cartoons started from an idea. */
+  story: storySchema.optional(),
   /** What AI requests have cost. `usd` is null when the provider does not say. */
   spending: z.array(z.object({ at: z.string(), job: z.string(), model: z.string(), usd: z.number().nullable() })),
   /** Adds the beeps and flashes the export check measures. */
@@ -190,6 +219,8 @@ export type Asset = z.infer<typeof assetSchema>;
 export type MouthShape = (typeof MOUTH_SHAPES)[number];
 export type Expression = (typeof EXPRESSIONS)[number];
 export type Shot = (typeof SHOTS)[number];
+export type Script = z.infer<typeof scriptSchema>;
+export type Story = z.infer<typeof storySchema>;
 export type AiJob = (typeof AI_JOBS)[number];
 export type AiChoice = z.infer<typeof aiChoiceSchema>;
 export type BackgroundName = (typeof BACKGROUNDS)[number];

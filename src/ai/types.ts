@@ -73,4 +73,6 @@ export interface AiRunRequest {
   /** Words to speak or picture to paint. Left out, a short sample is used. */
   input?: string;
   aspectRatio?: string;
+  /** File of an earlier picture in the project whose style to match, for models that can. */
+  reference?: string;
 }

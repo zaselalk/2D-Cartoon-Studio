@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "setup:lipsync": "node scripts/get-rhubarb.mjs"
   },
   "dependencies": {
     "mediabunny": "^1.66.8",

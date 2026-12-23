@@ -1,0 +1,250 @@
+import { describe, expect, it } from 'vitest';
+import type { ScriptReply, StoryboardReply } from '../src/ai/replies';
+import { mouthFromLoudness, speechEnd, wavOf } from '../src/ai/speech';
+import { missingItems } from '../src/ai/work';
+import { demoStory } from '../server/providers/demoStory';
+import { setLineText, updateCharacter, updateScene } from '../src/document/edit';
+import { layoutProject } from '../src/document/layout';
+import { type ClipOf, type Project, projectSchema } from '../src/document/schema';
+import { applyScene, applyScript, applyStoryboard, describeScene, plainScript, setScript } from '../src/document/storyboard';
+import {
+  addLanguage, allLines, applyTranslation, editMouth, linesToTranslate, linesToVoice, moveMouth, placesOf, referencePicture, removeLanguage, setPainting, setTake,
+  shapeAt, showLanguage, splitMouth,
+} from '../src/document/takes';
+import { starterProject, storyProject } from '../src/document/templates';
+import { evaluate } from '../src/evaluate';
+import { OpenProject } from '../src/projectStore';
+
+const OPTIONS = { name: 'Untitled cartoon', shape: 'vertical', resolution: 1080 } as const;
+const SCRIPT = demoStory('script', {}) as ScriptReply;
+const scripted = (p: Project = storyProject(OPTIONS)) => applyScript(p, SCRIPT, 'en');
+const directions = (p: Project) => demoStory('storyboard', { ...plainScript(p.story!.script!), shape: p.shape }) as StoryboardReply;
+const staged = (p = scripted(), change: (r: StoryboardReply) => void = () => {}) => {
+  const reply = directions(p);
+  change(reply);
+  return applyStoryboard(p, reply);
+};
+const sound = (id: string) => ({ id, kind: 'audio' as const, file: `${id}.wav`, name: id });
+const voiced = (p: Project, clipId: string, language = 'en') => {
+  const { scene, clip } = allLines(p).find((l) => l.clip.id === clipId)!;
+  const { text } = clip.versions[language];
+  return setTake(p, scene.id, clipId, language, sound(`s-${clipId}`), { assetId: `s-${clipId}`, text, duration: 2, mouth: [{ t: 0, shape: 'X' }, { t: 0.5, shape: 'D' }, { t: 1, shape: 'B' }] });
+};
+/** A saved project has to survive its own checks and be drawable. */
+const usable = (p: Project) => {
+  expect(projectSchema.safeParse(p).error).toBeUndefined();
+  for (let t = 0; t < layoutProject(p).duration; t += 0.5) evaluate(p, t);
+  return p;
+};
+
+describe('script', () => {
+  it('names an untitled cartoon, but keeps a name that was chosen', () => {
+    expect(scripted().name).toBe(SCRIPT.title);
+    expect(scripted({ ...storyProject(OPTIONS), name: 'Mine' }).name).toBe('Mine');
+  });
+
+  it('copes with odd colours, repeated people and unknown speakers', () => {
+    const reply = structuredClone(SCRIPT);
+    Object.assign(reply.characters[0], { skin: 'brown', hair: 'ABC', top: 'F2B632' });
+    reply.characters.push({ ...reply.characters[0], name: ' pip ' });
+    reply.scenes[0].lines.push({ character: 'Nobody', text: 'Hi' });
+    const { script } = usable(applyScript(storyProject(OPTIONS), reply, 'en')).story!;
+    expect(script!.characters).toHaveLength(2);
+    expect(script!.characters[0].look).toMatchObject({ hair: '#aabbcc', top: '#f2b632', height: 0.68 });
+    expect(script!.scenes[0].lines).toHaveLength(3);
+  });
+
+  it('keeps the ids of what a rewrite leaves alone', () => {
+    const before = scripted();
+    const reply = structuredClone(SCRIPT);
+    reply.scenes[0].lines[1].text = 'Something new.';
+    const after = applyScript(before, reply, 'en');
+    const ids = (p: Project) => p.story!.script!.scenes[0].lines.map((l) => l.id);
+    expect(after.story!.script!.characters.map((c) => c.id)).toEqual(before.story!.script!.characters.map((c) => c.id));
+    expect(ids(after)[0]).toBe(ids(before)[0]);
+    expect(ids(after)[1]).not.toBe(ids(before)[1]);
+  });
+});
+
+describe('storyboard', () => {
+  it('stages every line in order without overlaps', () => {
+    for (const shape of ['vertical', 'widescreen', 'square'] as const) {
+      const p = usable(staged(scripted({ ...storyProject({ ...OPTIONS, shape }) })));
+      expect(p.scenes).toHaveLength(2);
+      expect(allLines(p).map((l) => l.clip.versions.en.text)).toEqual(SCRIPT.scenes.flatMap((s) => s.lines.map((l) => l.text)));
+      for (const { clips } of layoutProject(p).scenes) {
+        const lines = clips.filter((c) => c.clip.type === 'dialogue');
+        lines.slice(1).forEach((l, i) => expect(l.start).toBeGreaterThanOrEqual(lines[i].end));
+      }
+    }
+  });
+
+  it('shows a walk in from outside the picture without swinging the camera', () => {
+    const p = staged();
+    const walker = p.scenes[0].cast[0];
+    expect(walker.x).toBeLessThan(960 - 360);
+    const start = evaluate(p, 0);
+    expect(start.camera.x).toBeCloseTo(960, 0);
+    expect(evaluate(p, 2.5).characters[0].x).toBeGreaterThan(660);
+  });
+
+  it('survives directions that make little sense', () => {
+    const p = usable(staged(scripted(), ({ scenes: [s] }) => {
+      s.cast = [{ character: 'Ghost', place: 'left', facing: 'left' }, { character: 'PIP', place: 'center', facing: 'left' }];
+      s.lines = [{ line: 99, pause: -4, expression: 'sad', shot: 'close', shotOn: 'Ghost' }, { line: 1, pause: 9999, expression: 'sad', shot: 'close', shotOn: 'Ghost' }];
+      s.actions = [
+        { character: 'Ghost', action: 'wave', line: 1, delay: 0, seconds: 1, to: null, facing: null },
+        { character: 'Pip', action: 'walkTo', line: 1, delay: 0, seconds: 1, to: null, facing: null },
+        { character: 'Pip', action: 'walkTo', line: 42, delay: -3, seconds: 0.01, to: 'far right', facing: null },
+      ];
+      s.reactions = [];
+    }));
+    const [scene] = p.scenes;
+    expect(scene.cast).toHaveLength(2);
+    // Both ended up in the middle, so they were moved apart.
+    expect(Math.abs(scene.cast[0].x - scene.cast[1].x)).toBeGreaterThan(100);
+    const actions = scene.clips.filter((c) => c.type === 'action');
+    expect(actions).toHaveLength(1);
+    expect(actions[0].duration).toBeGreaterThan(0.5);
+  });
+
+  it('keeps voices, looks and paintings that still fit when staged again', () => {
+    let p = staged();
+    const { clip } = allLines(p)[0];
+    p = voiced(p, clip.id);
+    p = setPainting(p, p.scenes[0].place!, { ...sound('pic'), kind: 'image', width: 9, height: 16 });
+    p = updateCharacter(p, p.characters[0].id, (c) => ({ ...c, voice: { connection: 'x', model: 'y' }, look: { ...c.look, top: '#123456' } }));
+    p = setLineText(p, p.scenes[0].id, allLines(p)[1].clip.id, 'Changed in the timeline.');
+    const again = usable(staged(p));
+    expect(allLines(again)[0].clip.versions.en.take).toBeDefined();
+    expect(allLines(again)[1].clip.versions.en.text).toBe('Changed in the timeline.');
+    expect(again.scenes[0].background.kind).toBe('image');
+    expect(again.characters[0]).toMatchObject({ voice: { model: 'y' }, look: { top: '#123456' } });
+    // A rewritten line keeps its old recording, marked as out of date.
+    const rewritten = staged(setScript(p, (s) => ({ ...s, scenes: s.scenes.map((x) => ({ ...x, lines: x.lines.map((l) => ({ ...l, text: `${l.text}!` })) })) })));
+    expect(linesToVoice(rewritten)).toHaveLength(allLines(rewritten).length);
+  });
+});
+
+describe('Ask AI about a scene', () => {
+  const p = starterProject(OPTIONS);
+  const [scene] = p.scenes;
+
+  it('changes nothing when AI returns the scene as it was', () => {
+    const [after] = applyScene(p, scene.id, describeScene(p, scene)).scenes;
+    expect(layoutProject({ ...p, scenes: [after] }).scenes[0].clips).toEqual(layoutProject({ ...p, scenes: [scene] }).scenes[0].clips);
+  });
+
+  it('keeps sounds, camera places and other languages, and ties new clips to lines', () => {
+    let q = updateScene(p, scene.id, (s) => ({
+      ...s, clips: [...s.clips, { id: 'bang', type: 'sound', assetId: 'x', volume: 1, duration: 1, start: { at: 0.5, line: 'guess' } },
+        { id: 'fixed', type: 'camera', shot: 'wide', x: 777, duration: 1, ease: 0, start: { at: 9 } }],
+    }));
+    q = applyTranslation(addLanguage(q, 'fr'), 'fr', [{ id: 'hello', source: 'Mia! You will never guess what I just built.', text: 'Mia !' }]);
+    const reply = describeScene(q, q.scenes[0]);
+    const blank = { character: null, text: null, action: null, toX: null, facing: null, expression: null, shot: null, ease: null, anchor: null, edge: null, duration: null };
+    reply.clips = reply.clips.filter((c) => c.id !== 'guess' && c.anchor !== 'guess').map((c) => (c.id === 'hello' ? { ...c, text: 'New words' } : c));
+    reply.clips.push(
+      { ...blank, id: 'n1', type: 'dialogue', character: 'mia', text: 'Really?', at: 0.2, anchor: 'hello', edge: 'end' },
+      { ...blank, id: 'n2', type: 'camera', character: 'Mia', shot: 'close', at: 0, anchor: 'n1', edge: 'start', duration: 2 },
+      { ...blank, id: 'n3', type: 'action', character: 'Nobody', action: 'wave', at: 0, duration: 2 },
+    );
+    const after = usable(applyScene(q, scene.id, reply)).scenes[0];
+    const find = (id: string) => after.clips.find((c) => c.id === id);
+    expect(find('hello')).toMatchObject({ versions: { en: { text: 'New words' }, fr: { text: 'Mia !' } } });
+    expect(find('fixed')).toMatchObject({ x: 777 });
+    expect(find('bang')!.start.line).toBeUndefined();
+    expect(find('bang')!.start.at).toBeGreaterThan(5);
+    const added = after.clips.find((c): c is ClipOf<'dialogue'> => c.type === 'dialogue' && c.versions.en?.text === 'Really?')!;
+    expect(added.id).not.toBe('n1');
+    expect(after.clips.find((c) => c.type === 'camera' && c.shot === 'close')!.start.line).toBe(added.id);
+    expect(after.clips.some((c) => c.type === 'action' && c.action === 'wave' && c.id !== 'max-wave')).toBe(false);
+  });
+
+  it('untangles lines that wait for each other', () => {
+    const reply = describeScene(p, scene);
+    reply.clips = reply.clips.map((c) => (c.id === 'hello' ? { ...c, anchor: 'guess', edge: 'end' } : c));
+    const { clips } = usable(applyScene(p, scene.id, reply)).scenes[0];
+    expect(clips.filter((c) => c.type === 'dialogue' && c.start.line !== undefined)).toHaveLength(1);
+  });
+});
+
+describe('languages', () => {
+  it('finds lines to translate, and again when the original changes', () => {
+    let p = showLanguage(addLanguage(starterProject(OPTIONS), 'fr'), 'fr');
+    const waiting = linesToTranslate(p, 'fr');
+    expect(waiting).toHaveLength(4);
+    expect(linesToVoice(p)).toHaveLength(0);
+    p = applyTranslation(p, 'fr', waiting.map(({ clip }) => ({ id: clip.id, source: clip.versions.en.text, text: `FR ${clip.id}` })));
+    expect(linesToTranslate(p, 'fr')).toHaveLength(0);
+    expect(linesToVoice(p)).toHaveLength(4);
+    p = setLineText(showLanguage(p, 'en'), p.scenes[0].id, 'hello', 'Other words');
+    expect(linesToTranslate(p, 'fr').map((l) => l.clip.id)).toEqual(['hello']);
+    // Correcting a translation by hand is not a reason to translate it again.
+    p = setLineText(showLanguage(p, 'fr'), p.scenes[0].id, 'guess', 'Mieux');
+    expect(linesToTranslate(p, 'fr')).toHaveLength(1);
+    usable(p);
+    const without = usable(removeLanguage(p, 'fr'));
+    expect(without).toMatchObject({ languages: ['en'], activeLanguage: 'en' });
+    expect(allLines(without).some((l) => 'fr' in l.clip.versions)).toBe(false);
+    expect(removeLanguage(p, 'en')).toBe(p);
+  });
+});
+
+describe('backgrounds and what is missing', () => {
+  it('paints a shared place once and offers another as the reference', () => {
+    let p = staged();
+    p = updateScene(p, p.scenes[1].id, (s) => ({ ...s, place: p.scenes[0].place }));
+    expect(placesOf(p)).toHaveLength(1);
+    expect(missingItems(p)).toHaveLength(8);
+    const { place } = placesOf(p)[0];
+    p = setPainting(p, place, { ...sound('pic'), kind: 'image', width: 9, height: 16 });
+    expect(p.scenes.every((s) => s.background.kind === 'image')).toBe(true);
+    expect(referencePicture(p, place)).toBeUndefined();
+    expect(referencePicture(p, 'elsewhere')?.id).toBe('pic');
+    expect(missingItems(p).every((i) => i.kind === 'voice')).toBe(true);
+  });
+});
+
+describe('mouths', () => {
+  const p = voiced(starterProject(OPTIONS), 'hello');
+  const scene = p.scenes[0].id;
+  const mouth = (q: Project) => (q.scenes[0].clips.find((c) => c.id === 'hello') as ClipOf<'dialogue'>).versions.en.take!.mouth;
+
+  it('changes, splits and moves shapes within their neighbours', () => {
+    expect(mouth(editMouth(p, scene, 'hello', shapeAt(0.7, 'F')))[1]).toEqual({ t: 0.5, shape: 'F' });
+    const split = editMouth(p, scene, 'hello', splitMouth(0.75));
+    expect(mouth(split).map((m) => m.t)).toEqual([0, 0.5, 0.75, 1]);
+    expect(editMouth(p, scene, 'hello', splitMouth(0.51))).toBe(p);
+    expect(mouth(editMouth(p, scene, 'hello', moveMouth(1, 5)))[1].t).toBeCloseTo(0.97);
+    expect(mouth(editMouth(p, scene, 'hello', moveMouth(1, -5)))[1].t).toBeCloseTo(0.03);
+  });
+
+  it('shows them at the right moment', () => {
+    const start = layoutProject(p).scenes[0].clips.find((c) => c.clip.id === 'hello')!.start;
+    expect(evaluate(p, start + 0.7).characters[0].face.mouth).toBe('D');
+    expect(evaluate(p, start + 1.2).characters[0].face.mouth).toBe('B');
+  });
+
+  it('follows loudness without lip-sync, and leaves out silence at the end', () => {
+    const rate = 1000;
+    const samples = Float32Array.from({ length: 3000 }, (_, i) => (i >= 500 && i < 1500 ? Math.sin(i) * (i < 1000 ? 0.9 : 0.3) : 0));
+    const cues = mouthFromLoudness(samples, rate);
+    const at = (t: number) => cues.findLast((c) => c.t <= t)!.shape;
+    expect([at(0.2), at(0.7), at(1.2), at(2)]).toEqual(['X', 'D', 'C', 'X']);
+    expect(speechEnd(samples, rate)).toBeCloseTo(1.64, 1);
+    expect(wavOf(samples, rate).length).toBe(44 + 6000);
+  });
+});
+
+describe('undo', () => {
+  it('takes back what AI made but not the record of what it cost', () => {
+    const open = new OpenProject(starterProject(OPTIONS), false);
+    const cost = { at: 'now', job: 'voice', model: 'm', usd: 0.1 };
+    open.update((p) => ({ ...p, name: 'AI', spending: [...p.spending, cost] }));
+    open.undo();
+    expect(open.getState().project).toMatchObject({ name: OPTIONS.name, spending: [cost] });
+    open.redo();
+    expect(open.getState().project).toMatchObject({ name: 'AI', spending: [cost] });
+  });
+});

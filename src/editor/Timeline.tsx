@@ -1,12 +1,13 @@
-import { memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { moveClip, trimClip } from '../document/edit';
 import { FPS, layoutProject, type PlacedClip, type PlacedScene } from '../document/layout';
 import type { Clip, Project } from '../document/schema';
+import { editMouth, moveMouth } from '../document/takes';
 import { newId } from '../document/templates';
 import { Icon } from '../Icon';
 import { type Player, timeOf, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
-import { clipLabel } from './labels';
+import { clipLabel, MOUTH_LABELS } from './labels';
 import type { Selection } from './selection';
 
 const LANE = 26;
@@ -201,6 +202,30 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     element.addEventListener('pointercancel', stop);
   };
 
+  /** The selected line, when it has a mouth to correct: its shapes get a row of their own. */
+  const spoken = selection.kind === 'clip'
+    ? rows.find((r) => r.type === 'dialogue' && r.items.some((i) => i.placed.clip.id === selection.clipId && i.scene.scene.id === selection.sceneId)) : undefined;
+  const spokenItem = spoken?.items.find((i) => i.placed.clip.id === (selection as { clipId: string }).clipId);
+  const take = spokenItem?.placed.clip.type === 'dialogue' ? spokenItem.placed.clip.versions[project.activeLanguage]?.take : undefined;
+
+  const grabMouth = (e: ReactPointerEvent<HTMLElement>, item: Item, index: number, start: number) => {
+    if (e.button !== 0 || !take) return;
+    const element = e.currentTarget;
+    const base = item.scene.start + item.placed.start;
+    player.seek(base + start + 0.001);
+    if (index === 0 || !(e.target as HTMLElement).dataset.edge) return;
+    const from = e.clientX;
+    const before = open.getState().project;
+    const key = `drag:${newId()}`;
+    element.setPointerCapture(e.pointerId);
+    const onMove = (move: PointerEvent) => {
+      const delta = (move.clientX - from) / zoom;
+      open.update(() => editMouth(before, item.scene.scene.id, item.placed.clip.id, moveMouth(index, start + delta)), key);
+    };
+    element.addEventListener('pointermove', onMove);
+    element.addEventListener('lostpointercapture', () => element.removeEventListener('pointermove', onMove), { once: true });
+  };
+
   const addHere = (e: ReactMouseEvent, { type, characterId }: Row) => {
     if (e.target !== e.currentTarget || type === 'sound') return;
     const time = Math.min(timeAt(e.clientX), layout.duration - 1 / FPS);
@@ -227,7 +252,8 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
           <div className="ruler" />
           <div className="scene-strip">Scenes</div>
           {rows.map((row) => (
-            <div key={row.key} className={rowClass(row)} style={{ height: row.lanes * LANE }}>
+            <Fragment key={row.key}>
+            <div className={rowClass(row)} style={{ height: row.lanes * LANE }}>
               {row.name !== undefined && row.characterId !== undefined && (
                 <button className="quiet" title={`${row.name}'s look`} onClick={() => onSelect({ kind: 'character', characterId: row.characterId! })}>
                   {row.name || 'No name'}
@@ -235,6 +261,8 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
               )}
               <span>{row.label}</span>
             </div>
+            {row === spoken && take && <div className="row" style={{ height: LANE }}><span>Mouth</span></div>}
+            </Fragment>
           ))}
           <div className="row first" style={{ height: LANE }}><span>Music</span></div>
         </div>
@@ -259,8 +287,8 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
             ))}
           </div>
           {rows.map((row) => (
+            <Fragment key={row.key}>
             <div
-              key={row.key}
               className={rowClass(row)}
               style={{ height: row.lanes * LANE }}
               title={row.type === 'sound' ? undefined : 'Double-click to add a clip here'}
@@ -289,6 +317,21 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
                 );
               })}
             </div>
+            {row === spoken && spokenItem && take && (
+              <div className="row mouth-row" style={{ height: LANE }}>
+                {take.mouth.map(({ t, shape }, i) => (
+                  <button
+                    key={i} className="mouth" data-shape={shape} title={MOUTH_LABELS[shape]} aria-label={`${MOUTH_LABELS[shape]}, at ${t.toFixed(2)} seconds`}
+                    style={{ left: (spokenItem.scene.start + spokenItem.placed.start + t) * zoom, width: Math.max(1, ((take.mouth[i + 1]?.t ?? take.duration) - t) * zoom - 1) }}
+                    onPointerDown={(e) => grabMouth(e, spokenItem, i, t)}
+                    onClick={(e) => { if (e.detail === 0) player.seek(spokenItem.scene.start + spokenItem.placed.start + t + 0.001); }}
+                  >
+                    {i > 0 && <i data-edge="start" />}{shape}
+                  </button>
+                ))}
+              </div>
+            )}
+            </Fragment>
           ))}
           <div className="row first" style={{ height: LANE }}>
             <button

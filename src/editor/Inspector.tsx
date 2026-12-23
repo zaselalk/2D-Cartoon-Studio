@@ -1,17 +1,22 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ModelPicker, TryIt } from '../ai/ModelPicker';
+import { Asking, Who } from '../ai/Asking';
 import { useAi } from '../ai/store';
+import { useTask } from '../ai/tasks';
+import { VoiceChoice } from '../ai/VoiceChoice';
+import { changeScene, make, MAKE, sceneTask } from '../ai/work';
 import {
   addAsset, addToCast, anchorClip, canFollow, duplicateScene, findClip, findScene, isTakeStale, moveClip, moveScene,
   patchClip, placeOf, removeCharacter, removeFromCast, removeScene, setLineText, STAGE_RANGE, trimClip, updateCharacter, updateScene,
 } from '../document/edit';
-import { layoutScene } from '../document/layout';
-import type { AiChoice, Asset, Character, ClipOf, Look, Project, Scene } from '../document/schema';
+import { layoutProject, layoutScene } from '../document/layout';
+import { type Asset, type Character, type ClipOf, type Look, MOUTH_SHAPES, type Project, type Scene } from '../document/schema';
+import { editMouth, mouthIndex, shapeAt, splitMouth, usualGround } from '../document/takes';
 import { Icon, type IconName } from '../Icon';
+import { type Player, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
 import { Choice, Color, Field, FileButton, NumberField, Slider, Toggle } from './fields';
 import {
-  ACTION_LABELS, BACKGROUND_LABELS, BUILD_LABELS, clipLabel, EXPRESSION_LABELS, HAIR_LABELS, nameOf, SHOT_LABELS, TYPE_LABELS,
+  ACTION_LABELS, BACKGROUND_LABELS, BUILD_LABELS, clipLabel, EXPRESSION_LABELS, HAIR_LABELS, MOUTH_LABELS, nameOf, SHOT_LABELS, TYPE_LABELS,
 } from './labels';
 import { withAction } from './newClips';
 import type { Selection } from './selection';
@@ -20,6 +25,7 @@ import { AUDIO_TYPES, IMAGE_TYPES, importAudio, importImage } from './uploads';
 interface Props {
   open: OpenProject;
   project: Project;
+  player: Player;
   selection: Selection;
   onSelect: (selection: Selection) => void;
   onError: (error: unknown) => void;
@@ -54,7 +60,7 @@ function Panel({ title, icon, children }: { title: string; icon: IconName; child
 
 // --- Clips -------------------------------------------------------------------
 
-function ClipSettings({ open, project, scene, clipId, freshLine, onDeleteClip, onDuplicateClip }: Props & { scene: Scene; clipId: string }) {
+function ClipSettings({ open, project, player, scene, clipId, freshLine, onDeleteClip, onDuplicateClip }: Props & { scene: Scene; clipId: string }) {
   const clip = findClip(project, scene.id, clipId);
   const placed = layoutScene(scene, project.activeLanguage).clips.find((c) => c.clip.id === clipId);
   if (!clip || !placed) return null;
@@ -71,7 +77,7 @@ function ClipSettings({ open, project, scene, clipId, freshLine, onDeleteClip, o
           onChange={(characterId) => open.update((p) => patchClip(p, scene.id, clipId, clip.type, { characterId }))}
         />
       )}
-      {clip.type === 'dialogue' && <LineSettings open={open} project={project} sceneId={scene.id} clip={clip} fresh={freshLine === clip.id} />}
+      {clip.type === 'dialogue' && <LineSettings open={open} project={project} player={player} start={placed.start} sceneId={scene.id} clip={clip} fresh={freshLine === clip.id} />}
       {clip.type === 'action' && <ActionSettings open={open} project={project} scene={scene} clip={clip} start={placed.start} />}
       {clip.type === 'expression' && (
         <Choice
@@ -130,12 +136,14 @@ function ClipSettings({ open, project, scene, clipId, freshLine, onDeleteClip, o
   );
 }
 
-function LineSettings({ open, project, sceneId, clip, fresh }: {
-  open: OpenProject; project: Project; sceneId: string; clip: ClipOf<'dialogue'>; fresh: boolean;
+function LineSettings({ open, project, player, start, sceneId, clip, fresh }: {
+  open: OpenProject; project: Project; player: Player; /** Seconds into the scene. */ start: number; sceneId: string; clip: ClipOf<'dialogue'>; fresh: boolean;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (fresh) box.current?.select(); }, [fresh]);
   const version = clip.versions[project.activeLanguage];
+  const { value: ai } = useAi();
+  const making = !!useTask(open, MAKE)?.running;
   return (
     <>
       <Field label="Says">
@@ -151,7 +159,48 @@ function LineSettings({ open, project, sceneId, clip, fresh }: {
         {!version?.take ? 'No voice yet, so the length is a guess from the text.'
           : isTakeStale(clip, project.activeLanguage) ? 'The words have changed since this voice was made.' : 'Voiced.'}
       </p>
+      {ai && (
+        <Asking open={open} task={MAKE} busy="Making the voice…">
+          <div className="buttons">
+            <button disabled={making || !version?.text.trim()} onClick={() => void make(open, ai, [{ kind: 'voice', sceneId, clipId: clip.id }])} title="One request to the voice service">
+              <Icon name="ai" />{version?.take ? 'Make the voice again' : 'Make the voice'}
+            </button>
+          </div>
+        </Asking>
+      )}
+      {version?.take && <MouthSettings open={open} project={project} player={player} sceneId={sceneId} start={start} clip={clip} />}
     </>
+  );
+}
+
+/** Corrects the mouth at the playhead. The timeline shows all of the line's shapes while it is selected. */
+function MouthSettings({ open, project, player, sceneId, start, clip }: {
+  open: OpenProject; project: Project; player: Player; sceneId: string; start: number; clip: ClipOf<'dialogue'>;
+}) {
+  const { mouth, duration } = clip.versions[project.activeLanguage].take!;
+  const local = () => player.getTime() - (layoutProject(project).scenes.find((s) => s.scene.id === sceneId)?.start ?? 0) - start;
+  const at = usePlayer(player, () => { const t = local(); return t < -1e-6 || t >= duration ? -2 : mouthIndex(mouth, t); });
+  const shape = at === -2 ? null : mouth[at]?.shape ?? 'X';
+  return (
+    <fieldset className="mouths">
+      <legend>Mouth at the playhead</legend>
+      {shape === null ? <p className="note">Move the playhead onto the line to correct its mouth.</p> : (
+        <>
+          <div>
+            {(['X', ...MOUTH_SHAPES.filter((s) => s !== 'X')] as const).map((s) => (
+              <button
+                key={s} className={s === shape ? 'chosen' : ''} aria-pressed={s === shape} title={MOUTH_LABELS[s]} aria-label={MOUTH_LABELS[s]}
+                onClick={() => open.update((p) => editMouth(p, sceneId, clip.id, shapeAt(Math.max(0, local()), s)))}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <p className="note">{MOUTH_LABELS[shape]}</p>
+          <button onClick={() => open.update((p) => editMouth(p, sceneId, clip.id, splitMouth(local())))} title="Cuts this shape in two at the playhead">Split here</button>
+        </>
+      )}
+    </fieldset>
   );
 }
 
@@ -212,7 +261,7 @@ function SceneSettings({ open, project, scene, onSelect, onError }: Props & { sc
   const pictures = project.assets.filter((a) => a.kind === 'image');
   const outside = project.characters.filter((c) => !scene.cast.some((x) => x.characterId === c.id));
   // Photos and paintings usually have their floor a little lower in wide frames.
-  const ground = background.kind === 'image' ? background.ground : project.shape === 'widescreen' ? 0.82 : 0.72;
+  const ground = background.kind === 'image' ? background.ground : usualGround(project.shape);
 
   const usePicture = async (file: File) => {
     setBusy(true);
@@ -228,6 +277,7 @@ function SceneSettings({ open, project, scene, onSelect, onError }: Props & { sc
 
   return (
     <Panel title="Scene" icon="scene">
+      <AskAi open={open} project={project} sceneId={scene.id} />
       <Field label="Title">
         <input
           type="text" value={scene.title} maxLength={200}
@@ -313,6 +363,28 @@ function SceneSettings({ open, project, scene, onSelect, onError }: Props & { sc
   );
 }
 
+/** Changes the scene from a sentence, as one step that can be undone. */
+function AskAi({ open, project, sceneId }: { open: OpenProject; project: Project; sceneId: string }) {
+  const { value: ai } = useAi();
+  const [wish, setWish] = useState('');
+  if (!ai) return null;
+  return (
+    <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); void changeScene(open, ai, sceneId, wish).then((ok) => { if (ok) setWish(''); }); }}>
+      <Asking open={open} task={sceneTask(sceneId)} busy="Changing the scene…">
+        <Field label="Ask AI to change this scene">
+          <textarea
+            rows={2} maxLength={2000} dir="auto" value={wish} placeholder="Make it funnier, or add a close-up on the last line"
+            onChange={(e) => setWish(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
+          />
+        </Field>
+        <button disabled={!wish.trim()}><Icon name="ai" />Change the scene</button>
+        <Who ai={ai} project={project} job="director" />
+      </Asking>
+    </form>
+  );
+}
+
 // --- Characters --------------------------------------------------------------
 
 function CharacterSettings({ open, project, character }: Props & { character: Character }) {
@@ -349,25 +421,13 @@ function CharacterSettings({ open, project, character }: Props & { character: Ch
   );
 }
 
-/** A character speaks with a voice of their own, or with the one chosen for the voice job. */
 function VoiceSettings({ open, project, character }: { open: OpenProject; project: Project; character: Character }) {
   const { value: ai, error } = useAi();
-  const { id, voice } = character;
-  const set = (next: AiChoice | undefined) => open.update((p) => updateCharacter(p, id, ({ voice: _, ...c }) => (next ? { ...c, voice: next } : c)));
-  const sample = `Hello! My name is ${character.name.trim() || 'a secret'}.`;
-  const usual = ai && (project.ai?.voice ?? ai.jobs.voice);
   return (
     <>
       <h3>Voice</h3>
       {error && <p className="bad">{error}</p>}
-      {ai && usual && (
-        <>
-          <Toggle label="Same as the cartoon's voice" value={!voice} onChange={(same) => set(same ? undefined : usual)} />
-          {voice
-            ? <ModelPicker ai={ai} job="voice" value={voice} sample={sample} onChange={set} />
-            : <TryIt ai={ai} job="voice" choice={usual} input={sample} />}
-        </>
-      )}
+      {ai && <VoiceChoice open={open} project={project} character={character} ai={ai} />}
     </>
   );
 }

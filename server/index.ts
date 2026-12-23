@@ -7,9 +7,11 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Ai } from './ai.ts';
 import { HttpError } from './errors.ts';
+import { lipSync, rhubarbPath } from './lipsync.ts';
 import { ProjectStore } from './projects.ts';
 import { defaultProviders } from './providers/index.ts';
 import { SettingsStore } from './settings.ts';
+import { runStory } from './story.ts';
 
 const JSON_LIMIT = 20e6;
 const ASSET_LIMIT = 100e6;
@@ -74,6 +76,10 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
       }
       case 'PUT jobs/:id':
         return settings.setJob(id, await readJson(req));
+      case 'POST story':
+        return runStory(ai, await readJson(req), signal);
+      case 'POST lipsync':
+        return lipSync(rhubarbPath(root), await readJson(req), signal);
       case 'POST try':
         return ai.run(await readJson(req), signal);
       default:

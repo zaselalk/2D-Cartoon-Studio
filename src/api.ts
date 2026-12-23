@@ -1,5 +1,6 @@
+import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
 import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo } from './ai/types';
-import type { AiChoice, AiJob, Asset, Project } from './document/schema';
+import type { AiChoice, AiJob, Asset, MouthShape, Project } from './document/schema';
 
 export interface ProjectSummary {
   id: string;
@@ -54,5 +55,14 @@ export const listModels = (id: string, kind: AiKind) => call<ModelInfo[]>(`/api/
 export const setAiJob = (job: AiJob, choice: AiChoice) => call<object>(`/api/ai/jobs/${job}`, json('PUT', choice));
 /** One sample request whose answer is only shown, not kept. */
 export const tryAi = (request: AiRunRequest, signal: AbortSignal) => call<AiResult>('/api/ai/try', { ...json('POST', request), signal });
+
+/** The same, but the sound or picture is stored with the project as soon as it arrives. */
+export const runAi = (projectId: string, request: AiRunRequest, signal: AbortSignal) =>
+  call<AiResult>(`/api/projects/${projectId}/ai`, { ...json('POST', request), signal });
+export const askStory = <T extends StoryTask>(task: T, choice: AiChoice, input: StoryInput[T], signal: AbortSignal) =>
+  call<{ value: StoryReply[T]; usd: number | null }>('/api/ai/story', { ...json('POST', { task, choice, input }), signal });
+/** `cues` is null when lip-sync is not set up or found nothing. */
+export const lipSync = (request: { language: string; text: string; wav: string }, signal: AbortSignal) =>
+  call<{ cues: { t: number; shape: MouthShape }[] | null }>('/api/ai/lipsync', { ...json('POST', request), signal });
 
 export const assetUrl = (projectId: string, asset: Asset) => `/api/projects/${projectId}/assets/${asset.file}`;

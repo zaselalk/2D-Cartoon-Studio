@@ -182,7 +182,13 @@ export function duplicateClip(p: Project, sceneId: string, clipId: string, id = 
 }
 
 export function setLineText(p: Project, sceneId: string, clipId: string, text: string): Project {
-  return updateScene(p, sceneId, (scene) => updateClipIn(scene, clipId, (clip) => {
+  const script = p.story?.script;
+  // The script a cartoon was made from keeps up, so staging it again does not bring old words back.
+  const rewritten = script && p.activeLanguage === p.languages[0] ? {
+    ...p,
+    story: { ...p.story!, script: { ...script, scenes: script.scenes.map((s) => ({ ...s, lines: s.lines.map((l) => (l.id === clipId ? { ...l, text } : l)) })) } },
+  } : p;
+  return updateScene(rewritten, sceneId, (scene) => updateClipIn(scene, clipId, (clip) => {
     if (clip.type !== 'dialogue') return clip;
     // An existing recording is kept: retyping the original words makes it current again.
     const version = { ...clip.versions[p.activeLanguage], text };
@@ -235,7 +241,15 @@ export function addCharacter(p: Project, sceneId: string, id = newId()): Project
 }
 
 export function updateCharacter(p: Project, id: string, change: (c: Character) => Character): Project {
-  return { ...p, characters: p.characters.map((c) => (c.id === id ? change(c) : c)) };
+  const characters = p.characters.map((c) => (c.id === id ? change(c) : c));
+  const script = p.story?.script;
+  if (!script) return { ...p, characters };
+  const changed = characters.find((c) => c.id === id);
+  return {
+    ...p,
+    characters,
+    story: { ...p.story!, script: { ...script, characters: script.characters.map((c) => (c.id === id && changed ? { ...c, name: changed.name, look: changed.look } : c)) } },
+  };
 }
 
 function withoutCharacter(p: Project, scene: Scene, id: string): Scene {
@@ -297,5 +311,9 @@ export function countLines(p: Project): { lines: number; silent: number } {
   }
   return { lines, silent };
 }
+
+/** Notes what a request cost, for the running total. */
+export const addSpending = (p: Project, job: string, model: string, usd: number | null): Project =>
+  ({ ...p, spending: [...p.spending, { at: new Date().toISOString(), job, model, usd }] });
 
 export const addAsset = (p: Project, asset: Asset): Project => ({ ...p, assets: [...p.assets, asset] });

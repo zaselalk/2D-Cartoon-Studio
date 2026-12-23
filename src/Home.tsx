@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AiSettings } from './ai/AiSettings';
 import { createProject, duplicateProject, listProjects, type ProjectSummary, removeProject, restoreProject } from './api';
-import { blankProject, starterProject } from './document/templates';
+import { blankProject, starterProject, storyProject, UNTITLED } from './document/templates';
 import { Icon } from './Icon';
 import { drawPosters, knownPoster } from './pictures';
 import { formatOf, RESOLUTIONS, SHAPES, type Resolution, type Shape } from './project';
@@ -30,7 +30,7 @@ export function Home({ onOpen, onSyncTest }: Props) {
   const [name, setName] = useState('');
   const [shape, setShape] = useState<Shape>('vertical');
   const [resolution, setResolution] = useState<Resolution>(1080);
-  const [start, setStart] = useState<'sample' | 'blank'>('sample');
+  const [start, setStart] = useState<'idea' | 'sample' | 'blank'>('idea');
   const [showAi, setShowAi] = useState(false);
   const [, setDrawn] = useState(0);
   const { width, height } = formatOf({ shape, resolution });
@@ -57,8 +57,8 @@ export function Home({ onOpen, onSyncTest }: Props) {
     }
   };
   const create = () => run(async () => {
-    const make = start === 'sample' ? starterProject : blankProject;
-    const project = make({ name: name.trim() || 'Untitled cartoon', shape, resolution });
+    const make = { idea: storyProject, sample: starterProject, blank: blankProject }[start];
+    const project = make({ name: name.trim() || UNTITLED, shape, resolution });
     await createProject(project);
     onOpen(project.id);
   });
@@ -100,6 +100,10 @@ export function Home({ onOpen, onSyncTest }: Props) {
           <fieldset>
             <legend>Start with</legend>
             <div className="starts">
+              <label className="pick whole">
+                <input type="radio" name="start" checked={start === 'idea'} onChange={() => setStart('idea')} />
+                <b>An idea</b><small>AI writes and stages it, and you approve each step</small>
+              </label>
               <label className="pick">
                 <input type="radio" name="start" checked={start === 'sample'} onChange={() => setStart('sample')} />
                 <b>A sample</b><small>Two finished scenes to change</small>

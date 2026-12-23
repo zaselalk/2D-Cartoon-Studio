@@ -25,6 +25,8 @@ export interface NewProjectOptions {
   resolution: Project['resolution'];
 }
 
+export const UNTITLED = 'Untitled cartoon';
+
 function emptyProject(options: NewProjectOptions): Project {
   const slug = options.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '');
   return {
@@ -66,6 +68,10 @@ export function blankProject(options: NewProjectOptions): Project {
     }],
   };
 }
+
+/** Nothing but a name and a shape, for AI to fill from an idea. */
+export const storyProject = (options: NewProjectOptions): Project =>
+  ({ ...emptyProject(options), story: { step: 'idea', tone: 'Funny', seconds: 30, script: null } });
 
 /** Two short scenes that use most of what the studio can do, as something to edit from. */
 export function starterProject(options: NewProjectOptions): Project {

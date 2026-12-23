@@ -1,8 +1,13 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { AiSettings } from './ai/AiSettings';
+import { languageName } from './ai/languages';
+import { useAi } from './ai/store';
+import { useTask } from './ai/tasks';
+import { MAKE } from './ai/work';
 import { saveExport } from './api';
 import { checkExport, type CheckItem } from './checkExport';
 import { addAsset, addClip, addToCast, duplicateClip, findClip, findScene, freeTime, removeClip } from './document/edit';
+import { showLanguage } from './document/takes';
 import { FPS, layoutProject, layoutScene, sceneAt } from './document/layout';
 import type { Clip } from './document/schema';
 import { Dialog } from './Dialog';
@@ -20,7 +25,8 @@ import { exportVideo } from './exportVideo';
 import { Icon } from './Icon';
 import { Player, usePlayer } from './player';
 import { formatOf, RESOLUTIONS, type Resolution } from './project';
-import { type OpenProject, type SaveState, useOpenProject } from './projectStore';
+import { type OpenProject, SAVE_LABEL, useOpenProject } from './projectStore';
+import { VoicesAndArt } from './story/VoicesAndArt';
 
 type Status =
   | { kind: 'idle' }
@@ -30,10 +36,6 @@ type Status =
   | { kind: 'error'; message: string };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-const SAVE_LABEL: Record<SaveState['kind'], string> = {
-  saved: 'Saved', saving: 'Saving…', unsaved: 'Saving…', error: 'Not saved',
-};
 
 const SHORTCUTS: [string, string][] = [
   ['Space', 'Play or pause'],
@@ -57,7 +59,9 @@ const FADE_IN = 0.4;
 
 const currentScene = (open: OpenProject, player: Player) => sceneAt(layoutProject(open.getState().project), player.getTime());
 
-export function Studio({ open, onClose }: { open: OpenProject; onClose: () => void }) {
+export function Studio({ open, onClose, onStory }: {
+  open: OpenProject; onClose: () => void; /** Goes back to the steps the cartoon was made with, if it has any. */ onStory?: () => void;
+}) {
   const { project, save, canUndo, canRedo } = useOpenProject(open);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   /** From the last thing the user tried, and from drawing the picture. */
@@ -66,6 +70,9 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
   const [freshLine, setFreshLine] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
   const [showAi, setShowAi] = useState(false);
+  const [showVoices, setShowVoices] = useState(false);
+  const { value: ai } = useAi();
+  const making = useTask(open, MAKE);
   const onError = useCallback((error: unknown) => setFailure(message(error)), []);
   const [player] = useState(() => new Player(project, onError));
   const [wanted, setWanted] = useState<Selection>(() => ({ kind: 'scene', sceneId: project.scenes[0].id }));
@@ -274,11 +281,23 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
           }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         />
-        {open.persistent && <span className={save.kind === 'error' ? 'bad' : 'size'} role="status">{SAVE_LABEL[save.kind]}</span>}
+        {open.persistent && <span className={save.kind === 'error' ? 'bad' : 'size roomy'} role="status">{SAVE_LABEL[save.kind]}</span>}
         <button className="quiet" onClick={() => open.undo()} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
         <button className="quiet" onClick={() => open.redo()} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
+        {onStory && <button className="quiet" onClick={onStory} disabled={busy} title="Back to the idea, script and storyboard">Story</button>}
+        <button onClick={() => setShowVoices(true)} title="Make voices, translations and backgrounds">
+          <Icon name="ai" />{making?.running ? `Making ${making.done} of ${making.total}` : <>Voices<span className="roomy"> and art</span></>}
+        </button>
+        {project.languages.length > 1 && (
+          <select
+            aria-label="Language" title="Language you see, hear and export" value={project.activeLanguage}
+            onChange={(e) => { const language = e.target.value; open.update((p) => showLanguage(p, language)); }}
+          >
+            {project.languages.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
+          </select>
+        )}
         <button className="quiet" onClick={() => setShowAi(true)} aria-label="AI settings" title="AI settings"><Icon name="ai" /></button>
-        <button className="quiet" onClick={() => setShowKeys(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" /></button>
+        <button className="quiet roomy" onClick={() => setShowKeys(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" /></button>
         <select
           aria-label="Resolution" title="Resolution of the exported video" value={project.resolution}
           onChange={(e) => {
@@ -301,9 +320,9 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
       </header>
 
       <SceneList open={open} project={project} selection={selection} onSelect={select} />
-      <Preview open={open} project={project} player={player} onSelect={select} onProblem={setPreviewProblem} />
+      <Preview open={open} project={project} player={player} onSelect={select} onProblem={setPreviewProblem} onVoices={() => setShowVoices(true)} />
       <Inspector
-        open={open} project={project} selection={selection} onSelect={select} onError={onError}
+        open={open} project={project} player={player} selection={selection} onSelect={select} onError={onError}
         freshLine={freshLine} onDeleteClip={deleteClip} onDuplicateClip={copyClip}
       />
       <Splitter height={timelineHeight} onResize={resizeTimeline} />
@@ -344,6 +363,9 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
         </Dialog>
       )}
       {showAi && <AiSettings open={open} project={project} onClose={() => setShowAi(false)} />}
+      {showVoices && ai && (
+        <Dialog title="Voices and art" onClose={() => setShowVoices(false)} wide><VoicesAndArt open={open} project={project} ai={ai} /></Dialog>
+      )}
       {status.kind === 'done' && <ExportResult result={status} name={project.name} onClose={closeResult} />}
     </main>
   );

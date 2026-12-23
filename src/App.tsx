@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { tasksOf } from './ai/tasks';
 import { loadProject } from './api';
 import { syncTestProject } from './document/templates';
 import { Home } from './Home';
 import { OpenProject } from './projectStore';
+import { Story } from './story/Story';
 import { Studio } from './Studio';
 
 /** The address says which project is open, so reloading or bookmarking comes back to it. */
@@ -12,6 +14,7 @@ export function App() {
   const [id, setId] = useState(projectInAddress);
   const [open, setOpen] = useState<OpenProject | null>(null);
   const [error, setError] = useState('');
+  const [view, setView] = useState<'story' | 'editor'>('editor');
 
   useEffect(() => {
     const onHash = () => setId(projectInAddress());
@@ -28,12 +31,14 @@ export function App() {
       (project) => {
         if (cancelled) return;
         opened = new OpenProject(project);
+        setView(project.story && project.story.step !== 'done' ? 'story' : 'editor');
         setOpen(opened);
       },
       (reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason)); },
     );
     return () => {
       cancelled = true;
+      if (opened) tasksOf(opened).cancelAll();
       void opened?.flush();
       setOpen(null);
     };
@@ -41,7 +46,7 @@ export function App() {
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (!open?.persistent || open.getState().save.kind === 'saved') return;
+      if (!open?.persistent || (open.getState().save.kind === 'saved' && !tasksOf(open).anyRunning())) return;
       void open.flush();
       event.preventDefault();
     };
@@ -50,13 +55,18 @@ export function App() {
   }, [open]);
 
   const goHome = async () => {
+    if (open && tasksOf(open).anyRunning() && !confirm('AI is still working on this cartoon. Leave anyway and stop it?')) return;
     await open?.flush();
     if (open?.getState().save.kind === 'error' && !confirm('Your latest changes could not be saved. Leave anyway and lose them?')) return;
     setOpen(null);
     location.hash = '';
   };
 
-  if (open) return <Studio key={open.getState().project.id} open={open} onClose={goHome} />;
+  if (open) {
+    const { id: key, story } = open.getState().project;
+    if (story && view === 'story') return <Story key={key} open={open} onClose={goHome} onEdit={() => setView('editor')} />;
+    return <Studio key={key} open={open} onClose={goHome} onStory={story && (() => setView('story'))} />;
+  }
   if (id) {
     return (
       <main className="home">

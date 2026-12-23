@@ -19,11 +19,15 @@ interface Props {
   onSelect: (selection: Selection) => void;
   /** An empty string clears the last problem. */
   onProblem: (message: string) => void;
+  /** Opens the screen where missing voices are made. */
+  onVoices?: () => void;
+  /** Leaves out the remark about missing voices. */
+  quiet?: boolean;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export const Preview = memo(function Preview({ open, project, player, onSelect, onProblem }: Props) {
+export const Preview = memo(function Preview({ open, project, player, onSelect, onProblem, onVoices, quiet }: Props) {
   const { shape, resolution } = project;
   const format = useMemo(() => formatOf({ shape, resolution }), [shape, resolution]);
   const [safeArea, setSafeArea] = useState(false);
@@ -150,7 +154,7 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
           )}
         </span>
       </div>
-      {silence && <p className="note silence">{silence}</p>}
+      {silence && !quiet && <p className="note silence">{silence}{onVoices && <> <button className="link" onClick={onVoices}>Make voices</button></>}</p>}
     </section>
   );
 });

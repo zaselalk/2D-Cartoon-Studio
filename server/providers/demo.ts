@@ -1,6 +1,8 @@
 /** Works offline and costs nothing: stand-in answers for trying the studio and for tests. */
 import { crc32, deflateSync } from 'node:zlib';
 import type { WordTime } from '../../src/ai/types.ts';
+import { INPUT_MARK } from '../story.ts';
+import { demoStory } from './demoStory.ts';
 import { wavFromPcm } from './media.ts';
 import type { ProviderAdapter } from './types.ts';
 
@@ -104,8 +106,11 @@ export const demo: ProviderAdapter = {
     id: 'demo', name: 'Demo', free: true, price: 'Free', structured: true,
     ...(kind === 'speech' ? { voices: Object.keys(PITCHES).map((v) => ({ id: v })), wordTimes: true } : {}),
   }],
-  generateText: async (_connection, { schema }) =>
-    ({ text: schema ? JSON.stringify(sampleOf(schema.schema)) : 'This text comes from the demo, not from AI.', usd: 0 }),
+  generateText: async (_connection, { schema, messages }) => {
+    if (!schema) return { text: 'This text comes from the demo, not from AI.', usd: 0 };
+    const material = messages.find((m) => m.role === 'user')?.content.split(INPUT_MARK)[1];
+    return { text: JSON.stringify((material && demoStory(schema.name, JSON.parse(material))) ?? sampleOf(schema.schema)), usd: 0 };
+  },
   generateSpeech: async (_connection, { text, voice }) => ({ ...mumble(text, voice ?? 'middle'), type: 'audio/wav', usd: 0 }),
   generateImage: async (_connection, { prompt, aspectRatio }) => ({ image: hills(prompt, aspectRatio), type: 'image/png', usd: 0 }),
 };

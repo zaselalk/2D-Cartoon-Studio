@@ -431,3 +431,68 @@ describe('AI choices in a project', () => {
     expect(projectSchema.parse(chosen)).toEqual(chosen);
   });
 });
+
+describe('story work', () => {
+  const choice = { connection: 'demo', model: 'demo' };
+  const idea = { topic: 'A robot', tone: 'Funny', seconds: 30, language: 'English', shape: 'vertical', current: null, note: '' };
+  const story = (task: string, input: unknown, who: object = choice) => send('POST', '/ai/story', { task, choice: who, input });
+
+  it('goes from an idea to a storyboard and a translation with the demo', async () => {
+    const script = await story('script', idea);
+    expect(script.status).toBe(200);
+    const { characters, scenes } = script.body.value;
+    const board = await story('storyboard', { characters: characters.map(({ name, about }: any) => ({ name, about })), scenes, shape: 'vertical', note: '' });
+    expect(board.body.value.scenes).toHaveLength(scenes.length);
+    const translated = await story('translation', { from: 'English', to: 'French', lines: [{ id: 'a', character: 'Pip', text: 'Hi' }] });
+    expect(translated.body.value.lines).toEqual([{ id: 'a', text: '(French) Hi' }]);
+  });
+
+  it('sends the material, and has a wrong answer corrected once', async () => {
+    const id = await connect();
+    const line = { id: 'a', character: 'Pip', text: 'Hi' };
+    let tries = 0;
+    answer = withModels(() => { tries += 1; return chat({ lines: tries === 1 ? [] : [{ id: 'a', text: 'Salut' }] }, 0.01); });
+    const { body } = await story('translation', { from: 'English', to: 'French', lines: [line] }, { connection: id, model: 'm' });
+    expect(body).toEqual({ value: { lines: [{ id: 'a', text: 'Salut' }] }, usd: 0.02 });
+    const asked = seen.filter((r) => r.method === 'POST');
+    expect(asked[0].body.messages[1].content).toContain('"text":"Hi"');
+    expect(asked[1].body.messages.at(-1).content).toContain('Missing ids: a');
+  });
+
+  it('refuses scripts whose speakers do not exist', async () => {
+    const id = await connect();
+    const good = (await story('script', idea)).body.value;
+    const bad = { ...good, scenes: [{ ...good.scenes[0], lines: [{ character: 'Ghost', text: 'Boo' }] }] };
+    answer = withModels(() => chat(bad));
+    expect(await story('script', idea, { connection: id, model: 'm' })).toMatchObject({ status: 502 });
+  });
+
+  it('explains what is missing before asking anyone', async () => {
+    expect(await story('script', { ...idea, topic: ' ' })).toMatchObject({ status: 400, body: { error: 'Describe your idea first.' } });
+    expect((await story('dance', idea)).status).toBe(400);
+  });
+
+  it('goes without lip-sync when it is not set up', async () => {
+    const reply = await send('POST', '/ai/lipsync', { language: 'en', text: 'Hi', wav: '' });
+    expect(reply).toEqual({ status: 200, body: { cues: null } });
+  });
+});
+
+describe('matching backgrounds', () => {
+  it('sends an earlier picture only to models that take one', async () => {
+    const id = await connect();
+    const project = starterProject({ name: 'Pics', shape: 'vertical', resolution: 1080 });
+    await send('POST', '/projects', project);
+    const { file } = await new ProjectStore(join(root, 'projects')).addAsset(project.id, 'image/png', PNG);
+    const images = [{ id: 'takes', name: 'Takes', supported_parameters: { aspect_ratio: {}, input_references: { max: 3 } } }];
+    answer = (r) => (r.method === 'GET' ? { body: { data: r.path.includes('image') ? images : [] } } : { body: { data: [{ b64_json: PNG.toString('base64') }] } });
+    const paint = (model: string) => send('POST', `/projects/${project.id}/ai`, { job: 'background', choice: { connection: id, model }, input: 'A park', reference: file });
+    await paint('unknown');
+    const plain = seen.filter((r) => r.method === 'POST').at(-1)!;
+    expect(JSON.stringify(plain.body)).not.toContain(PNG.toString('base64'));
+    await paint('takes');
+    const matched = seen.filter((r) => r.method === 'POST').at(-1)!;
+    expect(JSON.stringify(matched.body)).toContain(PNG.toString('base64'));
+    expect(matched.body.prompt).toContain('Match its drawing style');
+  });
+});

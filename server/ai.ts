@@ -1,4 +1,5 @@
 /** Runs AI requests: finds the connection, checks the reply, and stores what comes back. */
+import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { AiKind, AiResult, ModelInfo } from '../src/ai/types.ts';
 import { AI_JOBS, aiChoiceSchema, JOB_KINDS, type AiChoice } from '../src/document/schema.ts';
@@ -14,6 +15,7 @@ const runSchema = z.object({
   choice: aiChoiceSchema,
   input: z.string().trim().min(1).max(4000).optional(),
   aspectRatio: z.enum(['9:16', '16:9', '1:1']).default('9:16'),
+  reference: z.string().max(100).optional(),
 });
 
 const SAMPLES = {
@@ -148,7 +150,16 @@ export class Ai {
       const { audio, type, words, usd } = await adapter.generateSpeech(connection, { model: choice.model, voice: choice.voice, text: input, info }, signal);
       return { kind, words, usd, ...await store(type, audio) };
     }
-    const { image, type, usd } = await adapter.generateImage(connection, { model: choice.model, prompt: input, aspectRatio }, signal);
+    const { reference } = parsed.data;
+    const earlier = reference && projectId !== undefined && info?.references ? await this.projects.asset(projectId, reference) : null;
+    const { image, type, usd } = await adapter.generateImage(connection, {
+      model: choice.model,
+      aspectRatio,
+      ...(earlier ? {
+        prompt: `${input}\n\nThe attached picture is from the same cartoon. Match its drawing style and colours exactly, but paint the new place described above.`,
+        references: [{ type: earlier.type, data: await readFile(earlier.path) }],
+      } : { prompt: input }),
+    }, signal);
     return { kind, usd, ...await store(type, image) };
   }
 }

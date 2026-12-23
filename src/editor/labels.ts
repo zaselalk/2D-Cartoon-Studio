@@ -13,6 +13,11 @@ export const SHOT_LABELS = { wide: 'Wide', medium: 'Medium', close: 'Close-up' }
 export const BACKGROUND_LABELS = { street: 'Street, day', night: 'Street, night', room: 'Room' } as const;
 export const HAIR_LABELS = { short: 'Short', long: 'Long', bun: 'Bun', curly: 'Curly', bald: 'Bald' } as const;
 export const BUILD_LABELS = { slim: 'Slim', average: 'Average', stocky: 'Stocky' } as const;
+/** What each mouth shape is for. The letters are the ones lip-sync tools use. */
+export const MOUTH_LABELS = {
+  X: 'Rest', A: 'Closed: m, b, p', B: 'Teeth: s, t, ee', C: 'Open: eh', D: 'Wide open: ah',
+  E: 'Round: o, er', F: 'Pucker: oo, w', G: 'Lip bite: f, v', H: 'Tongue up: l',
+} as const;
 export const TYPE_LABELS: Record<Clip['type'], string> = {
   dialogue: 'Line', action: 'Action', expression: 'Expression', camera: 'Camera', sound: 'Sound',
 };

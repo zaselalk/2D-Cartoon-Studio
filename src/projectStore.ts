@@ -4,6 +4,10 @@ import type { Project } from './document/schema';
 
 export type SaveState = { kind: 'saved' } | { kind: 'saving' } | { kind: 'unsaved' } | { kind: 'error'; message: string; conflict: boolean };
 
+export const SAVE_LABEL: Record<SaveState['kind'], string> = {
+  saved: 'Saved', saving: 'Saving…', unsaved: 'Saving…', error: 'Not saved',
+};
+
 const SAVE_AFTER_MS = 600;
 const RETRY_AFTER_MS = 5000;
 const MAX_UNDO = 200;
@@ -58,7 +62,7 @@ export class OpenProject {
     if (!project) return;
     this.future.push(this.state.project);
     this.lastMerge = null;
-    this.replace(project);
+    this.replace(this.withSpending(project));
   }
 
   redo(): void {
@@ -66,7 +70,13 @@ export class OpenProject {
     if (!project) return;
     this.past.push(this.state.project);
     this.lastMerge = null;
-    this.replace(project);
+    this.replace(this.withSpending(project));
+  }
+
+  /** Undoing what AI made does not bring the money back, so the record of it stays. */
+  private withSpending(project: Project): Project {
+    const { spending } = this.state.project;
+    return project.spending.length >= spending.length ? project : { ...project, spending };
   }
 
   private replace(project: Project): void {
