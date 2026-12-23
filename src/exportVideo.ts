@@ -19,7 +19,9 @@ export interface ExportResult {
   seconds: number;
 }
 
-export async function exportVideo(project: Project, onProgress: (fraction: number) => void): Promise<ExportResult> {
+export async function exportVideo(
+  project: Project, onProgress: (fraction: number) => void, signal?: AbortSignal,
+): Promise<ExportResult> {
   const { width, height } = formatOf(project);
   const { frameCount } = layoutProject(project);
   const quality = new Quality('high');
@@ -45,6 +47,7 @@ export async function exportVideo(project: Project, onProgress: (fraction: numbe
     await audioSource.add(soundtrack);
     audioSource.close();
     for (let frame = 0; frame < frameCount; frame += 1) {
+      signal?.throwIfAborted();
       stage.render(frame / FPS);
       await videoSource.add(frame / FPS, 1 / FPS);
       onProgress((frame + 1) / frameCount);

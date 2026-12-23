@@ -59,6 +59,12 @@ export function createApi(root: string) {
         return projects.load(id);
       case 'PUT projects/:id':
         return projects.save(id, await readJson(req));
+      case 'DELETE projects/:id':
+        return projects.remove(id);
+      case 'POST projects/:id/restore':
+        return projects.restore(id);
+      case 'POST projects/:id/duplicate':
+        return projects.duplicate(id);
       case 'POST projects/:id/assets':
         return projects.addAsset(id, req.headers['content-type'] ?? '', await readBody(req, ASSET_LIMIT));
       case 'GET projects/:id/assets/:file': {

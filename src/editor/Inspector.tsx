@@ -1,10 +1,11 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   addAsset, addToCast, anchorClip, canFollow, duplicateScene, findClip, findScene, isTakeStale, moveClip, moveScene,
   patchClip, placeOf, removeCharacter, removeFromCast, removeScene, setLineText, STAGE_RANGE, trimClip, updateCharacter, updateScene,
 } from '../document/edit';
 import { layoutScene } from '../document/layout';
 import type { Asset, Character, ClipOf, Look, Project, Scene } from '../document/schema';
+import { Icon, type IconName } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import { Choice, Color, Field, FileButton, NumberField, Slider, Toggle } from './fields';
 import {
@@ -20,6 +21,8 @@ interface Props {
   selection: Selection;
   onSelect: (selection: Selection) => void;
   onError: (error: unknown) => void;
+  /** A line just added, whose text is ready to be typed. */
+  freshLine: string | null;
   onDeleteClip: () => void;
   onDuplicateClip: () => void;
 }
@@ -38,13 +41,18 @@ export function Inspector(props: Props) {
     : <ClipSettings key={`${scene.id}/${selection.clipId}`} {...props} scene={scene} clipId={selection.clipId} />;
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="inspector" aria-label={`${title} settings`}><h2>{title}</h2>{children}</section>;
+function Panel({ title, icon, children }: { title: string; icon: IconName; children: ReactNode }) {
+  return (
+    <section className="inspector panel" aria-label={`${title} settings`}>
+      <h2 className={icon}><Icon name={icon} />{title}</h2>
+      {children}
+    </section>
+  );
 }
 
 // --- Clips -------------------------------------------------------------------
 
-function ClipSettings({ open, project, scene, clipId, onDeleteClip, onDuplicateClip }: Props & { scene: Scene; clipId: string }) {
+function ClipSettings({ open, project, scene, clipId, freshLine, onDeleteClip, onDuplicateClip }: Props & { scene: Scene; clipId: string }) {
   const clip = findClip(project, scene.id, clipId);
   const placed = layoutScene(scene, project.activeLanguage).clips.find((c) => c.clip.id === clipId);
   if (!clip || !placed) return null;
@@ -54,14 +62,14 @@ function ClipSettings({ open, project, scene, clipId, onDeleteClip, onDuplicateC
   const { line, edge = 'start', at } = clip.start;
 
   return (
-    <Panel title={TYPE_LABELS[clip.type]}>
+    <Panel title={TYPE_LABELS[clip.type]} icon={clip.type}>
       {'characterId' in clip && (
         <Choice
           label="Character" value={clip.characterId} options={cast}
           onChange={(characterId) => open.update((p) => patchClip(p, scene.id, clipId, clip.type, { characterId }))}
         />
       )}
-      {clip.type === 'dialogue' && <LineSettings open={open} project={project} sceneId={scene.id} clip={clip} />}
+      {clip.type === 'dialogue' && <LineSettings open={open} project={project} sceneId={scene.id} clip={clip} fresh={freshLine === clip.id} />}
       {clip.type === 'action' && <ActionSettings open={open} project={project} scene={scene} clip={clip} start={placed.start} />}
       {clip.type === 'expression' && (
         <Choice
@@ -113,20 +121,24 @@ function ClipSettings({ open, project, scene, clipId, onDeleteClip, onDuplicateC
         />
       )}
       <div className="buttons">
-        <button onClick={onDuplicateClip}>Duplicate</button>
-        <button className="danger" onClick={onDeleteClip}>Delete</button>
+        <button onClick={onDuplicateClip} title="Ctrl+D"><Icon name="copy" />Duplicate</button>
+        <button className="danger" onClick={onDeleteClip} title="Delete key"><Icon name="trash" />Delete</button>
       </div>
     </Panel>
   );
 }
 
-function LineSettings({ open, project, sceneId, clip }: { open: OpenProject; project: Project; sceneId: string; clip: ClipOf<'dialogue'> }) {
+function LineSettings({ open, project, sceneId, clip, fresh }: {
+  open: OpenProject; project: Project; sceneId: string; clip: ClipOf<'dialogue'>; fresh: boolean;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (fresh) box.current?.select(); }, [fresh]);
   const version = clip.versions[project.activeLanguage];
   return (
     <>
       <Field label="Says">
         <textarea
-          rows={3} maxLength={2000} value={version?.text ?? ''}
+          ref={box} rows={3} maxLength={2000} value={version?.text ?? ''}
           onChange={(e) => {
             const text = e.target.value;
             open.update((p) => setLineText(p, sceneId, clip.id, text), `${clip.id}-text`);
@@ -213,7 +225,7 @@ function SceneSettings({ open, project, scene, onSelect, onError }: Props & { sc
   };
 
   return (
-    <Panel title="Scene">
+    <Panel title="Scene" icon="scene">
       <Field label="Title">
         <input
           type="text" value={scene.title} maxLength={200}
@@ -307,7 +319,7 @@ function CharacterSettings({ open, project, character }: Props & { character: Ch
     open.update((p) => updateCharacter(p, id, (c) => ({ ...c, look: { ...c.look, ...change } })), merge && `${id}-${merge}`);
   const scenes = project.scenes.filter((s) => s.cast.some((c) => c.characterId === id)).length;
   return (
-    <Panel title="Character">
+    <Panel title="Character" icon="character">
       <Field label="Name">
         <input
           type="text" value={character.name} maxLength={80}
@@ -353,7 +365,7 @@ function MusicSettings({ open, project, onError }: Props) {
     }
   };
   return (
-    <Panel title="Music">
+    <Panel title="Music" icon="music">
       <p className="note">Plays under the whole cartoon and repeats if it is shorter.</p>
       <Choice
         label="Track" value={music?.assetId ?? ''} options={[['', 'None'], ...sounds.map((a): [string, string] => [a.id, a.name])]}

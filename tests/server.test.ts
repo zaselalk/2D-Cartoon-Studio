@@ -42,6 +42,25 @@ describe('project storage', () => {
     expect(await (await fetch(`${base}/projects`)).json()).toMatchObject([{ id: p.id, name: 'Renamed' }]);
   });
 
+  it('duplicates, deletes and restores a project with its files', async () => {
+    const p = project();
+    await send('POST', '/projects', p);
+    const { file } = await (await send('POST', `/projects/${p.id}/assets`, new Uint8Array([1, 2]), { 'content-type': 'image/png' })).json();
+    const { id } = await (await send('POST', `/projects/${p.id}/duplicate`, {})).json();
+    expect(id).not.toBe(p.id);
+    expect(await (await fetch(`${base}/projects/${id}`)).json()).toEqual({ ...p, id, name: 'My film copy' });
+    expect((await fetch(`${base}/projects/${id}/assets/${file}`)).status).toBe(200);
+
+    expect((await send('DELETE', `/projects/${p.id}`, {})).status).toBe(200);
+    expect((await fetch(`${base}/projects/${p.id}`)).status).toBe(404);
+    expect((await send('PUT', `/projects/${p.id}`, p)).status).toBe(404);
+    expect((await (await fetch(`${base}/projects`)).json()).map((x: { id: string }) => x.id)).toEqual([id]);
+    await send('POST', `/projects/${p.id}/restore`, {});
+    expect(await (await fetch(`${base}/projects/${p.id}`)).json()).toEqual(p);
+    expect((await fetch(`${base}/projects/${p.id}/assets/${file}`)).status).toBe(200);
+    expect((await send('POST', `/projects/${p.id}/restore`, {})).status).toBe(404);
+  });
+
   it('refuses to overwrite a newer version, even when saves race', async () => {
     const p = project();
     await send('POST', '/projects', p);

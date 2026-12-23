@@ -1,6 +1,6 @@
 /** Projects on disk: projects/<id>/project.json, with assets/ and backups/ beside it. */
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { projectSchema, type Project } from '../src/document/schema.ts';
 
@@ -21,6 +21,9 @@ const ASSET_TYPES: Record<string, string> = {
   'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/flac': 'flac',
 };
 const TYPE_OF = Object.fromEntries(Object.entries(ASSET_TYPES).map(([type, ext]) => [ext, type]));
+
+/** Holds deleted projects. The leading dot keeps it from being a valid project id. */
+const TRASH = '.trash';
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
@@ -110,6 +113,40 @@ export class ProjectStore {
       const revision = project.revision + 1;
       await this.write({ ...project, revision });
       return { revision };
+    });
+  }
+
+  /** Copies a project with its pictures and sounds, but not its backups. */
+  duplicate(id: string): Promise<{ id: string }> {
+    return this.inTurn(id, async () => {
+      const project = await this.load(id);
+      const copy = `${id.replace(/-[a-z0-9]{8}$/, '')}-${randomUUID().slice(0, 8)}`;
+      await mkdir(this.folder(copy));
+      await cp(join(this.folder(id), 'assets'), join(this.folder(copy), 'assets'), { recursive: true }).catch((error) => {
+        if (!isMissing(error)) throw error;
+      });
+      await this.write({ ...project, id: copy, revision: 0, name: `${project.name.slice(0, 75)} copy` });
+      return { id: copy };
+    });
+  }
+
+  /** Deleting only moves a project aside, so it can be brought back. */
+  remove(id: string): Promise<{ id: string }> {
+    return this.inTurn(id, async () => {
+      await mkdir(join(this.root, TRASH), { recursive: true });
+      await rename(this.folder(id), join(this.root, TRASH, id)).catch((error) => {
+        throw isMissing(error) ? new HttpError(404, 'That project does not exist.') : error;
+      });
+      return { id };
+    });
+  }
+
+  restore(id: string): Promise<{ id: string }> {
+    return this.inTurn(id, async () => {
+      await rename(join(this.root, TRASH, id), this.folder(id)).catch((error) => {
+        throw isMissing(error) ? new HttpError(404, 'That project is no longer in the trash.') : error;
+      });
+      return { id };
     });
   }
 

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { saveExport } from './api';
 import { checkExport, type CheckItem } from './checkExport';
-import { addAsset, addClip, duplicateClip, findClip, removeClip } from './document/edit';
-import { FPS, layoutProject, sceneAt } from './document/layout';
+import { addAsset, addClip, addToCast, duplicateClip, findClip, findScene, freeTime, removeClip } from './document/edit';
+import { FPS, layoutProject, layoutScene, sceneAt } from './document/layout';
 import type { Clip } from './document/schema';
+import { Dialog } from './Dialog';
 import { newId } from './document/templates';
 import { FileButton } from './editor/fields';
 import { Inspector } from './editor/Inspector';
@@ -14,13 +15,14 @@ import { type Selection, validSelection } from './editor/selection';
 import { Timeline } from './editor/Timeline';
 import { AUDIO_TYPES, importAudio } from './editor/uploads';
 import { exportVideo } from './exportVideo';
-import { Player, playingOf, timeOf, usePlayer } from './player';
-import { formatOf } from './project';
+import { Icon } from './Icon';
+import { Player, usePlayer } from './player';
+import { formatOf, RESOLUTIONS, type Resolution } from './project';
 import { type OpenProject, type SaveState, useOpenProject } from './projectStore';
 
 type Status =
   | { kind: 'idle' }
-  | { kind: 'exporting'; fraction: number }
+  | { kind: 'exporting'; fraction: number; stop: AbortController }
   | { kind: 'checking' }
   | { kind: 'done'; url: string; path: string | null; seconds: number; bytes: number; checks: CheckItem[] }
   | { kind: 'error'; message: string };
@@ -42,7 +44,11 @@ const SHORTCUTS: [string, string][] = [
   ['Delete', 'Delete the selected clip'],
   ['Ctrl + wheel', 'Zoom the timeline'],
   ['Alt while dragging', 'Move freely, without snapping'],
+  ['Esc', 'Leave a text box, so these keys work again'],
+  ['Double-click a track', 'Add a clip there'],
 ];
+
+const ADD_BUTTONS = [['dialogue', 'Line'], ['action', 'Action'], ['expression', 'Expression'], ['camera', 'Camera']] as const;
 
 /** Where in a scene to put the playhead so that the scene can be seen: a fade starts out black. */
 const FADE_IN = 0.4;
@@ -55,7 +61,8 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
   /** From the last thing the user tried, and from drawing the picture. */
   const [failure, setFailure] = useState('');
   const [previewProblem, setPreviewProblem] = useState('');
-  const [safeArea, setSafeArea] = useState(false);
+  const [freshLine, setFreshLine] = useState<string | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
   const onError = useCallback((error: unknown) => setFailure(message(error)), []);
   const [player] = useState(() => new Player(project, onError));
   const [wanted, setWanted] = useState<Selection>(() => ({ kind: 'scene', sceneId: project.scenes[0].id }));
@@ -111,35 +118,53 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
 
   const selectedClip = selection.kind === 'clip' ? findClip(project, selection.sceneId, selection.clipId) : undefined;
 
-  /** The playhead as a time in its scene, early enough that a new clip can be seen. */
-  const insertionPoint = () => {
+  /** The playhead as a time in its scene. */
+  const here = () => {
     const placed = currentScene(open, player);
-    const last = placed.scene.duration === null ? placed.duration : Math.max(0, placed.duration - 1);
-    return { scene: placed.scene, at: Math.min(player.getTime() - placed.start, last) };
+    return { targetScene: placed.scene.id, at: player.getTime() - placed.start };
   };
-  const insert = (clip: Clip, targetScene: string) => {
-    open.update((p) => addClip(p, targetScene, clip));
-    select({ kind: 'clip', sceneId: targetScene, clipId: clip.id });
+  /** Adds a clip at a time, or at the first moment after it when its track is free. */
+  const insert = (type: Exclude<Clip['type'], 'sound'>, characterId: string | undefined, targetScene: string, at: number) => {
+    const before = open.getState().project;
+    const scene = findScene(before, targetScene);
+    if (!scene) return;
+    const free = freeTime(before, targetScene, { type, characterId: type === 'camera' ? undefined : characterId }, at);
+    // In a scene of fixed length there may be no free time left that would be seen.
+    const limit = scene.duration === null ? Infinity : Math.max(0, scene.duration - 0.5);
+    const clip = makeClip(type, before, scene, characterId ?? '', free <= limit ? free : Math.min(at, limit));
+    open.update((p) => addClip(type !== 'camera' && characterId ? addToCast(p, targetScene, characterId) : p, targetScene, clip));
+    showClip(targetScene, clip.id);
+    setFreshLine(type === 'dialogue' ? clip.id : null);
+  };
+  /** Selects a new clip and moves the playhead to it, so that what is added next lines up with it. */
+  const showClip = (targetScene: string, clipId: string) => {
+    select({ kind: 'clip', sceneId: targetScene, clipId });
+    const { project: now } = open.getState();
+    const placed = layoutProject(now).scenes.find((s) => s.scene.id === targetScene);
+    const clip = placed && layoutScene(placed.scene, now.activeLanguage).clips.find((c) => c.clip.id === clipId);
+    if (!clip) return;
+    const time = player.getTime() - placed.start;
+    if (time < clip.start - 1e-6 || time >= clip.end) player.seek(placed.start + clip.start);
   };
 
   const { cast } = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
   const chosenCharacter = selection.kind === 'character' ? selection.characterId
     : selectedClip && 'characterId' in selectedClip ? selectedClip.characterId : undefined;
   const actor = (cast.find((c) => c.characterId === chosenCharacter) ?? cast[0])?.characterId;
-  const add = (type: 'dialogue' | 'action' | 'expression' | 'camera') => {
-    const { scene, at } = insertionPoint();
-    insert(makeClip(type, open.getState().project, scene, actor ?? '', at), scene.id);
+  const add = (type: Exclude<Clip['type'], 'sound'>) => {
+    const { targetScene, at } = here();
+    insert(type, actor, targetScene, at);
   };
   const addSound = async (file: File) => {
     setFailure('');
-    const { scene, at } = insertionPoint();
+    const { targetScene, at } = here();
     try {
       const asset = await importAudio(project.id, file);
       const id = newId();
-      open.update((p) => addClip(addAsset(p, asset), scene.id, {
+      open.update((p) => addClip(addAsset(p, asset), targetScene, {
         id, type: 'sound', assetId: asset.id, volume: 1, start: { at }, duration: Math.max(0.1, asset.duration),
       }));
-      if (findClip(open.getState().project, scene.id, id)) select({ kind: 'clip', sceneId: scene.id, clipId: id });
+      if (findClip(open.getState().project, targetScene, id)) showClip(targetScene, id);
     } catch (error) {
       onError(error);
     }
@@ -159,7 +184,7 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
   // --- Keyboard ---
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
     const target = e.target as HTMLElement;
     const isBox = target.matches('textarea, select, input:not([type=range]):not([type=checkbox]):not([type=color])');
     const command = e.ctrlKey || e.metaKey;
@@ -173,8 +198,9 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
       else return;
       return e.preventDefault();
     }
+    if (isBox && key === 'escape') target.blur();
     if (isBox || e.altKey) return;
-    if (key === ' ' && !target.matches('input, summary')) {
+    if (key === ' ' && !target.matches('input')) {
       if (!e.repeat) player.toggle();
     } else if (key === 'delete' || key === 'backspace') deleteClip();
     else if (target.matches('input')) return;
@@ -182,6 +208,7 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
     else if (key === 'arrowright') player.step(e.shiftKey ? FPS : 1);
     else if (key === 'home') player.seek(0);
     else if (key === 'end') player.seek(Infinity);
+    else if (key === '?') setShowKeys(true);
     else return;
     e.preventDefault();
   };
@@ -201,11 +228,11 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
   };
   const runExport = async () => {
     player.pause();
-    closeResult();
-    setStatus({ kind: 'exporting', fraction: 0 });
+    const stop = new AbortController();
+    setStatus({ kind: 'exporting', fraction: 0, stop });
     try {
       // `project` is a snapshot: editing can go on while it is exported and checked.
-      const { blob, seconds } = await exportVideo(project, (fraction) => setStatus({ kind: 'exporting', fraction }));
+      const { blob, seconds } = await exportVideo(project, (fraction) => setStatus({ kind: 'exporting', fraction, stop }), stop.signal);
       setStatus({ kind: 'checking' });
       const [path, checks] = await Promise.all([
         saveExport(blob, project.name).then((r) => r.path, () => null),
@@ -213,21 +240,28 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
       ]);
       setStatus({ kind: 'done', url: URL.createObjectURL(blob), path, seconds, bytes: blob.size, checks });
     } catch (error) {
-      setStatus({ kind: 'error', message: message(error) });
+      setStatus(stop.signal.aborted ? { kind: 'idle' } : { kind: 'error', message: message(error) });
     }
   };
 
   const busy = status.kind === 'exporting' || status.kind === 'checking';
-  const format = formatOf(project);
+  const [timelineHeight, setTimelineHeight] = useState(readTimelineHeight);
+  const resizeTimeline = (height: number) => {
+    const next = Math.round(Math.min(innerHeight * 0.65, Math.max(130, height)));
+    setTimelineHeight(next);
+    localStorage.setItem(TIMELINE_KEY, String(next));
+  };
+
   return (
-    <main className="editor">
-      <header>
-        <button onClick={onClose} disabled={busy}>All cartoons</button>
+    <main className={`editor ${project.shape}`} style={{ '--timeline': `${timelineHeight}px` } as CSSProperties}>
+      <header className="top">
+        <button className="quiet" onClick={onClose} disabled={busy} title="All cartoons" aria-label="All cartoons"><Icon name="back" /></button>
         <input
           key={project.name}
           type="text"
           className="title"
           aria-label="Cartoon name"
+          title="Rename"
           defaultValue={project.name}
           maxLength={80}
           onBlur={(e) => {
@@ -237,84 +271,122 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
           }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         />
-        <button onClick={() => open.undo()} disabled={!canUndo} title="Undo (Ctrl+Z)">Undo</button>
-        <button onClick={() => open.redo()} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
-        <span className="size">{format.width} × {format.height}</span>
         {open.persistent && <span className={save.kind === 'error' ? 'bad' : 'size'} role="status">{SAVE_LABEL[save.kind]}</span>}
-        <button className="primary" onClick={runExport} disabled={busy}>
-          {status.kind === 'exporting'
-            ? `Exporting ${Math.round(status.fraction * 100)}%`
-            : status.kind === 'checking'
-              ? 'Checking…'
-              : 'Export MP4'}
+        <button className="quiet" onClick={() => open.undo()} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
+        <button className="quiet" onClick={() => open.redo()} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
+        <button className="quiet" onClick={() => setShowKeys(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" /></button>
+        <select
+          aria-label="Resolution" title="Resolution of the exported video" value={project.resolution}
+          onChange={(e) => {
+            const resolution = Number(e.target.value) as Resolution;
+            open.update((p) => ({ ...p, resolution }));
+          }}
+        >
+          {Object.keys(RESOLUTIONS).map((r) => {
+            const { width, height } = formatOf({ shape: project.shape, resolution: Number(r) as Resolution });
+            return <option key={r} value={r}>{width} × {height}</option>;
+          })}
+        </select>
+        {status.kind === 'exporting' && <button className="quiet" onClick={() => status.stop.abort()}>Cancel</button>}
+        <button
+          className="primary export" onClick={runExport} disabled={busy}
+          style={{ '--done': status.kind === 'exporting' ? status.fraction : status.kind === 'checking' ? 1 : 0 } as CSSProperties}
+        >
+          {status.kind === 'exporting' ? `Exporting ${Math.round(status.fraction * 100)}%` : status.kind === 'checking' ? 'Checking…' : 'Export video'}
         </button>
       </header>
-      <div className="messages">
+
+      <SceneList open={open} project={project} selection={selection} onSelect={select} />
+      <Preview open={open} project={project} player={player} onSelect={select} onProblem={setPreviewProblem} />
+      <Inspector
+        open={open} project={project} selection={selection} onSelect={select} onError={onError}
+        freshLine={freshLine} onDeleteClip={deleteClip} onDuplicateClip={copyClip}
+      />
+      <Splitter height={timelineHeight} onResize={resizeTimeline} />
+      <Timeline
+        open={open} project={project} player={player} selection={selection} onSelect={select} onAdd={insert}
+        tools={(
+          <span className="tools" role="group" aria-label="Add at the playhead">
+            {ADD_BUTTONS.map(([type, label]) => (
+              <button
+                key={type} className={type} onClick={() => add(type)} disabled={type !== 'camera' && !actor}
+                title={type === 'camera' ? 'Add a camera shot at the playhead' : `Add for ${project.characters.find((c) => c.id === actor)?.name ?? 'a character'} at the playhead`}
+              >
+                <Icon name={type} />{label}
+              </button>
+            ))}
+            <FileButton accept={AUDIO_TYPES} onFile={addSound} className="sound"><Icon name="sound" />Sound</FileButton>
+          </span>
+        )}
+      />
+
+      <div className="toasts">
         {save.kind === 'error' && <p className="bad" role="alert">{save.message}</p>}
         {previewProblem && <p className="bad" role="alert">{previewProblem}</p>}
-        {failure && <p className="bad" role="alert">{failure} <button className="link" onClick={() => setFailure('')}>Dismiss</button></p>}
-        {(status.kind === 'done' || status.kind === 'error') && (
-          <section className="result" aria-live="polite">
-            <button className="link" onClick={closeResult}>Close</button>
-            {status.kind === 'error' ? <p className="bad">Export failed: {status.message}</p> : (
-              <>
-                <p>
-                  Exported in {status.seconds.toFixed(1)} s, {(status.bytes / 1e6).toFixed(1)} MB.{' '}
-                  {status.path ? <>Saved to <code>{status.path}</code>. </> : 'Could not save to the exports folder. '}
-                  <a href={status.url} download={`${project.name}.mp4`}>Download a copy</a>
-                </p>
-                <ul>
-                  {status.checks.map((c) => (
-                    <li key={c.label}>
-                      <b className={c.ok ? 'good' : 'bad'}>{c.ok ? 'Pass' : 'Fail'}</b> {c.label}: {c.detail}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
+        {failure && (
+          <p className="bad" role="alert">
+            {failure}<button className="quiet" onClick={() => setFailure('')} aria-label="Dismiss"><Icon name="close" /></button>
+          </p>
+        )}
+        {status.kind === 'error' && (
+          <p className="bad" role="alert">
+            Export failed: {status.message}<button className="quiet" onClick={closeResult} aria-label="Dismiss"><Icon name="close" /></button>
+          </p>
         )}
       </div>
-      <div className="workspace">
-        <SceneList open={open} project={project} selection={selection} onSelect={select} />
-        <Preview open={open} project={project} player={player} safeArea={safeArea && project.shape === 'vertical'} onSelect={select} onProblem={setPreviewProblem} />
-        <Inspector
-          open={open} project={project} selection={selection} onSelect={select} onError={onError}
-          onDeleteClip={deleteClip} onDuplicateClip={copyClip}
-        />
-      </div>
-      <div className="toolbar">
-        <PlayButton player={player} />
-        <Clock player={player} duration={layoutProject(project).duration} />
-        <span className="group" role="group" aria-label="Add at the playhead">
-          <span className="size">Add</span>
-          <button onClick={() => add('dialogue')} disabled={!actor}>Line</button>
-          <button onClick={() => add('action')} disabled={!actor}>Action</button>
-          <button onClick={() => add('expression')} disabled={!actor}>Expression</button>
-          <button onClick={() => add('camera')}>Camera</button>
-          <FileButton accept={AUDIO_TYPES} onFile={addSound}>Sound</FileButton>
-        </span>
-        {project.shape === 'vertical' && (
-          <label className="toggle" title="Roughly where the Shorts app covers the picture with its title and buttons">
-            <input type="checkbox" checked={safeArea} onChange={(e) => setSafeArea(e.target.checked)} />Safe area
-          </label>
-        )}
-        <details className="keys">
-          <summary>Shortcuts</summary>
-          <dl>{SHORTCUTS.map(([keys, what]) => <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>)}</dl>
-        </details>
-      </div>
-      <Timeline open={open} project={project} player={player} selection={selection} onSelect={select} />
+      {showKeys && (
+        <Dialog title="Keyboard shortcuts" onClose={() => setShowKeys(false)}>
+          <dl className="keys">{SHORTCUTS.map(([keys, what]) => <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>)}</dl>
+        </Dialog>
+      )}
+      {status.kind === 'done' && <ExportResult result={status} name={project.name} onClose={closeResult} />}
     </main>
   );
 }
 
-function PlayButton({ player }: { player: Player }) {
-  const playing = usePlayer(player, playingOf);
-  return <button className="play" onClick={() => player.toggle()} title="Space">{playing ? 'Pause' : 'Play'}</button>;
+const TIMELINE_KEY = 'studio-timeline-height';
+const readTimelineHeight = () => Number(localStorage.getItem(TIMELINE_KEY)) || Math.min(372, innerHeight * 0.48);
+
+/** The edge between the picture and the timeline. Drag it, or use the up and down keys. */
+function Splitter({ height, onResize }: { height: number; onResize: (height: number) => void }) {
+  return (
+    <div
+      className="splitter" role="separator" aria-orientation="horizontal" aria-label="Timeline height" aria-valuenow={height} tabIndex={0}
+      onPointerDown={(e) => {
+        const element = e.currentTarget;
+        const from = e.clientY;
+        element.setPointerCapture(e.pointerId);
+        const move = (m: PointerEvent) => onResize(height + from - m.clientY);
+        element.addEventListener('pointermove', move);
+        element.addEventListener('lostpointercapture', () => element.removeEventListener('pointermove', move), { once: true });
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        onResize(height + (e.key === 'ArrowUp' ? 20 : -20));
+      }}
+    />
+  );
 }
 
-function Clock({ player, duration }: { player: Player; duration: number }) {
-  const time = usePlayer(player, timeOf);
-  return <output>{time.toFixed(2)} / {duration.toFixed(2)} s</output>;
+function ExportResult({ result, name, onClose }: { result: Extract<Status, { kind: 'done' }>; name: string; onClose: () => void }) {
+  const passed = result.checks.every((c) => c.ok);
+  return (
+    <Dialog title={passed ? 'Your video is ready' : 'Exported, but something is off'} onClose={onClose}>
+      <video src={result.url} controls />
+      <p>{result.path ? <>Saved to <code>{result.path}</code></> : 'It could not be saved to the exports folder, so download a copy.'}</p>
+      <div className="buttons">
+        <a className="button primary" href={result.url} download={`${name}.mp4`}>Download a copy</a>
+        <button onClick={onClose}>Keep editing</button>
+      </div>
+      <details open={!passed}>
+        <summary>{passed ? 'All checks passed' : 'Some checks failed'}, {(result.bytes / 1e6).toFixed(1)} MB in {result.seconds.toFixed(1)} s</summary>
+        <ul>
+          {result.checks.map((c) => (
+            <li key={c.label}><b className={c.ok ? 'good' : 'bad'}>{c.ok ? 'Pass' : 'Fail'}</b> {c.label}: {c.detail}</li>
+          ))}
+        </ul>
+      </details>
+    </Dialog>
+  );
 }

@@ -9,7 +9,7 @@ export function makeClip(type: Exclude<Clip['type'], 'sound'>, project: Project,
     case 'action': return { ...base, type, characterId, action: 'wave', duration: 1.5 };
     case 'expression': return { ...base, type, characterId, expression: 'happy', duration: 2 };
     case 'camera': return {
-      ...base, type, shot: 'medium', duration: 2, ease: 0.5,
+      ...base, type, shot: 'medium', duration: 2, ease: 0,
       target: scene.cast.some((c) => c.characterId === characterId) ? characterId : undefined,
     };
   }

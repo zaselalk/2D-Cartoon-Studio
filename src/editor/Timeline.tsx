@@ -1,48 +1,54 @@
-import { memo, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { moveClip, trimClip } from '../document/edit';
 import { FPS, layoutProject, type PlacedClip, type PlacedScene } from '../document/layout';
 import type { Clip, Project } from '../document/schema';
 import { newId } from '../document/templates';
+import { Icon } from '../Icon';
 import { type Player, timeOf, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
 import { clipLabel } from './labels';
 import type { Selection } from './selection';
 
 const LANE = 26;
+/** Width of the track names, as in the stylesheet. */
+const LABELS = 112;
 const MIN_ZOOM = 6;
 const MAX_ZOOM = 400;
+/** A very short cartoon does not need stretching over the whole window. */
+const MAX_FIT_ZOOM = 130;
 const SNAP_PX = 8;
 
 interface Item { placed: PlacedClip; scene: PlacedScene; lane: number }
-interface Row { key: string; label: string; group?: string; items: Item[]; lanes: number }
+type AddableType = Exclude<Clip['type'], 'sound'>;
+interface Track { key: string; label: string; type: Clip['type']; characterId?: string; /** Shown beside the character's first track. */ name?: string }
+interface Row extends Track { items: Item[]; lanes: number }
 
-function makeRow(key: string, label: string, layout: PlacedScene[], belongs: (clip: Clip) => boolean, group?: string): Row {
+function makeRow(track: Track, layout: PlacedScene[]): Row {
+  const belongs = (clip: Clip) => clip.type === track.type && ('characterId' in clip ? clip.characterId : undefined) === track.characterId;
   const laneEnds: number[] = [];
   const items = layout.flatMap((scene) => scene.clips.filter((c) => belongs(c.clip)).map((placed): Item => {
     const start = scene.start + placed.start;
     // Clips that overlap sit on separate lanes so each can still be grabbed.
-    let lane = laneEnds.findIndex((end) => end <= start + 1e-6);
+    let lane = laneEnds.findIndex((end) => end <= start + 2e-3);
     if (lane < 0) lane = laneEnds.length;
     laneEnds[lane] = Math.min(scene.start + scene.duration, start + placed.duration);
     return { placed, scene, lane };
   }));
-  return { key, label, group, items, lanes: Math.max(1, laneEnds.length) };
+  return { ...track, items, lanes: Math.max(1, laneEnds.length) };
 }
 
 function rowsOf(project: Project): Row[] {
   const { scenes } = layoutProject(project);
-  return [
-    makeRow('camera', 'Camera', scenes, (c) => c.type === 'camera'),
-    ...project.characters.flatMap(({ id, name }) => {
-      const mine = (type: Clip['type']) => (c: Clip) => c.type === type && 'characterId' in c && c.characterId === id;
-      return [
-        makeRow(`${id}-voice`, 'Voice', scenes, mine('dialogue'), name),
-        makeRow(`${id}-action`, 'Action', scenes, mine('action')),
-        makeRow(`${id}-face`, 'Face', scenes, mine('expression')),
-      ];
-    }),
-    makeRow('sound', 'Sounds', scenes, (c) => c.type === 'sound'),
+  const tracks: Track[] = [
+    { key: 'camera', label: 'Camera', type: 'camera' },
+    ...project.characters.flatMap(({ id, name }): Track[] => [
+      { key: `${id}-voice`, label: 'Voice', type: 'dialogue', characterId: id, name },
+      { key: `${id}-action`, label: 'Action', type: 'action', characterId: id },
+      { key: `${id}-face`, label: 'Face', type: 'expression', characterId: id },
+    ]),
+    { key: 'sound', label: 'Sounds', type: 'sound' },
   ];
+  return tracks.map((track) => makeRow(track, scenes));
 }
 
 /** Times worth lining up with: the playhead, scene edges, and clips that will not move along. */
@@ -72,9 +78,13 @@ interface Props {
   player: Player;
   selection: Selection;
   onSelect: (selection: Selection) => void;
+  /** Adds a clip at a time in a scene. */
+  onAdd: (type: AddableType, characterId: string | undefined, sceneId: string, at: number) => void;
+  /** Shown at the left of the bar above the tracks. */
+  tools: ReactNode;
 }
 
-export const Timeline = memo(function Timeline({ open, project, player, selection, onSelect }: Props) {
+export const Timeline = memo(function Timeline({ open, project, player, selection, onSelect, onAdd, tools }: Props) {
   const layout = layoutProject(project);
   const rows = useMemo(() => rowsOf(project), [project]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -84,15 +94,27 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
   const keep = useRef<{ time: number; px: number } | null>(null);
 
   const fitZoom = () => {
-    const width = (scroller.current?.clientWidth ?? 800) - 96 - 24;
-    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, width / layoutProject(open.getState().project).duration));
+    const width = (scroller.current?.clientWidth ?? 800) - LABELS - 24;
+    return Math.min(MAX_FIT_ZOOM, Math.max(MIN_ZOOM, width / layoutProject(open.getState().project).duration));
   };
-  useLayoutEffect(() => setZoom(fitZoom()), []);
+  /** Until someone zooms, the whole cartoon stays in view as it grows. */
+  const fitted = useRef(true);
+  const dragging = useRef(false);
+  const refit = () => { if (fitted.current && !dragging.current) setZoom(fitZoom()); };
+  const refitRef = useRef(refit);
+  refitRef.current = refit;
+  useLayoutEffect(() => refitRef.current(), [layout.duration]);
+  useEffect(() => {
+    const observer = new ResizeObserver(() => refitRef.current());
+    observer.observe(scroller.current!);
+    return () => observer.disconnect();
+  }, []);
 
   const zoomBy = (factor: number, px?: number) => {
     const el = scroller.current;
     if (!el) return;
     const at = px ?? Math.max(0, player.getTime() * zoom - el.scrollLeft);
+    fitted.current = false;
     keep.current = { time: (el.scrollLeft + at) / zoom, px: at };
     setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor)));
   };
@@ -110,7 +132,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      zoomRef.current(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - el.getBoundingClientRect().left - 96);
+      zoomRef.current(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - el.getBoundingClientRect().left - LABELS);
     };
     // React attaches wheel listeners as passive, which could not stop the page zooming.
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -122,7 +144,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     const el = scroller.current;
     if (!el || !player.isPlaying()) return;
     const x = player.getTime() * zoom;
-    const width = el.clientWidth - 96;
+    const width = el.clientWidth - LABELS;
     if (x < el.scrollLeft || x > el.scrollLeft + width - 30) el.scrollLeft = x - 30;
   }), [player, zoom]);
 
@@ -147,6 +169,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     const key = `drag:${newId()}`;
     let moved = false;
     element.setPointerCapture(e.pointerId);
+    dragging.current = true;
 
     const onMove = (move: PointerEvent) => {
       if (!moved && Math.abs(move.clientX - from) < 4) return;
@@ -167,6 +190,8 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
       }, key);
     };
     const stop = () => {
+      dragging.current = false;
+      refitRef.current();
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerup', stop);
       element.removeEventListener('pointercancel', stop);
@@ -176,31 +201,49 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     element.addEventListener('pointercancel', stop);
   };
 
+  const addHere = (e: ReactMouseEvent, { type, characterId }: Row) => {
+    if (e.target !== e.currentTarget || type === 'sound') return;
+    const time = Math.min(timeAt(e.clientX), layout.duration - 1 / FPS);
+    const placed = layout.scenes.findLast((x) => x.start <= time) ?? layout.scenes[0];
+    onAdd(type, characterId, placed.scene.id, toFrame(Math.max(0, time - placed.start)));
+  };
+
   const step = [0.5, 1, 2, 5, 10, 30, 60].find((s) => s * zoom >= 48) ?? 60;
   const width = layout.duration * zoom;
+  const rowClass = (row: Row) => `row${row.name === undefined ? '' : ' first'}`;
+  const empty = project.scenes.every((x) => x.clips.length === 0);
   return (
-    <div className="timeline">
-      <div className="zoom">
-        <button onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out">−</button>
-        <button onClick={() => { keep.current = { time: 0, px: 0 }; setZoom(fitZoom()); }}>Fit</button>
-        <button onClick={() => zoomBy(1.5)} aria-label="Zoom in">+</button>
+    <section className="timeline panel" aria-label="Timeline">
+      <div className="bar">
+        {tools}
+        <span className="zoom">
+          <button className="quiet" onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out" title="Zoom out (Ctrl + wheel)"><Icon name="minus" /></button>
+          <button className="quiet" onClick={() => { fitted.current = true; keep.current = { time: 0, px: 0 }; refit(); }} title="Show the whole cartoon">Fit</button>
+          <button className="quiet" onClick={() => zoomBy(1.5)} aria-label="Zoom in" title="Zoom in (Ctrl + wheel)"><Icon name="plus" /></button>
+        </span>
       </div>
       <div className="tracks" ref={scroller}>
         <div className="labels">
           <div className="ruler" />
           <div className="scene-strip">Scenes</div>
           {rows.map((row) => (
-            <div key={row.key} className={row.group === undefined ? 'row' : 'row grouped'} style={{ height: row.lanes * LANE }}>
-              <span>{row.label}</span>{row.group !== undefined && <b title={row.group}>{row.group}</b>}
+            <div key={row.key} className={rowClass(row)} style={{ height: row.lanes * LANE }}>
+              {row.name !== undefined && row.characterId !== undefined && (
+                <button className="quiet" title={`${row.name}'s look`} onClick={() => onSelect({ kind: 'character', characterId: row.characterId! })}>
+                  {row.name || 'No name'}
+                </button>
+              )}
+              <span>{row.label}</span>
             </div>
           ))}
-          <div className="row" style={{ height: LANE }}><span>Music</span></div>
+          <div className="row first" style={{ height: LANE }}><span>Music</span></div>
         </div>
         <div className="content" ref={content} style={{ width: width + 24 }}>
           <div className="ruler" onPointerDown={scrub} onPointerMove={(e) => { if (e.buttons & 1) scrub(e); }}>
             {Array.from({ length: Math.floor(layout.duration / step + 1e-6) + 1 }, (_, i) => (
               <span key={i} style={{ left: i * step * zoom }}>{+(i * step).toFixed(1)}s</span>
             ))}
+            <Playhead player={player} zoom={zoom} className="playhead-top" />
           </div>
           <div className="scene-strip">
             {layout.scenes.map(({ scene, start, duration }) => (
@@ -216,7 +259,13 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
             ))}
           </div>
           {rows.map((row) => (
-            <div key={row.key} className={row.group === undefined ? 'row' : 'row grouped'} style={{ height: row.lanes * LANE }}>
+            <div
+              key={row.key}
+              className={rowClass(row)}
+              style={{ height: row.lanes * LANE }}
+              title={row.type === 'sound' ? undefined : 'Double-click to add a clip here'}
+              onDoubleClick={(e) => addHere(e, row)}
+            >
               {row.items.map((item) => {
                 const { placed: { clip, start, end }, scene, lane } = item;
                 const visibleEnd = Math.min(end, scene.duration);
@@ -233,6 +282,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
                     onClick={() => onSelect({ kind: 'clip', sceneId: scene.scene.id, clipId: clip.id })}
                   >
                     {clip.type !== 'dialogue' && <i data-edge="start" />}
+                    {clip.start.line !== undefined && <Icon name="link" />}
                     {label}
                     {clip.type !== 'dialogue' && <i data-edge="end" />}
                   </button>
@@ -240,7 +290,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
               })}
             </div>
           ))}
-          <div className="row" style={{ height: LANE }}>
+          <div className="row first" style={{ height: LANE }}>
             <button
               className={`clip music${project.music ? '' : ' empty'}${selection.kind === 'music' ? ' selected' : ''}`}
               style={{ left: 0, top: 2, width: Math.max(8, width - 1) }}
@@ -250,14 +300,15 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
             </button>
           </div>
           {layout.scenes.slice(1).map(({ scene, start }) => <div key={scene.id} className="boundary" style={{ left: start * zoom }} />)}
-          <Playhead player={player} zoom={zoom} />
+          <Playhead player={player} zoom={zoom} className="playhead" />
+          {empty && <p className="hint">Nothing happens yet. Add a line above, or double-click any track.</p>}
         </div>
       </div>
-    </div>
+    </section>
   );
 });
 
-function Playhead({ player, zoom }: { player: Player; zoom: number }) {
+function Playhead({ player, zoom, className }: { player: Player; zoom: number; className: string }) {
   const time = usePlayer(player, timeOf);
-  return <div className="playhead" style={{ transform: `translateX(${time * zoom}px)` }} />;
+  return <div className={className} style={{ transform: `translateX(${time * zoom}px)` }} />;
 }

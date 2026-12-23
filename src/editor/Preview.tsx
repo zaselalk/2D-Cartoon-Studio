@@ -4,7 +4,8 @@ import { layoutProject, sceneAt } from '../document/layout';
 import type { Project } from '../document/schema';
 import { newId } from '../document/templates';
 import { type CameraPose, evaluate, GROUND } from '../evaluate';
-import type { Player } from '../player';
+import { Icon } from '../Icon';
+import { type Player, playingOf, timeOf, usePlayer } from '../player';
 import { formatOf } from '../project';
 import type { OpenProject } from '../projectStore';
 import { Stage } from '../stage';
@@ -14,7 +15,6 @@ interface Props {
   open: OpenProject;
   project: Project;
   player: Player;
-  safeArea: boolean;
   onSelect: (selection: Selection) => void;
   /** An empty string clears the last problem. */
   onProblem: (message: string) => void;
@@ -22,9 +22,10 @@ interface Props {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export const Preview = memo(function Preview({ open, project, player, safeArea, onSelect, onProblem }: Props) {
+export const Preview = memo(function Preview({ open, project, player, onSelect, onProblem }: Props) {
   const { shape, resolution } = project;
   const format = useMemo(() => formatOf({ shape, resolution }), [shape, resolution]);
+  const [safeArea, setSafeArea] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage | null>(null);
   /** The view as it was when a drag began, so the picture does not slide under the pointer. */
@@ -118,8 +119,8 @@ export const Preview = memo(function Preview({ open, project, player, safeArea, 
   };
 
   return (
-    <div className="preview">
-      <div
+    <section className="preview" aria-label="Preview">
+      <div className="screen"><div
         className="stage"
         ref={holder}
         style={{ '--ratio': format.width / format.height } as CSSProperties}
@@ -128,8 +129,39 @@ export const Preview = memo(function Preview({ open, project, player, safeArea, 
           if (!e.buttons) e.currentTarget.style.cursor = !player.isPlaying() && hit(e).character ? 'grab' : '';
         }}
       >
-        {safeArea && <div className="safe-area" />}
+        {safeArea && shape === 'vertical' && <div className="safe-area" />}
+      </div></div>
+      <div className="transport">
+        <Clock player={player} />
+        <button className="quiet" onClick={() => player.seek(0)} aria-label="Go to the start" title="Start (Home)"><Icon name="toStart" /></button>
+        <PlayButton player={player} />
+        <button className="quiet" onClick={() => player.seek(Infinity)} aria-label="Go to the end" title="End (End)"><Icon name="toEnd" /></button>
+        <span>
+          <output title="Length">{layoutProject(project).duration.toFixed(2)} s</output>
+          {shape === 'vertical' && (
+            <button
+              className="quiet" aria-pressed={safeArea} aria-label="Safe area" onClick={() => setSafeArea(!safeArea)}
+              title="Safe area: roughly where the Shorts app covers the picture with its title and buttons"
+            >
+              <Icon name="phone" />
+            </button>
+          )}
+        </span>
       </div>
-    </div>
+    </section>
   );
 });
+
+function PlayButton({ player }: { player: Player }) {
+  const playing = usePlayer(player, playingOf);
+  return (
+    <button className="play" onClick={() => player.toggle()} aria-label={playing ? 'Pause' : 'Play'} title={`${playing ? 'Pause' : 'Play'} (Space)`}>
+      <Icon name={playing ? 'pause' : 'play'} />
+    </button>
+  );
+}
+
+function Clock({ player }: { player: Player }) {
+  const time = usePlayer(player, timeOf);
+  return <output title="Time">{time.toFixed(2)} s</output>;
+}

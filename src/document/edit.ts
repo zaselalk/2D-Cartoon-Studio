@@ -47,7 +47,7 @@ export function addScene(p: Project, afterId: string, id = newId()): Project {
     // Carrying the cast over saves setting it up again in the usual case.
     cast: previous?.cast ?? [],
     clips: [],
-    duration: 4,
+    duration: null,
     transition: 'cut',
   };
   return { ...p, scenes: p.scenes.toSpliced(index + 1, 0, scene) };
@@ -81,6 +81,21 @@ function baseOf(placed: PlacedClip[], clip: Clip, start = clip.start): number {
   const anchor = placed.find((c) => c.clip.id === start.line);
   if (anchor?.clip.type !== 'dialogue') return 0;
   return start.edge === 'end' ? anchor.end : anchor.start;
+}
+
+/**
+ * The first moment from `at` on when a new clip would not share its track with
+ * another: one person cannot say two lines at once.
+ */
+export function freeTime(p: Project, sceneId: string, like: Pick<Clip, 'type'> & { characterId?: string }, at: number): number {
+  const scene = findScene(p, sceneId);
+  if (!scene || like.type === 'sound') return at;
+  const track = placedIn(p, scene).filter(({ clip }) =>
+    clip.type === like.type && ('characterId' in clip ? clip.characterId : undefined) === like.characterId);
+  // Clips come in order of their start, so one pass is enough.
+  const free = track.reduce((time, { start, end }) => (start <= time + 1e-6 && end > time ? end : time), at);
+  // Rounded up, so that rounding cannot bring back a sliver of overlap.
+  return Math.max(0, Math.ceil(free * 1000 - 1e-6) / 1000);
 }
 
 export function addClip(p: Project, sceneId: string, clip: Clip): Project {

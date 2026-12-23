@@ -47,13 +47,29 @@ function emptyProject(options: NewProjectOptions): Project {
   };
 }
 
+const maxAndMia = () => [makeCharacter('Max'), makeCharacter('Mia', {
+  skin: '#b97a56', hair: '#2a1a16', hairStyle: 'bun', top: '#f2b632', bottom: '#5b3f8c',
+  build: 'slim', height: 0.94, glasses: true,
+})];
+
+/** One empty scene with two characters waiting for something to do. */
+export function blankProject(options: NewProjectOptions): Project {
+  const project = emptyProject(options);
+  const [max, mia] = maxAndMia();
+  return {
+    ...project,
+    characters: [max, mia],
+    scenes: [{
+      ...project.scenes[0],
+      cast: [{ characterId: max.id, x: 840, facing: 'right' }, { characterId: mia.id, x: 1090, facing: 'left' }],
+      duration: null,
+    }],
+  };
+}
+
 /** Two short scenes that use most of what the studio can do, as something to edit from. */
 export function starterProject(options: NewProjectOptions): Project {
-  const max = makeCharacter('Max');
-  const mia = makeCharacter('Mia', {
-    skin: '#b97a56', hair: '#2a1a16', hairStyle: 'bun', top: '#f2b632', bottom: '#5b3f8c',
-    build: 'slim', height: 0.94, glasses: true,
-  });
+  const [max, mia] = maxAndMia();
   const line = (id: string, characterId: string, text: string, start: { at: number; line?: string; edge?: 'start' | 'end' }) =>
     ({ id, type: 'dialogue' as const, characterId, start, versions: { en: { text } } });
   return {

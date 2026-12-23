@@ -58,6 +58,14 @@ describe('clips', () => {
     valid(p);
   });
 
+  it('finds free time on the same track only', () => {
+    const line = placed(base, 'hello');
+    const middle = line.start + 0.5;
+    expect(edit.freeTime(base, s0, { type: 'dialogue', characterId: max }, middle)).toBeCloseTo(line.end, 2);
+    expect(edit.freeTime(base, s0, { type: 'dialogue', characterId: mia }, middle)).toBeCloseTo(middle, 2);
+    expect(edit.freeTime(base, s0, { type: 'dialogue', characterId: max }, 0)).toBe(0);
+  });
+
   it('puts a copy straight after the original', () => {
     const p = edit.duplicateClip(base, s0, 'mia-no', 'copy');
     expect(placed(p, 'copy').start).toBeCloseTo(placed(p, 'mia-no').end, 2);
