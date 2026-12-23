@@ -9,6 +9,7 @@ import { type Player, playingOf, timeOf, usePlayer } from '../player';
 import { formatOf } from '../project';
 import type { OpenProject } from '../projectStore';
 import { Stage } from '../stage';
+import { silenceNote } from './labels';
 import type { Selection } from './selection';
 
 interface Props {
@@ -118,6 +119,7 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     element.addEventListener('pointercancel', stop);
   };
 
+  const silence = silenceNote(project);
   return (
     <section className="preview" aria-label="Preview">
       <div className="screen"><div
@@ -148,6 +150,7 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
           )}
         </span>
       </div>
+      {silence && <p className="note silence">{silence}</p>}
     </section>
   );
 });

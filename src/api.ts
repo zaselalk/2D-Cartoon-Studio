@@ -1,4 +1,5 @@
-import type { Asset, Project } from './document/schema';
+import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo } from './ai/types';
+import type { AiChoice, AiJob, Asset, Project } from './document/schema';
 
 export interface ProjectSummary {
   id: string;
@@ -42,4 +43,16 @@ export const saveExport = (blob: Blob, name: string) =>
   });
 export const uploadAsset = (projectId: string, data: Blob, type: string) =>
   call<{ file: string }>(`/api/projects/${projectId}/assets`, { method: 'POST', headers: { 'content-type': type }, body: data });
+
+export const loadAi = () => call<AiState>('/api/ai');
+/** Adds a connection, or with an id changes one. Secrets left empty stay as they were. */
+export const saveConnection = (connection: Pick<ConnectionInfo, 'provider' | 'label' | 'config'>, id?: string) =>
+  call<ConnectionInfo>(`/api/ai/connections${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', connection));
+export const removeConnection = (id: string) => call<object>(`/api/ai/connections/${id}`, { method: 'DELETE' });
+export const testConnection = (id: string) => call<{ message: string }>(`/api/ai/connections/${id}/test`, { method: 'POST' });
+export const listModels = (id: string, kind: AiKind) => call<ModelInfo[]>(`/api/ai/connections/${id}/models?kind=${kind}`);
+export const setAiJob = (job: AiJob, choice: AiChoice) => call<object>(`/api/ai/jobs/${job}`, json('PUT', choice));
+/** One sample request whose answer is only shown, not kept. */
+export const tryAi = (request: AiRunRequest, signal: AbortSignal) => call<AiResult>('/api/ai/try', { ...json('POST', request), signal });
+
 export const assetUrl = (projectId: string, asset: Asset) => `/api/projects/${projectId}/assets/${asset.file}`;

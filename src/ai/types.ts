@@ -1,0 +1,74 @@
+/** What the page and the local server tell each other about AI. Keys never appear here. */
+import type { AiChoice, AiJob } from '../document/schema';
+
+export type AiKind = 'text' | 'speech' | 'image';
+
+export interface ConfigField {
+  key: string;
+  label: string;
+  /** Secrets go to the server and never come back. */
+  kind: 'secret' | 'url';
+  required: boolean;
+  placeholder?: string;
+  help?: string;
+}
+
+export interface ProviderInfo {
+  id: string;
+  label: string;
+  about: string;
+  fields: ConfigField[];
+  /** Well-known services this provider can reach, to save looking up their address. */
+  presets?: { label: string; config: Record<string, string> }[];
+}
+
+export interface ConnectionInfo {
+  id: string;
+  provider: string;
+  label: string;
+  config: Record<string, string>;
+  /** Which secrets have been entered. */
+  secrets: Record<string, boolean>;
+  /** The offline demo is always there and cannot be changed. */
+  builtIn: boolean;
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  /** Short description of the price, when the provider gives one. */
+  price?: string;
+  free?: boolean;
+  /** Text: replies can be held to a schema. Undefined when unknown. */
+  structured?: boolean;
+  /** Speech: voices on offer. Undefined when the provider does not list them. */
+  voices?: string[];
+  /** Speech: file formats and whether word times come with the sound. */
+  formats?: string[];
+  wordTimes?: boolean;
+  /** Image: how many pictures can be given as a reference. */
+  references?: number;
+}
+
+export interface AiState {
+  providers: ProviderInfo[];
+  connections: ConnectionInfo[];
+  jobs: Record<AiJob, AiChoice>;
+}
+
+export interface WordTime { text: string; start: number; end: number }
+
+/** The outcome of one request. `usd` is null when the provider does not say. */
+export type AiResult = { usd: number | null } & (
+  | { kind: 'text'; text: string }
+  | { kind: 'speech'; type: string; words?: WordTime[]; data?: string; file?: string }
+  | { kind: 'image'; type: string; data?: string; file?: string }
+);
+
+export interface AiRunRequest {
+  job: AiJob;
+  choice: AiChoice;
+  /** Words to speak or picture to paint. Left out, a short sample is used. */
+  input?: string;
+  aspectRatio?: string;
+}

@@ -2,9 +2,14 @@
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { HttpError, ProjectStore } from './projects.ts';
+import { Ai } from './ai.ts';
+import { HttpError } from './errors.ts';
+import { ProjectStore } from './projects.ts';
+import { defaultProviders } from './providers/index.ts';
+import { SettingsStore } from './settings.ts';
 
 const JSON_LIMIT = 20e6;
 const ASSET_LIMIT = 100e6;
@@ -41,13 +46,49 @@ function assertOwnPage(req: IncomingMessage): void {
   }
 }
 
-export function createApi(root: string) {
+export function createApi(root: string, { settingsFolder = join(homedir(), '.cartoon-studio'), providers = defaultProviders() } = {}) {
   const projects = new ProjectStore(join(root, 'projects'));
+  const settings = new SettingsStore(settingsFolder, providers);
+  const ai = new Ai(settings, projects);
+
+  async function handleAi(req: IncomingMessage, [area, id, action]: string[], query: URLSearchParams, signal: AbortSignal): Promise<unknown> {
+    switch (`${req.method} ${[area, id && ':id', action].filter(Boolean).join('/')}`) {
+      case 'GET ':
+        return settings.state();
+      case 'POST connections':
+        return settings.saveConnection(await readJson(req));
+      case 'PUT connections/:id': {
+        const saved = await settings.saveConnection(await readJson(req), id);
+        ai.forget(id);
+        return saved;
+      }
+      case 'DELETE connections/:id':
+        ai.forget(id);
+        return settings.removeConnection(id);
+      case 'POST connections/:id/test':
+        return ai.test(id, signal);
+      case 'GET connections/:id/models': {
+        const kind = query.get('kind');
+        if (kind !== 'text' && kind !== 'speech' && kind !== 'image') throw new HttpError(400, 'Ask for text, speech or image models.');
+        return ai.listModels(id, kind);
+      }
+      case 'PUT jobs/:id':
+        return settings.setJob(id, await readJson(req));
+      case 'POST try':
+        return ai.run(await readJson(req), signal);
+      default:
+        throw new HttpError(404, 'No such address.');
+    }
+  }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
     assertOwnPage(req);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean);
+    // Leaving or pressing Cancel in the page also stops the request to the AI service.
+    const gone = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) gone.abort(); });
+    if (parts[0] === 'ai') return handleAi(req, parts.slice(1), url.searchParams, gone.signal);
     const [area, id, sub, file] = parts;
     const route = `${req.method} ${area}${parts.length > 1 ? '/:id' : ''}${sub ? `/${sub}` : ''}${file ? '/:file' : ''}`;
     switch (parts.length > 4 ? '' : route) {
@@ -65,6 +106,8 @@ export function createApi(root: string) {
         return projects.restore(id);
       case 'POST projects/:id/duplicate':
         return projects.duplicate(id);
+      case 'POST projects/:id/ai':
+        return ai.run(await readJson(req), gone.signal, id);
       case 'POST projects/:id/assets':
         return projects.addAsset(id, req.headers['content-type'] ?? '', await readBody(req, ASSET_LIMIT));
       case 'GET projects/:id/assets/:file': {
@@ -98,6 +141,7 @@ export function createApi(root: string) {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify(result));
     } catch (error) {
+      if (res.destroyed) return;
       if (!(error instanceof HttpError)) console.error('[studio]', error);
       if (res.headersSent) {
         res.destroy();

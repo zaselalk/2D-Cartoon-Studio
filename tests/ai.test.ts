@@ -1,0 +1,364 @@
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { Ai } from '../server/ai';
+import { createApi } from '../server/index';
+import { ProjectStore } from '../server/projects';
+import { demo, sampleOf } from '../server/providers/demo';
+import { openAiCompatible } from '../server/providers/openaiCompatible';
+import { openRouter } from '../server/providers/openrouter';
+import { SettingsStore } from '../server/settings';
+import { projectSchema } from '../src/document/schema';
+import { starterProject } from '../src/document/templates';
+
+const KEY = 'sk-secret-1234567890';
+
+interface Seen { method: string; path: string; auth?: string; body: any }
+type Reply = { status?: number; headers?: Record<string, string>; body: unknown };
+
+let root: string;
+let settingsFolder: string;
+let studio: Server;
+let service: Server;
+let base: string;
+let serviceUrl: string;
+let seen: Seen[];
+/** What the stand-in AI service answers. Undefined leaves the request hanging. */
+let answer: (request: Seen) => Reply | undefined;
+let hungUp: Promise<void>;
+
+const listen = (handler: (req: IncomingMessage, res: ServerResponse) => void) =>
+  new Promise<Server>((done) => { const s = createServer(handler); s.listen(0, '127.0.0.1', () => done(s)); });
+const addressOf = (s: Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'studio-ai-'));
+  settingsFolder = join(root, 'settings');
+  seen = [];
+  let onHangUp: () => void;
+  hungUp = new Promise((done) => { onHangUp = done; });
+  service = await listen(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString();
+    const request = { method: req.method!, path: req.url!, auth: req.headers.authorization, body: text ? JSON.parse(text) : undefined };
+    seen.push(request);
+    res.on('close', () => { if (!res.writableEnded) onHangUp(); });
+    const reply = answer(request);
+    if (!reply) return;
+    const raw = Buffer.isBuffer(reply.body);
+    res.writeHead(reply.status ?? 200, { 'content-type': raw ? 'audio/mpeg' : 'application/json', ...reply.headers });
+    res.end(raw || typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body));
+  });
+  serviceUrl = addressOf(service);
+  const api = createApi(root, { settingsFolder, providers: [openRouter(serviceUrl), openAiCompatible, demo] });
+  studio = await listen((req, res) => void api(req, res));
+  base = addressOf(studio);
+});
+afterEach(async () => {
+  for (const s of [studio, service]) {
+    s.closeAllConnections();
+    await new Promise((done) => s.close(done));
+  }
+  await rm(root, { recursive: true, force: true });
+});
+
+async function send(method: string, path: string, body?: unknown, signal?: AbortSignal) {
+  const response = await fetch(base + path, {
+    method, signal, headers: { 'content-type': 'application/json', origin: base }, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  // Whatever happens, no answer to the page may hold a key.
+  expect(text).not.toContain(KEY);
+  return { status: response.status, body: JSON.parse(text) };
+}
+const connect = async (provider = 'openrouter', config: Record<string, string> = { apiKey: KEY }) =>
+  (await send('POST', '/ai/connections', { provider, label: 'Mine', config })).body.id as string;
+const compatible = (config = {}) => connect('openai-compatible', { baseUrl: `${serviceUrl}/v1`, apiKey: KEY, ...config });
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const MP3 = Buffer.from([0x49, 0x44, 0x33, 4, 0, 0, 1, 2, 3]);
+const chat = (content: unknown, cost?: number) => ({
+  body: { choices: [{ message: { content: typeof content === 'string' ? content : JSON.stringify(content) } }], usage: { cost } },
+});
+/** Empty model lists unless a test says otherwise. */
+const withModels = (rest: (r: Seen) => Reply | undefined, lists: Record<string, unknown[]> = {}) => (r: Seen) =>
+  (r.method === 'GET' && !r.path.startsWith('/generation') ? { body: { data: lists[r.path] ?? [] } } : rest(r));
+
+describe('AI settings', () => {
+  it('starts with the free demo for every job and saves nothing until asked', async () => {
+    const { body } = await send('GET', '/ai');
+    expect(body.connections).toMatchObject([{ id: 'demo', builtIn: true }]);
+    expect(Object.values(body.jobs)).toHaveLength(5);
+    expect(new Set(Object.values<any>(body.jobs).map((j) => j.connection))).toEqual(new Set(['demo']));
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it('keeps the key on the server, outside the project folder', async () => {
+    const id = await connect();
+    const { body } = await send('GET', '/ai');
+    expect(body.connections[0]).toEqual({ id, provider: 'openrouter', label: 'Mine', builtIn: false, config: {}, secrets: { apiKey: true } });
+    expect(await readFile(join(settingsFolder, 'settings.json'), 'utf8')).toContain(KEY);
+    expect(await readdir(settingsFolder)).toEqual(['settings.json']);
+  });
+
+  it('keeps the key when renaming, but not when the address changes', async () => {
+    answer = () => ({ body: { data: [] } });
+    const id = await compatible();
+    const edit = (baseUrl: string) => send('PUT', `/ai/connections/${id}`, { provider: 'openai-compatible', label: 'New', config: { baseUrl } });
+    expect((await edit(`${serviceUrl}/v1/`)).body).toMatchObject({ label: 'New', secrets: { apiKey: true } });
+    await send('POST', `/ai/connections/${id}/test`);
+    expect(seen[0].auth).toBe(`Bearer ${KEY}`);
+    expect((await edit(`${serviceUrl}/other`)).body.secrets).toEqual({ apiKey: false });
+    await send('POST', `/ai/connections/${id}/test`);
+    expect(seen[1].auth).toBeUndefined();
+  });
+
+  it('explains connections that cannot work', async () => {
+    const add = (provider: string, config: object, label = 'x') => send('POST', '/ai/connections', { provider, label, config });
+    expect((await add('openrouter', {})).body.error).toMatch(/API key is missing/);
+    expect((await add('openrouter', { apiKey: KEY }, ' ')).body.error).toMatch(/name/);
+    expect((await add('openai-compatible', { baseUrl: 'ftp://x' })).body.error).toMatch(/web address/);
+    expect((await add('openai-compatible', { baseUrl: 'http://ai.example.com/v1', apiKey: KEY })).body.error).toMatch(/not secure/);
+    expect((await add('openai-compatible', { baseUrl: 'http://192.168.1.5:1234/v1', apiKey: KEY })).status).toBe(200);
+    expect((await add('nobody', {})).status).toBe(400);
+  });
+
+  it('puts jobs back on the demo when their connection is removed', async () => {
+    const id = await connect();
+    expect((await send('PUT', '/ai/jobs/voice', { connection: id, model: 'm', voice: 'v' })).status).toBe(200);
+    expect((await send('GET', '/ai')).body.jobs.voice).toEqual({ connection: id, model: 'm', voice: 'v' });
+    expect((await send('PUT', '/ai/jobs/voice', { connection: 'gone', model: 'm' })).status).toBe(404);
+    expect((await send('PUT', '/ai/jobs/dancer', { connection: id, model: 'm' })).status).toBe(400);
+    await send('DELETE', `/ai/connections/${id}`);
+    expect((await send('GET', '/ai')).body.jobs.voice).toEqual({ connection: 'demo', model: 'demo', voice: 'middle' });
+  });
+
+  it('never overwrites a damaged settings file', async () => {
+    await connect();
+    await writeFile(join(settingsFolder, 'settings.json'), '{oops');
+    expect((await send('GET', '/ai')).status).toBe(500);
+    expect((await send('POST', '/ai/connections', { provider: 'openrouter', label: 'x', config: { apiKey: 'k' } })).status).toBe(500);
+    expect(await readFile(join(settingsFolder, 'settings.json'), 'utf8')).toBe('{oops');
+  });
+
+  it('is closed to other sites', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await fetch(`${base}/ai`, { headers: { origin: 'https://evil.example' } })).status).toBe(403);
+    quiet.mockRestore();
+  });
+});
+
+describe('OpenRouter', () => {
+  const run = async (job: string, extra = {}, id?: string) =>
+    send('POST', '/ai/try', { job, choice: { connection: id ?? await connect(), model: 'm/one', ...extra } });
+
+  it('tests the key without spending', async () => {
+    const id = await connect();
+    answer = () => ({ body: { data: { limit_remaining: 4.5 } } });
+    expect((await send('POST', `/ai/connections/${id}/test`)).body.message).toMatch(/\$4\.50/);
+    expect(seen).toMatchObject([{ method: 'GET', path: '/key', auth: `Bearer ${KEY}` }]);
+    answer = () => ({ status: 401, body: { error: { message: `Bad key ${KEY}`, code: 401 } } });
+    const refused = await send('POST', `/ai/connections/${id}/test`);
+    expect(refused).toMatchObject({ status: 502, body: { error: expect.stringMatching(/did not accept the key/) } });
+  });
+
+  it('describes models by what they can do', async () => {
+    const id = await connect();
+    answer = withModels(() => undefined, {
+      '/models': [
+        { id: 'a', name: 'A', architecture: { output_modalities: ['text'] }, pricing: { prompt: '0.000002', completion: '0.00001' }, supported_parameters: ['structured_outputs'] },
+        { id: 'b', name: 'B', architecture: { output_modalities: ['text'] }, pricing: { prompt: '0', completion: '0' }, supported_parameters: [] },
+        { id: 'c', name: 'C', architecture: { output_modalities: ['image', 'text'] }, pricing: {} },
+      ],
+      '/audio/speech/models': [{ id: 's', name: 'S', output_modalities: [{ supported_parameters: { voice: { values: ['amy'] }, response_format: { values: ['pcm'] }, timestamp_granularities: { values: ['word'] } } }] }],
+      '/images/models': [{ id: 'i', name: 'I', supported_parameters: { aspect_ratio: {}, input_references: { max: 3 } } }, { id: 'tool', name: 'T', supported_parameters: {} }],
+    });
+    const models = async (kind: string) => (await send('GET', `/ai/connections/${id}/models?kind=${kind}`)).body;
+    expect(await models('text')).toEqual([
+      { id: 'a', name: 'A', free: false, structured: true, price: '$2 in, $10 out per million tokens' },
+      { id: 'b', name: 'B', free: true, structured: false, price: 'Free' },
+    ]);
+    expect(await models('speech')).toMatchObject([{ id: 's', voices: ['amy'], formats: ['pcm'], wordTimes: true }]);
+    expect(await models('image')).toEqual([{ id: 'i', name: 'I', references: 3 }]);
+    const asked = seen.length;
+    await models('text');
+    expect(seen).toHaveLength(asked);
+  });
+
+  it('asks for text held to a schema and reports the cost', async () => {
+    answer = withModels(() => chat({ line: 'Beep!' }, 0.0012));
+    expect((await run('writer')).body).toEqual({ kind: 'text', text: 'Beep!', usd: 0.0012 });
+    expect(seen.at(-1)!.body).toMatchObject({
+      model: 'm/one', provider: { require_parameters: true }, response_format: { type: 'json_schema', json_schema: { strict: true } },
+    });
+  });
+
+  it('keeps word times from speech and looks up its cost', async () => {
+    const words = [{ text: 'Hi', start: 0, end: 0.3 }];
+    answer = withModels((r) => (r.path.startsWith('/generation')
+      ? { body: { data: { total_cost: 0.004 } } }
+      : { headers: { 'x-generation-id': 'gen-1' }, body: { audio: MP3.toString('base64'), media_type: 'audio/mpeg', words } }), {
+      '/audio/speech/models': [{ id: 'm/one', name: 'S', output_modalities: [{ supported_parameters: { response_format: { values: ['mp3'] }, timestamp_granularities: { values: ['word'] } } }] }],
+    });
+    expect((await run('voice', { voice: 'amy' })).body).toEqual({ kind: 'speech', type: 'audio/mpeg', data: MP3.toString('base64'), words, usd: 0.004 });
+    expect(seen.find((r) => r.method === 'POST')!.body).toMatchObject({ voice: 'amy', response_format: 'mp3', timestamp_granularities: ['word'] });
+    expect(seen.at(-1)!.path).toBe('/generation?id=gen-1');
+  });
+
+  it('turns raw samples into a playable file', async () => {
+    answer = withModels(() => ({ headers: { 'content-type': 'audio/pcm;rate=16000' }, body: Buffer.alloc(320) }));
+    const { body } = await run('voice');
+    const wav = Buffer.from(body.data, 'base64');
+    expect(body.type).toBe('audio/wav');
+    expect([wav.toString('latin1', 0, 4), wav.readUInt32LE(24), wav.length]).toEqual(['RIFF', 16000, 364]);
+  });
+
+  it('saves pictures into the project as they arrive', async () => {
+    answer = withModels(() => ({ body: { data: [{ b64_json: PNG.toString('base64') }], usage: { cost: 0.04 } } }));
+    const project = starterProject({ name: 'Film', shape: 'vertical', resolution: 1080 });
+    await send('POST', '/projects', project);
+    const { body } = await send('POST', `/projects/${project.id}/ai`, { job: 'background', choice: { connection: await connect(), model: 'm' }, input: 'A park' });
+    expect(body).toMatchObject({ kind: 'image', type: 'image/png', usd: 0.04 });
+    expect(body.data).toBeUndefined();
+    expect(await readFile(join(root, 'projects', project.id, 'assets', body.file))).toEqual(PNG);
+    expect(seen.at(-1)!.body).toEqual({ model: 'm', prompt: 'A park', aspect_ratio: '9:16' });
+  });
+
+  it('does not pay for work that has no project to go to', async () => {
+    expect((await send('POST', '/projects/nowhere/ai', { job: 'background', choice: { connection: await connect(), model: 'm' } })).status).toBe(404);
+    expect(seen).toEqual([]);
+  });
+
+  it('waits out a rate limit, then gives up with a clear message', async () => {
+    let refusals = 1;
+    answer = withModels(() => (refusals-- > 0 ? { status: 429, headers: { 'retry-after': '0' }, body: { error: { message: 'slow down' } } } : chat({ line: 'ok' })));
+    expect((await run('writer')).body.text).toBe('ok');
+    refusals = 99;
+    seen = [];
+    expect((await run('writer')).body.error).toMatch(/limiting.*slow down/);
+    expect(seen.filter((r) => r.method === 'POST')).toHaveLength(3);
+  });
+
+  it('does not repeat requests that may have been charged', async () => {
+    answer = withModels(() => ({ status: 500, body: '<html>oops</html>' }));
+    expect((await run('background')).body.error).toBe('OpenRouter is having trouble (500). Try again in a while.');
+    expect(seen.filter((r) => r.method === 'POST')).toHaveLength(1);
+  });
+
+  it('reports failures hidden in a successful answer, and out of credit', async () => {
+    answer = withModels(() => ({ body: { error: { code: 402, message: 'Insufficient credits' } } }));
+    expect((await run('writer')).body.error).toMatch(/out of credit/);
+    answer = withModels(() => ({ body: { data: [] } }));
+    expect((await run('background')).body.error).toMatch(/no picture/);
+  });
+
+  it('stops the request to the service when the page cancels', async () => {
+    const id = await connect();
+    const stop = new AbortController();
+    answer = withModels(() => { setTimeout(() => stop.abort(), 20); return undefined; });
+    await expect(send('POST', '/ai/try', { job: 'writer', choice: { connection: id, model: 'm' } }, stop.signal)).rejects.toThrow();
+    await hungUp;
+  });
+});
+
+describe('OpenAI-compatible services', () => {
+  const attempt = async (job: string, extra = {}) => send('POST', '/ai/try', { job, choice: { connection: await compatible(), model: 'local', ...extra } });
+
+  it('works without a key and with servers that list nothing', async () => {
+    const id = await compatible({ apiKey: '' });
+    answer = (r) => (r.path === '/v1/models' ? { status: 404, body: 'no' } : chat({ line: 'Hello' }));
+    expect((await send('POST', `/ai/connections/${id}/test`)).body.message).toMatch(/does not list/);
+    expect((await send('POST', '/ai/try', { job: 'writer', choice: { connection: id, model: 'local' } })).body).toEqual({ kind: 'text', text: 'Hello', usd: null });
+    expect(seen.every((r) => r.auth === undefined)).toBe(true);
+  });
+
+  it('does speech and pictures', async () => {
+    answer = withModels((r) => (r.path === '/v1/audio/speech' ? { body: MP3 } : { body: { data: [{ url: `${serviceUrl}/file.png` }] } }));
+    expect((await attempt('voice', { voice: 'alloy' })).body).toMatchObject({ kind: 'speech', type: 'audio/mpeg' });
+    expect(seen.at(-1)!.body).toMatchObject({ model: 'local', voice: 'alloy' });
+    const list = answer;
+    answer = (r) => (r.path === '/file.png' ? { body: PNG } : list(r));
+    expect((await attempt('background')).body).toMatchObject({ kind: 'image', type: 'image/png', data: PNG.toString('base64') });
+    // The key must not follow the picture to wherever it is stored.
+    expect(seen.at(-1)).toMatchObject({ path: '/file.png', auth: undefined });
+    expect(seen.at(-2)!.body.size).toBe('1024x1536');
+  });
+
+  it('says so when nothing is running there', async () => {
+    const id = await compatible({ baseUrl: 'http://127.0.0.1:9/v1' });
+    expect((await send('POST', `/ai/connections/${id}/test`)).body.error).toMatch(/Could not reach Mine at 127\.0\.0\.1:9/);
+  });
+});
+
+describe('structured replies', () => {
+  const schema = z.object({ title: z.string(), scenes: z.array(z.number()).min(1) });
+  const good = { title: 'T', scenes: [1] };
+  const ask = { name: 'plan', system: 'Plan.', prompt: 'Go', schema };
+  const make = async () => {
+    const ai = new Ai(new SettingsStore(settingsFolder, [openRouter(serviceUrl)]), new ProjectStore(join(root, 'projects')));
+    return ai.structured({ connection: await connect(), model: 'm' }, ask, new AbortController().signal);
+  };
+
+  it('accepts JSON wrapped in talk', async () => {
+    answer = withModels(() => chat(`Sure!\n\`\`\`json\n${JSON.stringify(good)}\n\`\`\``, 0.1));
+    expect(await make()).toEqual({ value: good, usd: 0.1 });
+  });
+
+  it('has one bad reply corrected, telling the model what was wrong', async () => {
+    const replies = [chat({ title: 'T', scenes: [] }, 0.1), chat(good, 0.2)];
+    answer = withModels(() => replies.shift());
+    const { value, usd } = await make();
+    expect(value).toEqual(good);
+    expect(usd).toBeCloseTo(0.3);
+    expect(seen.at(-1)!.body.messages.at(-1).content).toMatch(/scenes: /);
+  });
+
+  it('gives up after the second bad reply', async () => {
+    answer = withModels(() => chat('no idea'));
+    await expect(make()).rejects.toThrow(/even after a second try/);
+    expect(seen.filter((r) => r.method === 'POST')).toHaveLength(2);
+  });
+
+  it('describes the schema in words when the model cannot be held to one', async () => {
+    answer = withModels((r) => (r.body.response_format ? { status: 400, body: { error: { message: 'response_format unsupported' } } } : chat(good)));
+    expect((await make()).value).toEqual(good);
+    expect(seen.at(-1)!.body.messages[0].content).toContain('"scenes"');
+    expect(seen.at(-1)!.body.provider).toBeUndefined();
+  });
+});
+
+describe('demo provider', () => {
+  const run = async (job: string, extra = {}) => (await send('POST', '/ai/try', { job, choice: { connection: 'demo', model: 'demo', ...extra } })).body;
+
+  it('does every job offline, for free, the same each time', async () => {
+    for (const job of ['writer', 'director', 'translator', 'voice', 'background']) {
+      const first = await run(job);
+      expect(first.usd).toBe(0);
+      expect(await run(job)).toEqual(first);
+    }
+    expect(seen).toEqual([]);
+    const voice = await run('voice');
+    expect(voice.words.map((w: any) => w.text).join(' ')).toBe('Hello! This is how I sound.');
+    expect(voice.data).not.toBe((await run('voice', { voice: 'high' })).data);
+  });
+
+  it('fits any schema the studio asks for', () => {
+    const schema = z.object({ kind: z.enum(['a', 'b']), list: z.array(z.object({ n: z.number().min(2), s: z.string().nullable() })).min(2), flag: z.boolean() });
+    expect(schema.safeParse(sampleOf(z.toJSONSchema(schema))).success).toBe(true);
+  });
+});
+
+describe('AI choices in a project', () => {
+  it('are optional, so older projects still open', () => {
+    const project = starterProject({ name: 'Film', shape: 'vertical', resolution: 1080 });
+    expect(projectSchema.parse(project)).toEqual(project);
+    const choice = { connection: 'demo', model: 'demo', voice: 'low' };
+    const chosen = { ...project, ai: { voice: choice }, characters: project.characters.map((c) => ({ ...c, voice: choice })) };
+    expect(projectSchema.parse(chosen)).toEqual(chosen);
+  });
+});

@@ -1,10 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ModelPicker, TryIt } from '../ai/ModelPicker';
+import { useAi } from '../ai/store';
 import {
   addAsset, addToCast, anchorClip, canFollow, duplicateScene, findClip, findScene, isTakeStale, moveClip, moveScene,
   patchClip, placeOf, removeCharacter, removeFromCast, removeScene, setLineText, STAGE_RANGE, trimClip, updateCharacter, updateScene,
 } from '../document/edit';
 import { layoutScene } from '../document/layout';
-import type { Asset, Character, ClipOf, Look, Project, Scene } from '../document/schema';
+import type { AiChoice, Asset, Character, ClipOf, Look, Project, Scene } from '../document/schema';
 import { Icon, type IconName } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import { Choice, Color, Field, FileButton, NumberField, Slider, Toggle } from './fields';
@@ -338,11 +340,35 @@ function CharacterSettings({ open, project, character }: Props & { character: Ch
       </div>
       <Toggle label="Glasses" value={look.glasses} onChange={(glasses) => patch({ glasses })} />
       <Toggle label="Beard" value={look.beard} onChange={(beard) => patch({ beard })} />
+      <VoiceSettings open={open} project={project} character={character} />
       <p className="note">In {scenes} of {project.scenes.length} {project.scenes.length === 1 ? 'scene' : 'scenes'}.</p>
       <div className="buttons">
         <button className="danger" onClick={() => open.update((p) => removeCharacter(p, id))}>Delete with all their clips</button>
       </div>
     </Panel>
+  );
+}
+
+/** A character speaks with a voice of their own, or with the one chosen for the voice job. */
+function VoiceSettings({ open, project, character }: { open: OpenProject; project: Project; character: Character }) {
+  const { value: ai, error } = useAi();
+  const { id, voice } = character;
+  const set = (next: AiChoice | undefined) => open.update((p) => updateCharacter(p, id, ({ voice: _, ...c }) => (next ? { ...c, voice: next } : c)));
+  const sample = `Hello! My name is ${character.name.trim() || 'a secret'}.`;
+  const usual = ai && (project.ai?.voice ?? ai.jobs.voice);
+  return (
+    <>
+      <h3>Voice</h3>
+      {error && <p className="bad">{error}</p>}
+      {ai && usual && (
+        <>
+          <Toggle label="Same as the cartoon's voice" value={!voice} onChange={(same) => set(same ? undefined : usual)} />
+          {voice
+            ? <ModelPicker ai={ai} job="voice" value={voice} sample={sample} onChange={set} />
+            : <TryIt ai={ai} job="voice" choice={usual} input={sample} />}
+        </>
+      )}
+    </>
   );
 }
 

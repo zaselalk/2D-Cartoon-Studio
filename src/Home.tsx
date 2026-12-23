@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AiSettings } from './ai/AiSettings';
 import { createProject, duplicateProject, listProjects, type ProjectSummary, removeProject, restoreProject } from './api';
 import { blankProject, starterProject } from './document/templates';
 import { Icon } from './Icon';
@@ -30,6 +31,7 @@ export function Home({ onOpen, onSyncTest }: Props) {
   const [shape, setShape] = useState<Shape>('vertical');
   const [resolution, setResolution] = useState<Resolution>(1080);
   const [start, setStart] = useState<'sample' | 'blank'>('sample');
+  const [showAi, setShowAi] = useState(false);
   const [, setDrawn] = useState(0);
   const { width, height } = formatOf({ shape, resolution });
 
@@ -63,7 +65,10 @@ export function Home({ onOpen, onSyncTest }: Props) {
 
   return (
     <main className="home">
-      <h1>2D Cartoon Studio</h1>
+      <header>
+        <h1>2D Cartoon Studio</h1>
+        <button onClick={() => setShowAi(true)}><Icon name="ai" />AI settings</button>
+      </header>
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="home-columns">
         <form className="setup" onSubmit={(e) => { e.preventDefault(); void create(); }}>
@@ -143,6 +148,7 @@ export function Home({ onOpen, onSyncTest }: Props) {
       <p className="foot">
         <button type="button" className="link" onClick={() => onSyncTest(shape, resolution)}>Open the sound and picture sync test</button>
       </p>
+      {showAi && <AiSettings onClose={() => setShowAi(false)} />}
       {removed && (
         <div className="toasts">
           <p role="status">

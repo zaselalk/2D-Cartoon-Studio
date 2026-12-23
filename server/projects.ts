@@ -3,14 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { projectSchema, type Project } from '../src/document/schema.ts';
-
-export class HttpError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
+import { HttpError } from './errors.ts';
 
 const KEEP_BACKUPS = 10;
 const BACKUP_EVERY_MS = 2 * 60_000;

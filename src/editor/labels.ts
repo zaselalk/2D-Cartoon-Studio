@@ -1,3 +1,4 @@
+import { countLines } from '../document/edit';
 import type { Clip, Project } from '../document/schema';
 import { lineVersion } from '../document/layout';
 
@@ -27,4 +28,12 @@ export function clipLabel(project: Project, clip: Clip): string {
     case 'camera': return clip.target ? `${SHOT_LABELS[clip.shot]}: ${nameOf(project, clip.target)}` : SHOT_LABELS[clip.shot];
     case 'sound': return project.assets.find((a) => a.id === clip.assetId)?.name ?? 'Missing sound';
   }
+}
+
+/** Says why a cartoon is quiet, so that missing voices do not look like broken sound. */
+export function silenceNote(project: Project): string {
+  const { lines, silent } = countLines(project);
+  if (silent === 0) return '';
+  if (silent === lines) return lines === 1 ? 'No voice yet: the line is silent.' : 'No voices yet: the lines are silent.';
+  return `${silent} of ${lines} lines ${silent === 1 ? 'has' : 'have'} no voice yet.`;
 }

@@ -47,7 +47,24 @@ const lookSchema = z.object({
   beard: z.boolean(),
 });
 
-const characterSchema = z.object({ id, name: z.string().max(80), look: lookSchema });
+/** The kinds of work AI does, each with its own choice of model. */
+export const AI_JOBS = ['writer', 'director', 'translator', 'voice', 'background'] as const;
+export const JOB_KINDS = { writer: 'text', director: 'text', translator: 'text', voice: 'speech', background: 'image' } as const;
+
+export const aiChoiceSchema = z.object({
+  /** Id of a connection in this computer's AI settings. */
+  connection: z.string().min(1).max(80),
+  model: z.string().trim().min(1).max(200),
+  voice: z.string().trim().min(1).max(200).optional(),
+});
+
+const characterSchema = z.object({
+  id,
+  name: z.string().max(80),
+  look: lookSchema,
+  /** Without one, the character speaks with the voice job's choice. */
+  voice: aiChoiceSchema.optional(),
+});
 
 /**
  * When a clip begins: `at` seconds into the scene, or, with `line`, `at` seconds
@@ -155,6 +172,8 @@ export const projectSchema = z.object({
   scenes: z.array(sceneSchema).min(1),
   assets: z.array(assetSchema),
   music: z.object({ assetId: id, volume: z.number().min(0).max(1) }).nullable(),
+  /** Models for this cartoon only. Jobs left out use the choice for all cartoons. */
+  ai: z.partialRecord(z.enum(AI_JOBS), aiChoiceSchema).optional(),
   /** What AI requests have cost. `usd` is null when the provider does not say. */
   spending: z.array(z.object({ at: z.string(), job: z.string(), model: z.string(), usd: z.number().nullable() })),
   /** Adds the beeps and flashes the export check measures. */
@@ -171,4 +190,6 @@ export type Asset = z.infer<typeof assetSchema>;
 export type MouthShape = (typeof MOUTH_SHAPES)[number];
 export type Expression = (typeof EXPRESSIONS)[number];
 export type Shot = (typeof SHOTS)[number];
+export type AiJob = (typeof AI_JOBS)[number];
+export type AiChoice = z.infer<typeof aiChoiceSchema>;
 export type BackgroundName = (typeof BACKGROUNDS)[number];

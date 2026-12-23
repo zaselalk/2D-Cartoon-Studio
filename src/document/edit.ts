@@ -283,4 +283,19 @@ export function placeCharacter(p: Project, sceneId: string, characterId: string,
   });
 }
 
+/** How many lines there are to say in the active language, and how many of them have no voice. */
+export function countLines(p: Project): { lines: number; silent: number } {
+  let lines = 0;
+  let silent = 0;
+  for (const { clips } of p.scenes) {
+    for (const clip of clips) {
+      const version = clip.type === 'dialogue' ? clip.versions[p.activeLanguage] : undefined;
+      if (!version?.text.trim()) continue;
+      lines += 1;
+      if (!version.take) silent += 1;
+    }
+  }
+  return { lines, silent };
+}
+
 export const addAsset = (p: Project, asset: Asset): Project => ({ ...p, assets: [...p.assets, asset] });

@@ -13,7 +13,7 @@ let base: string;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'studio-'));
-  const api = createApi(root);
+  const api = createApi(root, { settingsFolder: join(root, 'settings') });
   server = createServer((req, res) => void api(req, res));
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

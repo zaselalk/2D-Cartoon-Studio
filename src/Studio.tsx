@@ -1,4 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+import { AiSettings } from './ai/AiSettings';
 import { saveExport } from './api';
 import { checkExport, type CheckItem } from './checkExport';
 import { addAsset, addClip, addToCast, duplicateClip, findClip, findScene, freeTime, removeClip } from './document/edit';
@@ -8,6 +9,7 @@ import { Dialog } from './Dialog';
 import { newId } from './document/templates';
 import { FileButton } from './editor/fields';
 import { Inspector } from './editor/Inspector';
+import { silenceNote } from './editor/labels';
 import { makeClip } from './editor/newClips';
 import { Preview } from './editor/Preview';
 import { SceneList } from './editor/SceneList';
@@ -24,7 +26,7 @@ type Status =
   | { kind: 'idle' }
   | { kind: 'exporting'; fraction: number; stop: AbortController }
   | { kind: 'checking' }
-  | { kind: 'done'; url: string; path: string | null; seconds: number; bytes: number; checks: CheckItem[] }
+  | { kind: 'done'; url: string; path: string | null; seconds: number; bytes: number; silence: string; checks: CheckItem[] }
   | { kind: 'error'; message: string };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -63,6 +65,7 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
   const [previewProblem, setPreviewProblem] = useState('');
   const [freshLine, setFreshLine] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
+  const [showAi, setShowAi] = useState(false);
   const onError = useCallback((error: unknown) => setFailure(message(error)), []);
   const [player] = useState(() => new Player(project, onError));
   const [wanted, setWanted] = useState<Selection>(() => ({ kind: 'scene', sceneId: project.scenes[0].id }));
@@ -238,7 +241,7 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
         saveExport(blob, project.name).then((r) => r.path, () => null),
         checkExport(blob, project),
       ]);
-      setStatus({ kind: 'done', url: URL.createObjectURL(blob), path, seconds, bytes: blob.size, checks });
+      setStatus({ kind: 'done', url: URL.createObjectURL(blob), path, seconds, bytes: blob.size, silence: silenceNote(project), checks });
     } catch (error) {
       setStatus(stop.signal.aborted ? { kind: 'idle' } : { kind: 'error', message: message(error) });
     }
@@ -274,6 +277,7 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
         {open.persistent && <span className={save.kind === 'error' ? 'bad' : 'size'} role="status">{SAVE_LABEL[save.kind]}</span>}
         <button className="quiet" onClick={() => open.undo()} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
         <button className="quiet" onClick={() => open.redo()} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
+        <button className="quiet" onClick={() => setShowAi(true)} aria-label="AI settings" title="AI settings"><Icon name="ai" /></button>
         <button className="quiet" onClick={() => setShowKeys(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" /></button>
         <select
           aria-label="Resolution" title="Resolution of the exported video" value={project.resolution}
@@ -339,6 +343,7 @@ export function Studio({ open, onClose }: { open: OpenProject; onClose: () => vo
           <dl className="keys">{SHORTCUTS.map(([keys, what]) => <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>)}</dl>
         </Dialog>
       )}
+      {showAi && <AiSettings open={open} project={project} onClose={() => setShowAi(false)} />}
       {status.kind === 'done' && <ExportResult result={status} name={project.name} onClose={closeResult} />}
     </main>
   );
@@ -375,6 +380,7 @@ function ExportResult({ result, name, onClose }: { result: Extract<Status, { kin
     <Dialog title={passed ? 'Your video is ready' : 'Exported, but something is off'} onClose={onClose}>
       <video src={result.url} controls />
       <p>{result.path ? <>Saved to <code>{result.path}</code></> : 'It could not be saved to the exports folder, so download a copy.'}</p>
+      {result.silence && <p className="note">{result.silence}</p>}
       <div className="buttons">
         <a className="button primary" href={result.url} download={`${name}.mp4`}>Download a copy</a>
         <button onClick={onClose}>Keep editing</button>

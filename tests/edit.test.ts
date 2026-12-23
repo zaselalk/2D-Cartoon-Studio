@@ -158,3 +158,18 @@ describe('undo', () => {
     vi.useRealTimers();
   });
 });
+
+describe('silent lines', () => {
+  it('counts lines without a voice in the active language', () => {
+    const p = starterProject({ name: 'x', shape: 'vertical', resolution: 1080 });
+    const { lines, silent } = edit.countLines(p);
+    expect(lines).toBeGreaterThan(1);
+    expect(silent).toBe(lines);
+    const take = { assetId: 'a', text: 'x', duration: 1, mouth: [] };
+    const voiced = structuredClone(p);
+    const line = voiced.scenes[0].clips.find((c) => c.type === 'dialogue')!;
+    if (line.type === 'dialogue') line.versions[p.activeLanguage].take = take;
+    expect(edit.countLines(voiced)).toEqual({ lines, silent: lines - 1 });
+    expect(edit.countLines({ ...p, activeLanguage: 'fr' })).toEqual({ lines: 0, silent: 0 });
+  });
+});
