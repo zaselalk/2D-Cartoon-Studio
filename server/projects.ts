@@ -1,0 +1,159 @@
+/** Projects on disk: projects/<id>/project.json, with assets/ and backups/ beside it. */
+import { randomUUID } from 'node:crypto';
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { projectSchema, type Project } from '../src/document/schema.ts';
+
+export class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const KEEP_BACKUPS = 10;
+const BACKUP_EVERY_MS = 2 * 60_000;
+
+/** Upload types the studio can use, and the extension each is stored under. */
+const ASSET_TYPES: Record<string, string> = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp',
+  'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/flac': 'flac',
+};
+const TYPE_OF = Object.fromEntries(Object.entries(ASSET_TYPES).map(([type, ext]) => [ext, type]));
+
+const isMissing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
+
+function parse(input: unknown): Project {
+  const result = projectSchema.safeParse(input);
+  if (result.success) return result.data;
+  const issue = result.error.issues[0];
+  throw new HttpError(400, `The project file is not valid at ${issue.path.join('.') || 'the top level'}: ${issue.message}`);
+}
+
+export class ProjectStore {
+  /** Saves to one project run one after another, so the revision check cannot race. */
+  private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly root: string;
+
+  constructor(root: string) {
+    this.root = root;
+  }
+
+  private folder(id: string): string {
+    // Also what stops an id from pointing outside the projects folder.
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw new HttpError(400, 'Not a valid project id.');
+    return join(this.root, id);
+  }
+
+  private inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const result = (this.queues.get(id) ?? Promise.resolve()).then(work, work);
+    const settled = result.catch(() => {});
+    this.queues.set(id, settled);
+    void settled.then(() => {
+      if (this.queues.get(id) === settled) this.queues.delete(id);
+    });
+    return result;
+  }
+
+  async list() {
+    const names = await readdir(this.root).catch((error) => {
+      if (isMissing(error)) return [];
+      throw error;
+    });
+    const found = await Promise.all(names.map(async (id) => {
+      try {
+        const { name, shape, resolution } = await this.load(id);
+        const { mtime } = await stat(join(this.folder(id), 'project.json'));
+        return [{ id, name, shape, resolution, updatedAt: mtime.toISOString() }];
+      } catch {
+        // One damaged or unrelated folder should not hide the others.
+        return [];
+      }
+    }));
+    return found.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async load(id: string): Promise<Project> {
+    const file = join(this.folder(id), 'project.json');
+    const text = await readFile(file, 'utf8').catch((error) => {
+      throw isMissing(error) ? new HttpError(404, 'That project does not exist.') : error;
+    });
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new HttpError(500, `This project file is damaged. Earlier copies are in projects/${id}/backups.`);
+    }
+    return parse(data);
+  }
+
+  async create(input: unknown): Promise<{ revision: number }> {
+    const project = parse(input);
+    await mkdir(this.root, { recursive: true });
+    await mkdir(this.folder(project.id)).catch((error) => {
+      throw error.code === 'EEXIST' ? new HttpError(409, 'A project with that id already exists.') : error;
+    });
+    await this.write(project);
+    return { revision: project.revision };
+  }
+
+  save(id: string, input: unknown): Promise<{ revision: number }> {
+    return this.inTurn(id, async () => {
+      const project = parse(input);
+      if (project.id !== id) throw new HttpError(400, 'The project id does not match.');
+      const current = await this.load(id);
+      if (current.revision !== project.revision) {
+        throw new HttpError(409, 'This project was changed in another window. Reload to get the latest version.');
+      }
+      await this.backUp(id);
+      const revision = project.revision + 1;
+      await this.write({ ...project, revision });
+      return { revision };
+    });
+  }
+
+  /** Writes to a temporary file first, so a crash never leaves half a project behind. */
+  private async write(project: Project): Promise<void> {
+    const file = join(this.folder(project.id), 'project.json');
+    const temporary = `${file}.${randomUUID().slice(0, 8)}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify(project, null, 2));
+      await rename(temporary, file);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
+  private async backUp(id: string): Promise<void> {
+    const folder = join(this.folder(id), 'backups');
+    await mkdir(folder, { recursive: true });
+    const existing = (await readdir(folder)).filter((f) => /^\d+\.json$/.test(f)).sort();
+    const newest = Number(existing.at(-1)?.slice(0, -5) ?? 0);
+    if (Date.now() - newest < BACKUP_EVERY_MS) return;
+    await copyFile(join(this.folder(id), 'project.json'), join(folder, `${Date.now()}.json`));
+    const extra = existing.slice(0, Math.max(0, existing.length + 1 - KEEP_BACKUPS));
+    await Promise.all(extra.map((f) => rm(join(folder, f), { force: true })));
+  }
+
+  async addAsset(id: string, contentType: string, data: Buffer): Promise<{ file: string }> {
+    const ext = ASSET_TYPES[contentType];
+    if (!ext) throw new HttpError(415, 'That file type is not supported. Use PNG, JPEG, WebP, MP3, WAV, OGG, M4A or FLAC.');
+    await this.load(id);
+    const folder = join(this.folder(id), 'assets');
+    await mkdir(folder, { recursive: true });
+    const file = `${randomUUID()}.${ext}`;
+    await writeFile(join(folder, file), data);
+    return { file };
+  }
+
+  async asset(id: string, file: string): Promise<{ path: string; type: string; size: number }> {
+    const type = /^[a-z0-9-]+\.[a-z0-9]+$/.test(file) ? TYPE_OF[file.split('.')[1]] : undefined;
+    if (!type) throw new HttpError(404, 'No such file.');
+    const path = join(this.folder(id), 'assets', file);
+    const { size } = await stat(path).catch((error) => {
+      throw isMissing(error) ? new HttpError(404, 'No such file.') : error;
+    });
+    return { path, type, size };
+  }
+}

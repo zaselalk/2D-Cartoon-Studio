@@ -1,0 +1,96 @@
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApi } from '../server/index';
+import { starterProject } from '../src/document/templates';
+
+let root: string;
+let server: Server;
+let base: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'studio-'));
+  const api = createApi(root);
+  server = createServer((req, res) => void api(req, res));
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterEach(async () => {
+  await new Promise((done) => server.close(done));
+  await rm(root, { recursive: true, force: true });
+});
+
+const send = (method: string, path: string, body: unknown, headers: Record<string, string> = {}) =>
+  fetch(base + path, {
+    method,
+    headers: { 'content-type': 'application/json', origin: base, ...headers },
+    body: body instanceof Uint8Array ? (body as BodyInit) : JSON.stringify(body),
+  });
+const project = () => starterProject({ name: 'My film', shape: 'vertical', resolution: 1080 });
+
+describe('project storage', () => {
+  it('returns exactly what was saved', async () => {
+    const p = project();
+    expect((await send('POST', '/projects', p)).status).toBe(200);
+    expect(await (await fetch(`${base}/projects/${p.id}`)).json()).toEqual(p);
+    const saved = await send('PUT', `/projects/${p.id}`, { ...p, name: 'Renamed' });
+    expect(await saved.json()).toEqual({ revision: 1 });
+    expect(await (await fetch(`${base}/projects/${p.id}`)).json()).toEqual({ ...p, name: 'Renamed', revision: 1 });
+    expect(await (await fetch(`${base}/projects`)).json()).toMatchObject([{ id: p.id, name: 'Renamed' }]);
+  });
+
+  it('refuses to overwrite a newer version, even when saves race', async () => {
+    const p = project();
+    await send('POST', '/projects', p);
+    const results = await Promise.all([1, 2, 3].map((n) => send('PUT', `/projects/${p.id}`, { ...p, name: `v${n}` })));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409]);
+  });
+
+  it('keeps a backup and leaves no temporary files', async () => {
+    const p = project();
+    await send('POST', '/projects', p);
+    await send('PUT', `/projects/${p.id}`, p);
+    expect((await readdir(join(root, 'projects', p.id))).sort()).toEqual(['backups', 'project.json']);
+    expect(await readdir(join(root, 'projects', p.id, 'backups'))).toHaveLength(1);
+  });
+
+  it('rejects invalid projects, and a damaged one does not hide the rest', async () => {
+    const p = project();
+    expect((await send('POST', '/projects', { ...p, shape: 'round' })).status).toBe(400);
+    await send('POST', '/projects', p);
+    const other = project();
+    await send('POST', '/projects', other);
+    await writeFile(join(root, 'projects', p.id, 'project.json'), '{oops');
+    expect((await fetch(`${base}/projects/${p.id}`)).status).toBe(500);
+    expect(await (await fetch(`${base}/projects`)).json()).toHaveLength(1);
+  });
+
+  it('stores and serves assets, and only known types', async () => {
+    const p = project();
+    await send('POST', '/projects', p);
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const { file } = await (await send('POST', `/projects/${p.id}/assets`, bytes, { 'content-type': 'image/png' })).json();
+    const got = await fetch(`${base}/projects/${p.id}/assets/${file}`);
+    expect(got.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await got.arrayBuffer())).toEqual(bytes);
+    expect((await send('POST', `/projects/${p.id}/assets`, bytes, { 'content-type': 'text/html' })).status).toBe(415);
+  });
+
+  it('cannot be steered outside the projects folder', async () => {
+    await writeFile(join(root, 'project.json'), JSON.stringify(project()));
+    for (const path of ['/projects/%2e%2e', '/projects/..%2f..', '/projects/a/assets/..%2fproject.json', '/projects/..%5c']) {
+      expect([400, 404]).toContain((await fetch(base + path)).status);
+    }
+  });
+
+  it('only answers the studio page', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await send('POST', '/projects', project(), { origin: 'https://evil.example' })).status).toBe(403);
+    expect((await fetch(`${base}/projects`, { headers: { origin: 'https://evil.example' } })).status).toBe(403);
+    expect((await fetch(`${base}/projects`, { method: 'POST', body: '{}' })).status).toBe(403);
+    quiet.mockRestore();
+  });
+});
