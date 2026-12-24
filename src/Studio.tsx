@@ -291,10 +291,16 @@ export function Studio({ open, onClose, onStory }: {
     setTimelineHeight(next);
     localStorage.setItem(TIMELINE_KEY, String(next));
   };
+  const [sideWidth, setSideWidth] = useState(readSideWidth);
+  const resizeSide = (width: number) => {
+    const next = fitSide(width);
+    setSideWidth(next);
+    localStorage.setItem(SIDE_KEY, String(next));
+  };
 
   return (
     <OpenModels value={() => setShowModels(true)}>
-    <main className={`editor ${project.shape}`} style={{ '--timeline': `${timelineHeight}px` } as CSSProperties}>
+    <main className={`editor ${project.shape}`} style={{ '--timeline': `${timelineHeight}px`, '--side': `${sideWidth}px` } as CSSProperties}>
       <header className="top">
         <button className="quiet" onClick={onClose} disabled={busy} title="All cartoons" aria-label="All cartoons"><Icon name="back" /></button>
         <input
@@ -358,7 +364,8 @@ export function Studio({ open, onClose, onStory }: {
         open={open} project={project} player={player} selection={selection} sceneId={sceneHere.id} onSelect={select} onError={onError}
         freshLine={freshLine} onDeleteClip={deleteClip} onDuplicateClip={copyClip}
       />
-      <Splitter height={timelineHeight} onResize={resizeTimeline} />
+      <Splitter edge="left" label="Settings width" size={() => fitSide(sideWidth)} onResize={resizeSide} />
+      <Splitter edge="top" label="Timeline height" size={() => timelineHeight} onResize={resizeTimeline} />
       <Timeline
         open={open} project={project} player={player} selection={selection} onSelect={select} onAdd={insert}
         tools={(
@@ -413,23 +420,31 @@ export function Studio({ open, onClose, onStory }: {
 const TIMELINE_KEY = 'studio-timeline-height';
 const readTimelineHeight = () => Number(localStorage.getItem(TIMELINE_KEY)) || Math.min(372, innerHeight * 0.48);
 
-/** The edge between the picture and the timeline. Drag it, or use the up and down keys. */
-function Splitter({ height, onResize }: { height: number; onResize: (height: number) => void }) {
+const SIDE_KEY = 'studio-settings-width';
+/** Leaves room for the scenes and the picture. The style sheet has the same upper limit, for when the window shrinks. */
+const fitSide = (width: number) => Math.round(Math.min(innerWidth * 0.4, Math.max(200, width)));
+const readSideWidth = () => Number(localStorage.getItem(SIDE_KEY)) || (innerWidth > 860 ? 272 : 218);
+
+/** The edge above or to the left of a panel. Drag it, or use the arrow keys, to resize that panel. */
+function Splitter({ edge, label, size, onResize }: { edge: 'top' | 'left'; label: string; size: () => number; onResize: (size: number) => void }) {
+  const [axis, grow, shrink] = edge === 'top' ? ['clientY', 'ArrowUp', 'ArrowDown'] as const : ['clientX', 'ArrowLeft', 'ArrowRight'] as const;
   return (
     <div
-      className="splitter" role="separator" aria-orientation="horizontal" aria-label="Timeline height" aria-valuenow={height} tabIndex={0}
+      className={`splitter ${edge}`} role="separator" aria-orientation={edge === 'top' ? 'horizontal' : 'vertical'} aria-label={label}
+      aria-valuenow={size()} tabIndex={0}
       onPointerDown={(e) => {
         const element = e.currentTarget;
-        const from = e.clientY;
+        const from = e[axis];
+        const before = size();
         element.setPointerCapture(e.pointerId);
-        const move = (m: PointerEvent) => onResize(height + from - m.clientY);
+        const move = (m: PointerEvent) => onResize(before + from - m[axis]);
         element.addEventListener('pointermove', move);
         element.addEventListener('lostpointercapture', () => element.removeEventListener('pointermove', move), { once: true });
       }}
       onKeyDown={(e) => {
-        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        if (e.key !== grow && e.key !== shrink) return;
         e.preventDefault();
-        onResize(height + (e.key === 'ArrowUp' ? 20 : -20));
+        onResize(size() + (e.key === grow ? 20 : -20));
       }}
     />
   );

@@ -235,7 +235,7 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 /* Editor */
 .editor {
   height: 100vh; min-height: 560px; box-sizing: border-box; padding: 0 10px 10px; display: grid; gap: 0 10px;
-  grid-template: 'top top top' 50px 'board preview inspector' minmax(0, 1fr) 'split split split' 10px 'timeline timeline timeline' min(var(--timeline), 60vh) / 196px minmax(0, 1fr) 272px;
+  grid-template: 'top top top' 50px 'board preview inspector' minmax(0, 1fr) 'split split split' 10px 'timeline timeline timeline' min(var(--timeline), 60vh) / 196px minmax(0, 1fr) min(var(--side), 40vw);
 }
 .top { grid-area: top; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .top > * { flex: none; }
@@ -309,6 +309,9 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 .splitter { grid-area: split; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
 .splitter::before { content: ''; width: 44px; height: 3px; border-radius: 2px; background: var(--edge); }
 .splitter:hover::before { background: var(--soft); }
+/* Lies in the gap to the left of the settings. */
+.splitter.left { grid-area: inspector; justify-self: start; width: 10px; margin-left: -10px; cursor: ew-resize; }
+.splitter.left::before { width: 3px; height: 44px; }
 .timeline { grid-area: timeline; min-height: 0; min-width: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tools { display: flex; gap: 5px; }
@@ -362,7 +365,7 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 /* A tall picture gets the full height of the window, with the scenes laid out as a storyboard. */
 @media (min-width: 1100px) {
   .editor.vertical {
-    grid-template: 'top top top' 50px 'board inspector preview' minmax(0, 1fr) 'split split preview' 10px 'timeline timeline preview' min(var(--timeline), 60vh) / minmax(0, 1fr) 272px min(36vw, calc((100vh - 110px) * 9 / 16));
+    grid-template: 'top top top' 50px 'board inspector preview' minmax(0, 1fr) 'split split preview' 10px 'timeline timeline preview' min(var(--timeline), 60vh) / minmax(0, 1fr) min(var(--side), 40vw) min(36vw, calc((100vh - 110px) * 9 / 16));
   }
   .vertical .board { padding: 12px 14px; }
   .vertical .scenes { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
@@ -381,7 +384,7 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 @media (max-width: 860px) {
   .board-step { grid-template-columns: minmax(0, 1fr); }
   .board-preview { position: static; order: -1; }
-  .editor { grid-template-columns: 158px minmax(0, 1fr) 218px; gap: 0 8px; }
+  .editor { grid-template-columns: 158px minmax(0, 1fr) min(var(--side), 40vw); gap: 0 8px; }
   .thumb { max-width: 50px; }
   .tools > * { padding: 4px 8px 4px 6px; }
 }
