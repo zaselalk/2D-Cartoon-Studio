@@ -4,7 +4,8 @@ import type { AiJob, Art, Element, ElementOf, Project } from '../document/schema
 import { isReal } from '../document/facts';
 import { elementsOf, findElement } from '../elements';
 import { elementsOfScript, scriptSeconds, spokenLines } from '../document/storyboard';
-import { allLines, clothesToDraw, linesToTranslate, linesToVoice, originalLanguage, placesOf, wordsToTranslate } from '../document/takes';
+import { asDrawn } from '../document/linked';
+import { allLines, clothesToDraw, isMade, isPainted, linesToTranslate, linesToVoice, originalLanguage, placesOf, wordsToTranslate } from '../document/takes';
 import { estimateSpeech } from '../document/layout';
 
 export interface Needs {
@@ -60,10 +61,10 @@ export function suggestionFor(p: Project, thing: ElementOf<'thing'>): { art: Art
 export const artOf = (p: Project, thing: ElementOf<'thing'>): Art => thing.art ?? suggestionFor(p, thing).art;
 
 /** Things and pictures that already have a picture need nothing more. */
-export const thingsToMake = (p: Project): ElementOf<'thing'>[] => withScripted(p).filter((e) => e.kind === 'thing' && !e.assetId && !e.drawing) as ElementOf<'thing'>[];
+export const thingsToMake = (p: Project): ElementOf<'thing'>[] => withScripted(p).filter((e) => e.kind === 'thing' && !isMade(e)) as ElementOf<'thing'>[];
 
 /** The script to go by while there are no scenes yet. */
-const scriptAhead = (p: Project) => (p.story && ['idea', 'facts', 'script', 'models'].includes(p.story.step) ? p.story.script : null);
+const scriptAhead = (p: Project) => (p.story && ['idea', 'facts', 'script', 'models'].includes(p.story.step) ? asDrawn(p) : null);
 /** All elements, with those the script will add. */
 const withScripted = (p: Project): Element[] => {
   const coming = scriptAhead(p) ? elementsOfScript(p) : [];
@@ -82,7 +83,7 @@ export function stateOf(p: Project, job: AiJob, n: Needs = needsOf(p)): JobState
     case 'director': return has(!lines, true);
     case 'translator': return has(n.languages.length > 1 && (ahead || waitingLanguages(p).length > 0), n.languages.length > 1);
     case 'voice': return has(!lines || n.languages.some((l) => linesToVoice({ ...p, activeLanguage: l }).length > 0), true);
-    case 'background': return has(ahead || n.places === 0 || unpainted(p) > 0, true);
+    case 'background': return has(ahead ? n.places > 0 || !p.story?.script?.library : n.places === 0 || unpainted(p) > 0, true);
     case 'drawer': return has(n.drawn > 0, n.things > 0);
     case 'illustrator': return has(n.painted > 0, p.elements.some((e) => (e.kind === 'thing' || e.kind === 'picture') && e.assetId));
   }
@@ -100,17 +101,20 @@ export function needsLeft(p: Project, job: AiJob, n: Needs = needsOf(p)): Needs 
   return { ...n, languages: [n.languages[0]], lines: texts.length, letters: texts.join('').length, spoken: texts.reduce((sum, t) => sum + estimateSpeech(t), 0) };
 }
 
+/** Whether a place of the script comes painted from the library. */
+const hasPainting = (p: Project, id = '') => { const e = findElement(p, id); return e?.kind === 'place' && !!e.from && isPainted(e); };
+
 export function needsOf(p: Project): Needs {
   const script = scriptAhead(p);
   const elements = withScripted(p);
   const things = thingsToMake(p);
-  const clothes = script ? script.characters.flatMap((c) => [c.wears?.top, c.wears?.hat].filter((x) => x?.trim())).length : clothesToDraw(p).length;
+  const clothes = script ? script.characters.flatMap((c) => { const e = findElement(p, c.id); return (['top', 'hat'] as const).filter((slot) => c.wears?.[slot]?.trim() && !(e?.kind === 'character' && e.from && e.parts?.[slot])); }).length : clothesToDraw(p).length;
   const rest = {
     languages: p.languages,
     things: elements.filter((e) => e.kind === 'thing' && !e.assetId).length,
     drawn: things.filter((t) => artOf(p, t) === 'drawn').length + clothes,
     ...(clothes ? { twice: clothes } : {}),
-    painted: things.filter((t) => artOf(p, t) === 'painted').length + elements.filter((e) => e.kind === 'picture' && !e.assetId).length,
+    painted: things.filter((t) => artOf(p, t) === 'painted').length + elements.filter((e) => e.kind === 'picture' && !isMade(e)).length,
     ...(isReal(p) ? { real: true } : {}),
     shape: SHAPES[p.shape].ratio.join(':'),
   };
@@ -123,7 +127,7 @@ export function needsOf(p: Project): Needs {
       spoken: scriptSeconds(script),
       speakers: new Set(lines.map((l) => l.elementId)).size,
       scenes: script.scenes.length,
-      places: new Set(script.scenes.map((s) => s.place.trim()).filter(Boolean)).size,
+      places: new Set(script.scenes.filter((s) => !hasPainting(p, s.placeId)).map((s) => s.place.trim()).filter(Boolean)).size,
     };
   }
   const language = originalLanguage(p);

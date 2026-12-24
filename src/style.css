@@ -263,6 +263,19 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .save-way { display: grid; gap: 10px; }
 .save-way + .save-way { border-top: 1px solid var(--line); padding-top: 14px; }
 .newer { color: var(--accent); }
+.from-library { display: grid; }
+.from-library > div { display: grid; gap: 6px; min-width: 0; }
+.from-library:has(> .poster) { grid-template-columns: 58px minmax(0, 1fr); gap: 12px; align-items: start; }
+.from-library .poster { display: grid; place-items: center; width: 58px; height: 74px; aspect-ratio: auto !important; border-radius: 6px; }
+.from-library .poster img { object-fit: contain; min-height: 0; width: 100%; height: 100%; }
+.from-library button { min-height: 30px; padding: 3px 10px; }
+.from-library > button { justify-self: start; margin-left: -10px; font-size: 13px; }
+.from-library small { color: var(--soft); }
+.script-cast .from-library { grid-column: 2 / -1; }
+.pieces .from-library { grid-column: 1 / -1; order: 1; }
+.to-change { display: grid; gap: 3px; }
+.from-note { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+.from-note .icon { flex: none; color: var(--accent); translate: 0 2px; }
 .in-library { display: grid; gap: 8px; }
 .in-library .rough .buttons { margin-top: 8px; }
 .library-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

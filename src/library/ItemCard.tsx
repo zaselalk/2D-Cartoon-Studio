@@ -61,7 +61,7 @@ export function ItemCard({ entry, style, title, onClick, disabled, children }: {
       <button className="open" title={title} disabled={disabled} onClick={onClick}>
         <ItemPicture entry={entry} />
         <b>{entry.name}</b>
-        <small>{KIND_NAMES[entry.kind][0]}{entry.origin && `, extends “${entry.origin.name}”`}</small>
+        <small>{KIND_NAMES[entry.kind][0]}{entry.origin && `, extends “${entry.origin.name}”`}{!entry.made && ', not made yet'}</small>
         {entry.about && <small className="item-about">{entry.about}</small>}
         {style !== undefined && entry.kind !== 'guide' && !sameStyle(entry, { style }) && <small className="other-style" title={`Drawn like this: ${entry.style}`}>Another art style</small>}
       </button>

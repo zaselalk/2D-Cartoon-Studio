@@ -5,12 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApi } from '../server/index';
-import { addAsset, addNewPiece, setPieceAt, updateElement } from '../src/document/edit';
+import { demoStory } from '../server/providers/demoStory';
+import { needsOf, thingsToMake } from '../src/ai/needs';
+import { type ScriptReply, scriptWithLibraryReply, storyInputs } from '../src/ai/replies';
+import { addAsset, addNewPiece, describeElement, setPieceAt, updateElement } from '../src/document/edit';
+import { asDrawn, markFor } from '../src/document/linked';
 import { type Element, type ElementOf, type Project, projectSchema } from '../src/document/schema';
+import { applyScript, applyStoryboard, plainScript } from '../src/document/storyboard';
+import { artToMake, isMade, placesOf, setArt } from '../src/document/takes';
 import { starterProject } from '../src/document/templates';
 import { elementsOf, findElement } from '../src/elements';
 import { evaluate } from '../src/evaluate';
 import { bringIn, extended, filesOf, guideItem, itemFrom, linkedTo, renewed, withGuide } from '../src/library/bring';
+import { fillFrom, makeNew, picksIn, withoutDropped } from '../src/library/script';
 import { byWords, entryOf, having, isItemId, type LibraryEntry, markOf, sameStyle } from '../src/library/items';
 
 const checked = (p: Project | null): Project => projectSchema.parse(p);
@@ -122,6 +129,8 @@ describe('using something from the library', () => {
     const next = bringIn(p, later, oak.id).project;
     expect(get(next, oak.id, 'thing')).toMatchObject({ assetId: 'oak-2', earlier: [{ assetId: 'oak' }], art: 'painted' });
     expect(get(next, place, 'place').pieces).toHaveLength(2);
+    // Taking the same again is not a new version.
+    expect(get(bringIn(next, later, oak.id).project, oak.id, 'thing').earlier).toHaveLength(1);
   });
 
   it('knows a copy that was not changed from one that was', () => {
@@ -229,5 +238,108 @@ describe('the library on disk', () => {
     await send('POST', '/projects', item);
     expect((await send('POST', `/projects/${item.id}/take`, { from: p.id, files: ['../../secret.png'] })).status).toBe(404);
     expect((await send('POST', `/projects/${item.id}/take`, { files: 'x' })).status).toBe(400);
+  });
+});
+
+describe('writing with the library', () => {
+  /** The cartoon as the demo writes it, with some of it in the library. */
+  function written(offered: Project[], picks?: Parameters<typeof picksIn>[1]) {
+    const entries = offered.map((x) => entryOf(x, 'now')!);
+    const input = { topic: 'The story of Sigiriya', facts: [], library: entries.map((e) => ({ kind: e.kind, name: e.name, description: e.about })) };
+    const reply = demoStory('script', input) as ScriptReply;
+    const start = { ...film(), elements: [], brief: input.topic, story: { step: 'idea' as const, tone: '', seconds: 45, script: null } };
+    const p = applyScript(start as unknown as Project, reply, 'en', []);
+    const chosen = picksIn(p, picks ?? reply.library ?? [], entries);
+    return { reply, before: p, p: chosen.reduce((x, { id, entry, pick }) => fillFrom(x, id, offered.find((o) => o.id === entry.id)!, pick.way, { why: pick.why, change: pick.change ?? undefined }), p) };
+  }
+  const throne = () => {
+    let p = addAsset(film(), image('gold'));
+    p = { ...p, elements: [...p.elements, { id: 'throne', kind: 'thing', name: 'Throne', about: 'A red throne', height: 1.2, ratio: 1, assetId: 'gold' }] };
+    return itemFrom(p, 'throne')!;
+  };
+  const terrace = () => { const { p, place } = built(); return itemFrom(describeElement(p, place, { name: 'Palace terrace' }), place)!; };
+  const king = () => {
+    const p = film();
+    const [max] = elementsOf(p, 'character');
+    return itemFrom(updateElement(p, max.id, 'character', (e) => ({ ...e, name: 'Kashyapa', wears: { top: 'An old coat', hat: 'A cap' }, voice: { connection: 'c', model: 'm', voice: 'Puck' } })), max.id)!;
+  };
+
+  it('uses what fits, says why, and does not count it as something to make', () => {
+    const { p, before } = written([throne(), terrace()]);
+    const script = p.story!.script!;
+    const item = script.items!.find((x) => x.name === 'Throne')!;
+    expect(markFor(script, item.id)).toMatchObject({ way: 'use', why: 'It is what the story talks about' });
+    expect(get(p, item.id, 'thing')).toMatchObject({ about: 'A red throne', assetId: 'gold', height: 1.2 });
+    // The writer's words are still there, but what is staged is what it really looks like.
+    expect(item.about).toMatch(/golden/);
+    expect(asDrawn(p)!.items!.find((x) => x.id === item.id)).toMatchObject({ about: 'A red throne', height: 1.2 });
+    const place = script.places!.find((x) => x.name === 'Palace terrace')!;
+    expect(asDrawn(p)!.places!.find((x) => x.id === place.id)).toMatchObject({ way: 'pieces', pieces: [{ name: 'Oak' }, { name: 'Lamp' }] });
+    const [less, more] = [needsOf(p), needsOf(before)];
+    expect(less.places).toBe(more.places - 1);
+    // The throne and the two of the terrace: the oak has a picture, the lamp is still to be made.
+    expect(thingsToMake(p).map((x) => x.name)).not.toContain('Throne');
+    projectSchema.parse(p);
+  });
+
+  it('makes something new after all from what the writer wrote, and leaves nothing behind', () => {
+    const { p, before } = written([throne(), terrace()]);
+    const ids = p.story!.script!.library!.map((m) => m.for);
+    const next = ids.reduce(makeNew, p);
+    expect(next.elements).toEqual(before.elements);
+    expect(next.story!.script!.library!.every((m) => m.way === 'new')).toBe(true);
+    expect({ ...next.story!.script!, library: undefined }).toEqual({ ...before.story!.script!, library: undefined });
+    expect(needsOf(next)).toEqual(needsOf(before));
+  });
+
+  it('extends something: it waits until it was changed, and starts from what there is', () => {
+    const item = throne();
+    const { p } = written([item], [{ name: 'Throne', item: 1, way: 'extend', why: 'Nearly', change: 'Blue cushions' }]);
+    const id = p.story!.script!.items!.find((x) => x.name === 'Throne')!.id;
+    expect(isMade(get(p, id, 'thing'))).toBe(false);
+    expect(thingsToMake(p).map((x) => x.name)).toContain('Throne');
+    const done = setArt(p, id, image('blue'));
+    expect(isMade(get(done, id, 'thing'))).toBe(true);
+    expect(get(done, id, 'thing')).toMatchObject({ earlier: [{ assetId: 'gold' }], from: { item: item.id } });
+  });
+
+  it('gives a character from the library other clothes, and keeps the face and the voice', () => {
+    const { p } = written([king()], [{ name: 'King Kashyapa', item: 1, way: 'extend', why: 'Him', change: null }]);
+    const mark = p.story!.script!.library![0];
+    const e = get(p, mark.for, 'character');
+    expect(e.voice?.voice).toBe('Puck');
+    expect(asDrawn(p)!.characters.find((c) => c.id === mark.for)!.look).toEqual(e.look);
+  });
+
+  it('stages what comes from the library as it is arranged there', () => {
+    const { p } = written([throne(), terrace(), king()]);
+    const input = { ...plainScript(asDrawn(p)!), shape: p.shape, note: '', host: null };
+    const staged = checked(applyStoryboard(p, demoStory('storyboard', input) as never));
+    const place = p.story!.script!.places!.find((x) => x.name === 'Palace terrace')!;
+    expect(get(staged, place.id, 'place')).toMatchObject({ base: { kind: 'image' }, pieces: get(p, place.id, 'place').pieces });
+    expect(artToMake(staged).filter((e) => e.name === 'Throne' && !isMade(e))).toEqual([]);
+    expect(placesOf(staged).find((x) => x.place.id === place.id)?.painted).toBe(true);
+  });
+
+  it('keeps what the user decided when the script is written again', () => {
+    const { p, reply } = written([throne()]);
+    const id = p.story!.script!.library![0].for;
+    const again = applyScript(makeNew(p, id), reply, 'en', []);
+    expect(markFor(again.story!.script, id)?.way).toBe('new');
+    expect(picksIn(again, reply.library!, [entryOf(throne(), 'now')!].map((e) => ({ ...e, id: markFor(again.story!.script, id)!.item })))).toEqual([]);
+    // Without a throne in it, its copy goes too.
+    const without = applyScript(p, { ...reply, items: reply.items.filter((x) => x.name !== 'Throne') }, 'en', []);
+    expect(findElement(withoutDropped(without, p.story!.script), id)).toBeUndefined();
+  });
+
+  it('forgives a writer who names something that is not there', () => {
+    const { p } = written([throne()], [{ name: 'Spaceship', item: 1, way: 'use', why: '', change: null }, { name: 'Throne', item: 7, way: 'use', why: '', change: null }, { name: 'Palace terrace', item: 1, way: 'use', why: '', change: null }]);
+    expect(p.story!.script!.library).toBeUndefined();
+  });
+
+  it('is asked about the library only when there is one', () => {
+    const base = { topic: 'x', tone: '', seconds: 30, language: 'English', shape: 'vertical', telling: null, facts: [], current: null, note: '' };
+    expect(storyInputs.script.parse(base).library).toBeUndefined();
+    expect(scriptWithLibraryReply.safeParse(demoStory('script', { ...base, library: [] })).success).toBe(true);
   });
 });

@@ -107,6 +107,15 @@ export const scriptReply = z.object({
   })).min(1),
 });
 
+/** Goes with the script when there is a library to choose from. */
+const picks = z.array(z.object({
+  name: text.describe('The name in your script of the character, item, place or piece'), item: z.number().describe('Its number in the library'),
+  way: z.enum(['use', 'extend']).describe('"use" if it fits as it is, "extend" if something about it has to be different'),
+  why: z.string().describe('Why it fits, in one short sentence for the user'),
+  change: z.string().nullable().describe('Only for "extend": what has to be different, in English, for whoever draws or paints it'),
+})).describe('What comes from the library. Empty if nothing in it fits');
+export const scriptWithLibraryReply = scriptReply.extend({ library: picks });
+
 /** For a cartoon from before there were art guides. */
 export const guideReply = z.object({
   guide,
@@ -253,7 +262,7 @@ export type ItemsReply = z.infer<typeof itemsReply>;
 export type GuideReply = z.infer<typeof guideReply>;
 export type AdditionsReply = z.infer<typeof additionsReply>;
 export type ShowingReply = z.infer<typeof showingReply>;
-export type ScriptReply = z.infer<typeof scriptReply>;
+export type ScriptReply = z.infer<typeof scriptReply> & { library?: z.infer<typeof picks> };
 export type StoryboardReply = z.infer<typeof storyboardReply>;
 export type SceneReply = z.infer<typeof sceneReply>;
 export type TranslationReply = z.infer<typeof translationReply>;
@@ -317,6 +326,8 @@ export const storyInputs = {
     current: plainScript.nullable(), note: short,
     /** How it is drawn, and the art guide so far. */
     style: short.optional(), guide: plainGuide.optional(),
+    /** What the user has already, numbered from 1 in the reply. */
+    library: z.array(z.object({ kind: z.enum(['character', 'thing', 'place', 'picture']), name: short, description: short, otherStyle: z.literal(true).optional() })).max(100).optional(),
   }),
   items: plainScript,
   guide: z.object({

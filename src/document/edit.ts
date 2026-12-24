@@ -338,6 +338,9 @@ export function remembered<E extends Remade>(e: E): E {
   return now ? { ...e, earlier: [now, ...(e.earlier ?? []).filter((x) => !sameVersion(x, now))].slice(0, MOST_EARLIER) } : e;
 }
 
+/** The earlier versions of something that takes the place of what was there, which becomes one of them unless it looks the same. */
+export const earlierThan = (next: Remade, before: Remade): Version[] => { const now = versionOf(next); return (remembered(before).earlier ?? []).filter((x) => !now || !sameVersion(x, now)); };
+
 /** Goes back to an earlier version. The one it had is kept in its place. */
 export function goBackTo(p: Project, id: string, version: Version): Project {
   const element = findElement(p, id);
@@ -359,7 +362,7 @@ export function goBackTo(p: Project, id: string, version: Version): Project {
  */
 export const keepDrawing = (p: Project, id: string, drawing: Drawing, changed: boolean): Project =>
   updateElement(p, id, 'thing', (now) => {
-    const { assetId: _, rough: __, ...e } = remembered(now);
+    const { assetId: _, rough: __, change: ___, ...e } = remembered(now);
     const grow = changed && e.drawing ? drawing.view.height / e.drawing.view.height : 1;
     return { ...e, drawing, height: +Math.min(20, Math.max(0.02, e.height * grow)).toFixed(4) };
   });

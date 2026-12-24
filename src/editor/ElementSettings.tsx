@@ -187,7 +187,7 @@ function OwnPicture({ project, onError, onPicture, children }: Pick<Props, 'proj
 function PictureChoice({ open, project, element, onError, hint }: Props & { element: ElementOf<'thing' | 'picture'>; hint: string }) {
   const pictures = project.assets.filter((a) => a.kind === 'image');
   const use = (p: Project, assetId: string | undefined) =>
-    updateElement(p, element.id, element.kind, ({ assetId: _, rough: __, ...e }: ElementOf<'thing' | 'picture'> & { rough?: string }) => (assetId ? { ...e, assetId } : e) as typeof element);
+    updateElement(p, element.id, element.kind, ({ assetId: _, rough: __, change: ___, ...e }: ElementOf<'thing' | 'picture'> & { rough?: string }) => (assetId ? { ...e, assetId } : e) as typeof element);
   const source = assetSource(project, element.assetId);
   const drawn = element.kind === 'thing' && !!element.drawing;
   return (
@@ -333,7 +333,7 @@ function TextSettings({ open, project, element }: For<'text'>) {
 function PlaceSettings({ open, project, element, scene, onSelect, onError }: For<'place'>) {
   const { id, base, pieces } = element;
   const pictures = project.assets.filter((a) => a.kind === 'image');
-  const setBase = (next: PlaceElement['base'], merge?: string) => open.update((p) => updateElement(p, id, 'place', (e) => ({ ...e, base: next })), merge && `${id}-${merge}`);
+  const setBase = (next: PlaceElement['base'], merge?: string) => open.update((p) => updateElement(p, id, 'place', ({ change: _, ...e }) => ({ ...e, base: next })), merge && `${id}-${merge}`);
   const ground = base.kind === 'image' ? base.ground : usualGround(project.shape);
   const things = elementsOf(project, 'thing');
   const select = (piece: string) => onSelect({ kind: 'element', elementId: id, pieceId: piece });
@@ -354,7 +354,7 @@ function PlaceSettings({ open, project, element, scene, onSelect, onError }: For
         />
         <OwnPicture
           project={project} onError={onError}
-          onPicture={(asset) => open.update((p) => updateElement(addAsset(p, asset), id, 'place', (e) => ({ ...e, base: { kind: 'image', assetId: asset.id, ground } })))}
+          onPicture={(asset) => open.update((p) => updateElement(addAsset(p, asset), id, 'place', ({ change: _, ...e }) => ({ ...e, base: { kind: 'image', assetId: asset.id, ground } })))}
         >
           Use my own picture
         </OwnPicture>

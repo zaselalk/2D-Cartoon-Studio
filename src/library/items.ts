@@ -24,6 +24,8 @@ export interface LibraryEntry {
   updatedAt: string;
   /** Changes whenever what a cartoon would get changes. */
   mark: string;
+  /** Left out for something that is only described so far. */
+  made?: true;
   origin?: { id: string; name: string };
   /** Only for art guides. */
   colors?: string[];
@@ -76,6 +78,9 @@ export function markOf(item: Project): string {
   }] : []))));
 }
 
+/** Whether there is something to see. Art guides are only words and colours. */
+const isFinished = (e: Element | undefined): boolean => !e || e.kind === 'character' || (e.kind === 'place' ? e.base.kind === 'image' : e.kind === 'thing' ? !!(e.assetId || e.drawing) : e.kind === 'picture' && !!e.assetId);
+
 export function entryOf(item: Project, updatedAt: string): LibraryEntry | null {
   if (!item.item) return null;
   const { kind, origin } = item.item;
@@ -84,7 +89,7 @@ export function entryOf(item: Project, updatedAt: string): LibraryEntry | null {
   const more = main?.kind === 'place' ? [main.landmark, main.light, ...partsOf(item).map((e) => e.name)] : main?.kind === 'character' ? [main.wears?.top, main.wears?.hat] : [];
   return {
     id: item.id, kind, name: item.name, about: (kind === 'guide' ? item.guide?.setting : main?.about)?.trim() ?? '', more: more.filter(Boolean).join(', '), style: item.style,
-    shape: item.shape, resolution: item.resolution, updatedAt, mark: markOf(item), ...(origin ? { origin } : {}), ...(kind === 'guide' ? { colors: item.guide?.colors.map((c) => c.hex) ?? [] } : {}),
+    shape: item.shape, resolution: item.resolution, updatedAt, mark: markOf(item), ...(isFinished(main) ? { made: true as const } : {}), ...(origin ? { origin } : {}), ...(kind === 'guide' ? { colors: item.guide?.colors.map((c) => c.hex) ?? [] } : {}),
   };
 }
 

@@ -1,15 +1,16 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Dialog } from '../Dialog';
-import type { LibraryEntry, LibraryKind } from './items';
+import { byWords, type LibraryEntry, type LibraryKind } from './items';
 import { ItemCard, KIND_NAMES, usePosters, useSearch } from './ItemCard';
 import { useLibrary } from './store';
 
 /** A window to choose something from the library in. It closes once that is there. */
-export function ChooseItem({ kinds, style, onChoose, onClose }: {
-  kinds: LibraryKind[]; /** The art style of the cartoon, to say which items have another one. */ style?: string; onChoose: (entry: LibraryEntry) => Promise<unknown>; onClose: () => void;
+export function ChooseItem({ kinds, style, like, onChoose, onClose }: {
+  kinds: LibraryKind[]; /** The art style of the cartoon, to say which items have another one. */ style?: string; /** What it is for, to show the likeliest first. */ like?: string; onChoose: (entry: LibraryEntry) => Promise<unknown>; onClose: () => void;
 }) {
   const { value, error } = useLibrary();
-  const { found, fields } = useSearch(value ?? [], kinds);
+  const sorted = useMemo(() => { const first = like && value ? byWords(like, value) : []; return [...first, ...(value ?? []).filter((e) => !first.includes(e))]; }, [value, like]);
+  const { found, fields } = useSearch(sorted, kinds);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
   usePosters(value);

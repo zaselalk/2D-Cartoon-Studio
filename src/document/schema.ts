@@ -380,6 +380,8 @@ const scriptPlaceSchema = z.object({
   ...sight,
 });
 
+export const LIBRARY_WAYS = ['use', 'extend', 'new'] as const;
+
 /** What was said and by whom, before it is staged. Line and scene ids carry over to the finished scenes. */
 const scriptSchema = z.object({
   title: z.string().max(80),
@@ -391,6 +393,11 @@ const scriptSchema = z.object({
   characters: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(500), look: lookSchema, wears, sounds })),
   /** What the idea asks to see, with what shows it in the script, if anything does. */
   asked: z.array(z.object({ what: z.string().max(120), by: id.optional() })).max(20).optional(),
+  /**
+   * What of it could come from the library, as whoever wrote it suggested and the user decided: the item as it is, the item
+   * with something changed, or something new after all. The copy is an element with the same id. What is not listed is new.
+   */
+  library: z.array(z.object({ for: id, item: z.string().min(1).max(100), way: z.enum(LIBRARY_WAYS), why: z.string().max(300).optional() })).max(200).optional(),
   scenes: z.array(z.object({
     id,
     title: z.string().max(200),
@@ -477,6 +484,7 @@ export type CaptionLook = (typeof CAPTION_LOOKS)[number];
 export type Shot = (typeof SHOTS)[number];
 export type Effect = (typeof EFFECTS)[number];
 export type Script = z.infer<typeof scriptSchema>;
+export type ScriptMark = NonNullable<Script['library']>[number];
 export type Story = z.infer<typeof storySchema>;
 export type Telling = (typeof TELLINGS)[number];
 export type Fact = z.infer<typeof factSchema>;

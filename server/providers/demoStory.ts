@@ -162,7 +162,27 @@ function askedIn(topic: string, there: readonly { name: string }[]): ScriptReply
 }
 
 /** Facts come numbered, and not at all for a made-up story. */
-function script({ topic, facts, guide: before }: { topic: string; facts?: { text: string }[]; guide?: GuideReply['guide'] }): ScriptReply {
+function script(input: { topic: string; facts?: { text: string }[]; guide?: GuideReply['guide']; library?: { kind: string; name: string; description: string; otherStyle?: true }[] }): ScriptReply {
+  const reply = scriptFor(input);
+  return input.library ? { ...reply, library: picksFrom(reply, input.library) } : reply;
+}
+/** The demo takes what shares a word with something in the story. */
+function picksFrom(reply: ScriptReply, library: { kind: string; name: string; otherStyle?: true }[]): NonNullable<ScriptReply['library']> {
+  const words = (name: string) => name.toLowerCase().split(/[^\p{L}\d]+/u).filter((w) => w.length > 2);
+  const wanted = [
+    ...reply.characters.map((x) => ({ ...x, kind: 'character', about: x.clothes })), ...reply.items.map((x) => ({ ...x, about: x.description })),
+    ...reply.places.flatMap((x) => [{ ...x, kind: 'place', about: x.description }, ...x.pieces.map((y) => ({ ...y, kind: 'thing', about: y.description }))]),
+  ];
+  const used = new Set<number>();
+  return wanted.flatMap(({ kind, name, about }) => {
+    const at = library.findIndex((x, i) => !used.has(i) && !x.otherStyle && x.kind === kind && words(x.name).some((w) => words(name).includes(w)));
+    if (at < 0) return [];
+    used.add(at);
+    const same = library[at].name.toLowerCase() === name.toLowerCase();
+    return [{ name, item: at + 1, way: same ? 'use' as const : 'extend' as const, why: same ? 'It is what the story talks about' : 'It is nearly what the story talks about', change: same ? null : about }];
+  });
+}
+function scriptFor({ topic, facts, guide: before }: { topic: string; facts?: { text: string }[]; guide?: GuideReply['guide'] }): ScriptReply {
   const given = (facts ?? []).map((f) => f.text);
   if (!/sigiri/i.test([topic, ...given].join(' '))) return { ...ROBOT, guide: before ?? ROBOT.guide, asked: askedIn(topic, [...ROBOT.characters, ...ROBOT.places]) };
   const numbers = (words: RegExp | readonly number[] | null) => (words instanceof RegExp ? given.flatMap((f, i) => (words.test(f) ? [i + 1] : [])).slice(0, 1) : []);

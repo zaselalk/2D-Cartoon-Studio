@@ -22,7 +22,11 @@ import { SHAPES } from '../project';
 import type { OpenProject } from '../projectStore';
 import { choiceFor, voiceFor } from './choices';
 import { artOf } from './needs';
+import { sameStyle } from '../library/items';
 import { languageName } from './languages';
+import { asDrawn } from '../document/linked';
+import { picksIn, fillFrom, withoutDropped } from '../library/script';
+import { fetchItem, likely } from '../library/store';
 import { proposalsOf } from './proposals';
 import { readSpeech } from './speech';
 import { tasksOf } from './tasks';
@@ -56,12 +60,31 @@ export const writeScript = (open: OpenProject, language: string, note: string | 
   const story = p.story!;
   const choice = choiceFor(p, 'writer');
   const facts = usedFacts(p);
+  const current = note !== null && story.script ? plainScript(asDrawn(p)!, facts) : null;
+  const offered = await likely([p.brief, note ?? '', ...facts.map((f) => f.text), ...(current ? [...current.characters, ...current.items, ...current.places].map((x) => x.name) : [])].join(' '));
   const { value } = await askStory(p.id, 'script', choice, {
     topic: p.brief, tone: story.tone, seconds: story.seconds, shape: p.shape, language: languageName(language),
     telling: story.telling ?? null, facts: facts.map((f) => f.text),
-    current: note !== null && story.script ? plainScript(story.script, facts) : null, note: note ?? '', ...sharedArt(p),
+    current, note: note ?? '', ...sharedArt(p),
+    ...(offered.length ? { library: offered.map((e) => ({ kind: e.kind, name: e.name, description: [e.about.slice(0, 200), e.more.slice(0, 100)].filter(Boolean).join('. '), ...(sameStyle(e, p) ? {} : { otherStyle: true as const }) })) } : {}),
   }, signal);
-  apply(open, signal, (x) => applyScript(x, value, language, facts));
+  const write = (x: Project) => applyScript(x, value, language, facts);
+  // What cannot be read is made new, like everything else the library does not have.
+  const taken = (await Promise.all(picksIn(write(now(open)), value.library ?? [], offered).map(async ({ entry, pick }) => {
+    const item = await fetchItem(p.id, entry.id).catch(() => null);
+    return item ? [{ entry, item, pick }] : [];
+  }))).flat();
+  apply(open, signal, (x) => {
+    const written = write(x);
+    const found = picksIn(written, value.library ?? [], offered);
+    const chosen = found.reduce((y, { id, entry, pick }) => {
+      const item = taken.find((t) => t.entry === entry)?.item;
+      return item ? fillFrom(y, id, item, pick.way, { why: pick.why, change: pick.change ?? undefined }) : y;
+    }, written);
+    const done = withoutDropped(chosen, x.story?.script);
+    // That the library was looked through is worth knowing, even if nothing in it fits.
+    return offered.length && !done.story!.script!.library ? setStory(done, { script: { ...done.story!.script!, library: [] } }) : done;
+  });
 });
 
 /** Says what the pictures of a cartoon have in common, for one that was made before there were art guides. */
@@ -97,7 +120,7 @@ export const makeStoryboard = (open: OpenProject, note = '') => tasksOf(open).ru
   const p = now(open);
   const choice = choiceFor(p, 'director');
   const asked = p.story!.script!;
-  const { value } = await askStory(p.id, 'storyboard', choice, { ...plainScript(asked), shape: p.shape, note, host: hostOf(asked)?.name ?? null }, signal);
+  const { value } = await askStory(p.id, 'storyboard', choice, { ...plainScript(asDrawn(p)!), shape: p.shape, note, host: hostOf(asked)?.name ?? null }, signal);
   // The directions go by line number, so they belong to the script as it was when asked.
   apply(open, signal, (x) => applyStoryboard({ ...x, story: { ...x.story!, script: asked } }, value));
 });
@@ -307,11 +330,12 @@ const firstTry = (p: Project, wish: string | undefined, assetId: string | undefi
   return reference ? { reference, redo: true } : null;
 };
 
-async function makePicture(open: OpenProject, { placeId, wish }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
+async function makePicture(open: OpenProject, { placeId, wish: said }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
   const p = now(open);
   const element = findElement(p, placeId);
   const place = element?.about?.trim();
   if (!place || element?.kind !== 'place') return;
+  const wish = said ?? element.change;
   const choice = choiceFor(p, 'background');
   // Another place's painting is never sent along: it would be copied.
   const result = await runAi(p.id, {
@@ -349,7 +373,7 @@ async function drawElement(open: OpenProject, thing: ElementOf<'thing'>, wish: s
   const { material } = askedFor(p, thing.id)!;
   const choice = choiceFor(p, 'drawer');
   const { drawing } = thing;
-  const change = wish?.trim();
+  const change = (wish ?? thing.change)?.trim();
   const made = drawing && change
     ? changedDrawing(drawing, (await askStory(p.id, 'redrawing', choice, { ...material, change, drawing }, signal)).value)
     : newDrawing((await askStory(p.id, 'drawing', choice, { ...material, ...(change ? { about: `${material.about}\n${change}` } : {}) }, signal)).value);
@@ -358,7 +382,10 @@ async function drawElement(open: OpenProject, thing: ElementOf<'thing'>, wish: s
 }
 
 /** Whether a thing can be drawn in one request with others: one that starts from its description. */
-export const canShare = (p: Project, item: Item): boolean => item.kind === 'element' && !item.wish && jobOfItem(p, item) === 'drawer';
+export const canShare = (p: Project, item: Item): boolean => {
+  const e = item.kind === 'element' ? findElement(p, item.elementId) : undefined;
+  return item.kind === 'element' && !item.wish && !(e?.kind === 'thing' && e.change?.trim()) && jobOfItem(p, item) === 'drawer';
+};
 
 /** Draws several things in one request, so that they share their colours. Answers with those that came back unusable, to be asked for on their own. */
 export async function drawTogether(open: OpenProject, jobs: { item: Item; merge: string; signal: AbortSignal }[], signal: AbortSignal): Promise<Item[]> {
@@ -410,9 +437,10 @@ async function makeElement(open: OpenProject, item: Extract<Item, { kind: 'eleme
   if (e?.kind !== 'thing' && e?.kind !== 'picture') return;
   if (e.kind === 'thing' && jobOfItem(p, item) === 'drawer') return drawElement(open, e, item.wish, merge, signal);
   const words = `${e.name} ${e.about ?? ''}`;
+  const wish = item.wish ?? e.change;
   const result = await runAi(p.id, {
-    job: 'illustrator', choice: choiceFor(p, 'illustrator'), ...(firstTry(p, item.wish, e.assetId) ?? { reference: paintingNear(p, e.id)?.file }),
-    ...(e.kind === 'thing' ? { input: thingPrompt(p, e, item.wish), aspectRatio: '1:1', cutout: plainColorFor(words) } : { input: picturePrompt(p, e, item.wish), aspectRatio: SHAPES[p.shape].ratio.join(':') }),
+    job: 'illustrator', choice: choiceFor(p, 'illustrator'), ...(firstTry(p, wish, e.assetId) ?? { reference: paintingNear(p, e.id)?.file }),
+    ...(e.kind === 'thing' ? { input: thingPrompt(p, e, wish), aspectRatio: '1:1', cutout: plainColorFor(words) } : { input: picturePrompt(p, e, wish), aspectRatio: SHAPES[p.shape].ratio.join(':') }),
   }, signal);
   if (result.kind !== 'image' || !result.file) throw new Error('The picture service did not send a picture.');
   const name = `Painted: ${e.name || e.about}`.slice(0, 60);

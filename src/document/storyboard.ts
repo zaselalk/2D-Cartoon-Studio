@@ -9,6 +9,7 @@ import { canFollow, clampDepth, STAGE_RANGE } from './edit';
 import { usedFacts } from './facts';
 import { askedFrom, guideFrom, sightFrom, withoutLandmark } from './guide';
 import { clipDuration, estimateSpeech, layoutScene, type PlacedClip } from './layout';
+import { asDrawn, entriesOf } from './linked';
 import type {
   Character, Clip, ClipOf, Element, ElementOf, Fact, Look, Piece, Placed, PlaceElement, Project, Scene, Script, ScriptItem, ScriptPlace, Sounds, Story,
 } from './schema';
@@ -130,7 +131,9 @@ export function scriptFrom(reply: ScriptReply, before: Script | null, facts: Fac
   const pieceId = (kind: ScriptItem['kind'], name: string) => (kind === 'thing' ? places.flatMap((x) => x.pieces).find((x) => same(x.name, name))?.id : undefined);
   const items = itemsFrom(reply.items, before?.items ?? [], facts, sceneIds, pieceId);
   const script: Script = { title: reply.title.slice(0, 80), telling: reply.telling, ...(narrator ? { narrator } : {}), characters, items, places, scenes };
-  return { ...script, asked: askedFrom(reply.asked, script) };
+  const ids = new Set(before?.library ? entriesOf(script).map((x) => x.id) : []);
+  const library = before?.library?.filter((m) => ids.has(m.for));
+  return { ...script, asked: askedFrom(reply.asked, script), ...(library?.length ? { library } : {}) };
 }
 
 /** A new script takes its title as the cartoon's name, unless the cartoon already has one. */
@@ -339,6 +342,8 @@ const heightOf = (lift: number) => Math.round(clamp(lift, 0, 3) * PERSON);
 
 /** Puts the pieces of a place where the director wants them. Those that were forgotten are spread out behind the people. */
 function piecesOf(p: Project, place: ScriptPlace, before: PlaceElement | undefined, reply: StoryboardReply, scenes: number[], isScripted: (id: string) => boolean): Piece[] {
+  // One from the library is arranged already.
+  if (before?.from) return before.pieces;
   const own = before?.pieces.filter((x) => !isScripted(x.elementId)) ?? [];
   if (place.way !== 'pieces') return own;
   const wanted = scenes.flatMap((n) => reply.scenes[n].pieces);
@@ -380,7 +385,7 @@ function elementsFrom(p: Project, script: Script): Element[] {
 }
 
 /** The elements a script will have, before there are scenes to put them in. */
-export const elementsOfScript = (p: Project): Element[] => (p.story?.script ? elementsFrom(p, p.story.script) : []);
+export const elementsOfScript = (p: Project): Element[] => { const script = asDrawn(p); return script ? elementsFrom(p, script) : []; };
 /** Scripts wait for their elements until the storyboard. Something decided about one before that needs it now. */
 export const keepScripted = (p: Project, id: string): Project => {
   const element = findElement(p, id) ? undefined : elementsOfScript(p).find((e) => e.id === id);
@@ -517,7 +522,7 @@ function keptClips(p: Project, before: Scene, clips: Clip[], present: ReadonlySe
 
 /** Replaces the cartoon's scenes and characters with the staged script. Voices, pictures and paintings that still fit are kept. */
 export function applyStoryboard(p: Project, reply: StoryboardReply): Project {
-  const script = p.story?.script;
+  const script = asDrawn(p);
   if (!script) return p;
   const made = elementsFrom(p, script);
   const ids = new Set(made.map((e) => e.id));
@@ -540,7 +545,7 @@ export function applyStoryboard(p: Project, reply: StoryboardReply): Project {
       const readyMade = makePlace(directions.backdrop, (plan?.name || written.title).slice(0, 80) || undefined);
       const reworded = before?.base.kind === 'image' && before.about?.trim() !== about;
       place = {
-        ...(!before ? { ...readyMade, id: plan?.id ?? readyMade.id } : before.base.kind === 'builtin' ? { ...before, base: readyMade.base } : before),
+        ...(!before ? { ...readyMade, id: plan?.id ?? readyMade.id } : before.base.kind === 'builtin' && !before.from ? { ...before, base: readyMade.base } : before),
         // A painting costs money, so whether it still fits is for whoever paid for it to say.
         ...(reworded ? { rough: 'Its description has changed since it was painted.' } : {}),
         about: written.place,

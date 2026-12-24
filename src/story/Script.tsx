@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, useMemo, useState } from 'react';
 import { Asking, Who } from '../ai/Asking';
 import { ArtButtons, useArtPrices } from '../ai/ArtButtons';
 import { languageName } from '../ai/languages';
@@ -13,9 +13,16 @@ import { Choice, Field } from '../editor/fields';
 import { TELLING_LABELS } from '../editor/labels';
 import { KINDS } from '../elements';
 import { Icon } from '../Icon';
+import { copyFor, InScript } from '../library/InScript';
+import { usePosters } from '../library/ItemCard';
+import type { LibraryEntry } from '../library/items';
+import { dress } from '../library/script';
+import { useLibrary } from '../library/store';
 import { ArtGuide, SightFields, ThingViewChoice } from './ArtGuide';
 import { Source } from './Facts';
 import { Lines, plural, type StepProps } from './parts';
+
+const NOTHING: LibraryEntry[] = [];
 
 type Change = (fn: (s: Script) => Script, merge?: string) => void;
 type ScriptScene = Script['scenes'][number];
@@ -36,11 +43,18 @@ export function ScriptStep({ open, project, ai, script, onDone, onFacts }: StepP
   const gap = lengthGap(script, seconds);
   const current = Math.round(scriptSeconds(script));
   const telling = project.story!.telling ?? script.telling;
+  const { value } = useLibrary();
+  const library = value ?? NOTHING;
+  const marked = script.library?.map((m) => m.item).join();
+  usePosters(useMemo(() => library.filter((e) => marked?.split(',').includes(e.id)), [library, marked]));
+  const taken = [...new Set(script.library?.filter((m) => m.way !== 'new').flatMap((m) => { const e = copyFor(project, m.for); return e ? [e.name] : []; }))];
   const rewrite = (wish: string) => writeScript(open, project.languages[0], wish);
   return (
     <div className="step narrow">
       <h1>Read the script</h1>
       <p className="note">Change anything you like. About {current} seconds long, in {languageName(project.languages[0])}.</p>
+      {taken.length > 0 ? <p className="from-note"><Icon name="library" /><span>From your library: <b>{taken.join(', ')}</b>. Decide below for each whether to use it, extend it or make a new one.</span></p>
+        : script.library && library.length > 0 && <p className="note">The writer looked through your library and found nothing that fits.</p>}
       {gap && (
         <Asking open={open} task="script" busy="Rewriting the script…">
           <div className="buttons length">
@@ -80,12 +94,18 @@ export function ScriptStep({ open, project, ai, script, onDone, onFacts }: StepP
         {script.characters.map((c) => {
           const edit = (patch: Partial<typeof c>, merge: string) =>
             change((s) => ({ ...s, characters: s.characters.map((x) => (x.id === c.id ? { ...x, ...patch } : x)) }), `${c.id}-${merge}`);
+          const copy = copyFor(project, c.id);
+          const from = copy?.kind === 'character' ? copy : undefined;
+          const { look } = from ?? c;
           return (
             <li key={c.id}>
-              <i className="face" style={{ background: `linear-gradient(${c.look.hairStyle === 'bald' ? c.look.skin : c.look.hair} 34%, ${c.look.skin} 0 70%, ${c.look.top} 0)` } as CSSProperties} />
+              <i className="face" style={{ background: `linear-gradient(${look.hairStyle === 'bald' ? look.skin : look.hair} 34%, ${look.skin} 0 70%, ${look.top} 0)` } as CSSProperties} />
               <input type="text" aria-label="Name" maxLength={80} value={c.name} onChange={(e) => edit({ name: e.target.value }, 'name')} />
-              <Lines label={`About ${c.name}`} max={500} value={c.about} onChange={(about) => edit({ about }, 'about')} />
-              <Wears name={c.name} wears={c.wears ?? {}} onChange={(wears, merge) => edit({ wears }, merge)} />
+              <InScript open={open} project={project} library={library} id={c.id} kind="character" name={c.name}>
+                {!from && <Lines label={`About ${c.name}`} max={500} value={c.about} onChange={(about) => edit({ about }, 'about')} />}
+                {from ? <Wears name={c.name} wears={from.wears ?? {}} onChange={(wears, merge) => open.update((p) => dress(p, c.id, wears), `${c.id}-${merge}`)} />
+                  : <Wears name={c.name} wears={c.wears ?? {}} onChange={(wears, merge) => edit({ wears }, merge)} />}
+              </InScript>
             </li>
           );
         })}
@@ -166,8 +186,8 @@ export function ScriptStep({ open, project, ai, script, onDone, onFacts }: StepP
       </div>
 
       <ArtGuide open={open} project={project} ai={ai} />
-      {script.places && <Places script={script} change={change} />}
-      {script.items ? <Items open={open} project={project} ai={ai} script={script} items={script.items} facts={facts} change={change} />
+      {script.places && <Places open={open} project={project} library={library} script={script} change={change} />}
+      {script.items ? <Items open={open} project={project} ai={ai} library={library} script={script} items={script.items} facts={facts} change={change} />
         : <section className="script-items"><h2>Things, pictures and words on screen</h2><FindThings open={open} project={project} ai={ai} /></section>}
 
       <Asking open={open} task="script" busy="Rewriting the script…">
@@ -268,7 +288,7 @@ export function FindThings({ open, project, ai }: StepProps) {
 
 const KIND_NOTES = { thing: 'A thing in the scene', picture: 'A picture that fills the frame', text: 'Words on screen' } as const;
 
-function Items({ open, project, ai, script, items, facts, change }: StepProps & { script: Script; items: ScriptItem[]; facts: Fact[]; change: Change }) {
+function Items({ open, project, ai, library, script, items, facts, change }: StepProps & { library: LibraryEntry[]; script: Script; items: ScriptItem[]; facts: Fact[]; change: Change }) {
   const edit = (id: string, to: Partial<ScriptItem>, merge?: string) => change((s) => ({ ...s, items: s.items?.map((x) => (x.id === id ? { ...x, ...to } : x)) }), merge && `${id}-${merge}`);
   const prices = useArtPrices(project, ai);
   const waiting = thingsToMake(project);
@@ -283,6 +303,7 @@ function Items({ open, project, ai, script, items, facts, change }: StepProps & 
       <ul>
         {items.map((x) => {
           const thing = waiting.find((t) => t.id === x.id);
+          const copy = copyFor(project, x.id);
           return (
           <li key={x.id}>
             <span title={KIND_NOTES[x.kind]}><Icon name={KINDS[x.kind].icon} /></span>
@@ -291,7 +312,11 @@ function Items({ open, project, ai, script, items, facts, change }: StepProps & 
                 type="text" dir="auto" maxLength={x.kind === 'text' ? 300 : 80} aria-label={x.kind === 'text' ? 'Words on screen' : `Name of the ${x.kind}`} value={x.name}
                 placeholder={x.kind === 'text' ? 'The words to show' : x.kind === 'thing' ? 'Throne' : 'The battle'} onChange={(e) => edit(x.id, { name: e.target.value }, 'name')}
               />
-              {x.kind !== 'text' && <Lines label={`What ${x.name || 'it'} looks like`} max={1000} value={x.about} placeholder="What it looks like" onChange={(about) => edit(x.id, { about }, 'about')} />}
+              {x.kind !== 'text' && (
+                <InScript open={open} project={project} library={library} id={x.id} kind={x.kind} name={x.name}>
+                  <Lines label={`What ${x.name || 'it'} looks like`} max={1000} value={x.about} placeholder="What it looks like" onChange={(about) => edit(x.id, { about }, 'about')} />
+                </InScript>
+              )}
               <div className="item-more">
                 <span role="group" aria-label={`Scenes with ${x.name || 'this'}`}>
                   In scene
@@ -302,14 +327,14 @@ function Items({ open, project, ai, script, items, facts, change }: StepProps & 
                     );
                   })}
                 </span>
-                {x.kind === 'thing' && (
+                {x.kind === 'thing' && !copy && (
                   <label>
                     Height
                     <input type="number" min={5} max={260} step={5} value={Math.round((x.height ?? 0.5) * 100)} onChange={(e) => { const v = e.target.valueAsNumber; if (v >= 2) edit(x.id, { height: Math.min(2.6, v / 100) }, 'height'); }} />
                     % of an adult
                   </label>
                 )}
-                {x.kind === 'thing' && <ThingViewChoice value={x} onChange={(view) => edit(x.id, { view })} />}
+                {x.kind === 'thing' && !copy && <ThingViewChoice value={x} onChange={(view) => edit(x.id, { view })} />}
                 {thing && <ArtButtons open={open} project={project} thing={thing} prices={prices} />}
               </div>
               {(x.kind === 'text' || !!x.facts?.length) && <Behind project={project} facts={facts} ids={x.facts} text={x.kind === 'text' ? x.name : ''} />}
@@ -328,7 +353,7 @@ function Items({ open, project, ai, script, items, facts, change }: StepProps & 
   );
 }
 
-function Places({ script, change }: { script: Script; change: Change }) {
+function Places({ open, project, library, script, change }: Omit<StepProps, 'ai'> & { library: LibraryEntry[]; script: Script; change: Change }) {
   const used = script.places!.filter((x) => script.scenes.some((s) => s.placeId === x.id));
   const edit = (id: string, to: Partial<ScriptPlace>, merge?: string) => change((s) => ({
     ...s,
@@ -349,27 +374,31 @@ function Places({ script, change }: { script: Script; change: Change }) {
           return (
             <li key={x.id}>
               <input type="text" aria-label="Name of the place" maxLength={80} value={x.name} onChange={(e) => edit(x.id, { name: e.target.value }, 'name')} />
-              <Lines label={`What ${x.name} looks like`} max={1000} value={x.about} placeholder="What the place looks like, without people" onChange={(about) => edit(x.id, { about }, 'about')} />
-              <SightFields value={x} name={x.name} onChange={(to, merge) => edit(x.id, to, merge)} />
-              <div className="ways" role="group" aria-label={`How ${x.name} is made`}>
-                <button className={x.way === 'picture' ? 'chosen' : ''} aria-pressed={x.way === 'picture'} onClick={() => edit(x.id, { way: 'picture' })}><b>One picture</b><small>1 picture to make. Everything in it matches.</small></button>
-                <button className={x.way === 'pieces' ? 'chosen' : ''} aria-pressed={x.way === 'pieces'} onClick={() => edit(x.id, { way: 'pieces' })}>
-                  <b>Built from elements</b><small>{plural(1 + more, 'picture')} to make. The pieces stand in front of the painting, and people can pass behind them.</small>
-                </button>
-              </div>
-              {x.why && <small className="note">The writer’s reason: {x.why}</small>}
-              {x.way === 'pieces' && (
-                <ul className="pieces">
-                  {x.pieces.map((piece) => (
-                    <li key={piece.id}>
-                      <input type="text" aria-label="Name of the piece" maxLength={80} value={piece.name} placeholder="Palm tree" onChange={(e) => editPiece(piece.id, { name: e.target.value }, 'name')} />
-                      <Lines label={`What ${piece.name || 'it'} looks like`} max={1000} value={piece.about} placeholder="What it looks like" onChange={(about) => editPiece(piece.id, { about }, 'about')} />
-                      <button className="quiet" aria-label={`Delete ${piece.name || 'this piece'}`} title="Delete" onClick={() => setPieces(x.pieces.filter((y) => y.id !== piece.id))}><Icon name="close" /></button>
-                    </li>
-                  ))}
-                  <li><button className="quiet" disabled={x.pieces.length >= 8} onClick={() => setPieces([...x.pieces, { id: newId(), name: '', about: '', height: 1 }])}><Icon name="plus" />Add a piece</button></li>
-                </ul>
-              )}
+              <InScript open={open} project={project} library={library} id={x.id} kind="place" name={x.name}>
+                <Lines label={`What ${x.name} looks like`} max={1000} value={x.about} placeholder="What the place looks like, without people" onChange={(about) => edit(x.id, { about }, 'about')} />
+                <SightFields value={x} name={x.name} onChange={(to, merge) => edit(x.id, to, merge)} />
+                <div className="ways" role="group" aria-label={`How ${x.name} is made`}>
+                  <button className={x.way === 'picture' ? 'chosen' : ''} aria-pressed={x.way === 'picture'} onClick={() => edit(x.id, { way: 'picture' })}><b>One picture</b><small>1 picture to make. Everything in it matches.</small></button>
+                  <button className={x.way === 'pieces' ? 'chosen' : ''} aria-pressed={x.way === 'pieces'} onClick={() => edit(x.id, { way: 'pieces' })}>
+                    <b>Built from elements</b><small>{plural(1 + more, 'picture')} to make. The pieces stand in front of the painting, and people can pass behind them.</small>
+                  </button>
+                </div>
+                {x.why && <small className="note">The writer’s reason: {x.why}</small>}
+                {x.way === 'pieces' && (
+                  <ul className="pieces">
+                    {x.pieces.map((piece) => (
+                      <li key={piece.id}>
+                        <input type="text" aria-label="Name of the piece" maxLength={80} value={piece.name} placeholder="Palm tree" onChange={(e) => editPiece(piece.id, { name: e.target.value }, 'name')} />
+                        <InScript open={open} project={project} library={library} id={piece.id} kind="thing" name={piece.name}>
+                          <Lines label={`What ${piece.name || 'it'} looks like`} max={1000} value={piece.about} placeholder="What it looks like" onChange={(about) => editPiece(piece.id, { about }, 'about')} />
+                        </InScript>
+                        <button className="quiet" aria-label={`Delete ${piece.name || 'this piece'}`} title="Delete" onClick={() => setPieces(x.pieces.filter((y) => y.id !== piece.id))}><Icon name="close" /></button>
+                      </li>
+                    ))}
+                    <li><button className="quiet" disabled={x.pieces.length >= 8} onClick={() => setPieces([...x.pieces, { id: newId(), name: '', about: '', height: 1 }])}><Icon name="plus" />Add a piece</button></li>
+                  </ul>
+                )}
+              </InScript>
             </li>
           );
         })}

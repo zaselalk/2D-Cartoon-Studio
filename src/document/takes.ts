@@ -139,10 +139,12 @@ export const usualGround = (shape: Project['shape']) => (shape === 'widescreen' 
 
 export interface PlaceToPaint { place: PlaceElement; scenes: Scene[]; painted: boolean }
 
+/** One from the library that has to be different is not painted until it is. */
+export const isPainted = (place: PlaceElement): boolean => place.base.kind === 'image' && !place.change?.trim();
 /** The places scenes are set in that say what they look like. */
 export const placesOf = (p: Project): PlaceToPaint[] => elementsOf(p, 'place').flatMap((place) => {
   const scenes = p.scenes.filter((s) => s.placeId === place.id);
-  return place.about?.trim() && scenes.length > 0 ? [{ place, scenes, painted: place.base.kind === 'image' }] : [];
+  return place.about?.trim() && scenes.length > 0 ? [{ place, scenes, painted: isPainted(place) }] : [];
 });
 
 /** Pieces are made on their own and put in front, so the painting behind them must not have them too. */
@@ -188,7 +190,7 @@ export function backgroundPrompt(p: Project, place: PlaceElement, wish?: string)
 
 /** `rough` says why it may not do. */
 export const setPainting = (p: Project, placeId: string, asset: Asset, rough?: string): Project =>
-  updateElement(addAsset(p, asset), placeId, 'place', ({ rough: _, ...e }) => ({
+  updateElement(addAsset(p, asset), placeId, 'place', ({ rough: _, change: __, ...e }) => ({
     ...remembered(e), base: { kind: 'image', assetId: asset.id, ground: e.base.kind === 'image' ? e.base.ground : usualGround(p.shape) }, ...(rough ? { rough } : {}),
   }));
 
@@ -202,7 +204,8 @@ export const artToMake = (p: Project): ElementOf<'thing' | 'picture'>[] => {
   }));
   return p.elements.filter((e): e is ElementOf<'thing' | 'picture'> => (e.kind === 'thing' || e.kind === 'picture') && used.has(e.id) && !!(e.about?.trim() || (e.scripted && e.name.trim())));
 };
-export const isMade = (e: ElementOf<'thing' | 'picture'>): boolean => !!e.assetId || (e.kind === 'thing' && !!e.drawing);
+/** Something from the library that has to be different is not made until it is. */
+export const isMade = (e: ElementOf<'thing' | 'picture'>): boolean => (!!e.assetId || (e.kind === 'thing' && !!e.drawing)) && !e.change?.trim();
 
 const described = (e: ElementOf<'thing' | 'picture'>) => [e.name, e.about].map((x) => x?.trim()).filter(Boolean).join(': ');
 
@@ -261,8 +264,8 @@ export function paintingNear(p: Project, elementId: string): Asset | undefined {
 /** Shows a painting for a thing or picture. `rough` says why its cut-out may look wrong. */
 export const setArt = (p: Project, id: string, asset: Asset, rough?: string): Project => {
   const kind = findElement(p, id)?.kind;
-  if (kind === 'picture') return updateElement(addAsset(p, asset), id, 'picture', (e) => ({ ...remembered(e), assetId: asset.id }));
-  return updateElement(addAsset(p, asset), id, 'thing', ({ rough: _, ...e }) => ({ ...remembered(e), assetId: asset.id, ...(rough ? { rough } : {}) }));
+  if (kind === 'picture') return updateElement(addAsset(p, asset), id, 'picture', ({ change: _, ...e }) => ({ ...remembered(e), assetId: asset.id }));
+  return updateElement(addAsset(p, asset), id, 'thing', ({ rough: _, change: __, ...e }) => ({ ...remembered(e), assetId: asset.id, ...(rough ? { rough } : {}) }));
 };
 /** The user has looked at what the studio doubted, and is happy with it. */
 export const acceptArt = (p: Project, id: string): Project => {

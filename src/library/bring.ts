@@ -1,12 +1,11 @@
 /** Puts elements of a cartoon in the library, and copies them from there into others. */
-import { describeElement, remembered, removePiece, updateElement } from '../document/edit';
+import { describeElement, earlierThan, removePiece, updateElement } from '../document/edit';
+import type { Keepable } from '../document/linked';
 import type { Asset, Clip, Element, ElementOf, Project, Scene } from '../document/schema';
 import { makePlace, newId } from '../document/templates';
 import { findElement } from '../elements';
-import { bare, type LibraryKind, mainOf, markOf, partsOf } from './items';
+import { bare, mainOf, markOf, partsOf } from './items';
 
-/** The kinds of element the library keeps. Narrators are a voice, and words are quicker to type than to find. */
-export type Keepable = Exclude<LibraryKind, 'guide'>;
 export const canKeep = (e: Element): e is ElementOf<Keepable> => e.kind !== 'narrator' && e.kind !== 'text';
 
 const assetIds = (e: Element): string[] => ('assetId' in e && e.assetId ? [e.assetId] : e.kind === 'place' && e.base.kind === 'image' ? [e.base.assetId] : []);
@@ -121,9 +120,10 @@ export function bringIn(before: Project, item: Project, into?: string): { projec
   const from = { item: item.id, mark: markOf(item) };
   const base = { id, name: old?.name || main.name, from, ...(old?.scripted ? { scripted: old.scripted } : {}) };
   // Going back to what it looked like before stays possible.
-  const earlier = old && old.kind !== 'character' ? { earlier: remembered(old).earlier, ...('why' in old ? { why: old.why } : {}) } : {};
+  const looks = settled(withIds(bare(main), idOf));
+  const earlier = old && old.kind !== 'character' && looks.kind !== 'character' ? { earlier: earlierThan(looks, old), ...('why' in old ? { why: old.why } : {}) } : {};
   let project = p;
-  let element: Element = { ...settled(withIds(bare(main), idOf)), ...earlier, ...base };
+  let element: Element = { ...looks, ...earlier, ...base };
 
   if (element.kind === 'place') {
     const here = old?.kind === 'place' ? old.pieces : [];
@@ -137,7 +137,7 @@ export function bringIn(before: Project, item: Project, into?: string): { projec
       const thing = mine === undefined ? undefined : findElement(p, mine);
       const copy = settled(withIds(bare(part), idOf));
       if (thing?.kind === 'thing' && copy.kind === 'thing') {
-        changed.set(thing.id, { ...copy, id: thing.id, name: thing.name, earlier: remembered(thing).earlier, why: thing.why, ...(thing.scripted ? { scripted: thing.scripted } : {}) });
+        changed.set(thing.id, { ...copy, id: thing.id, name: thing.name, earlier: earlierThan(copy, thing), why: thing.why, ...(thing.scripted ? { scripted: thing.scripted } : {}) });
         things.set(part.id, thing.id);
       } else {
         const own = p.elements.some((e) => e.id === part.id) || part.id === id ? newId() : part.id;

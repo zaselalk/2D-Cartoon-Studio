@@ -21,6 +21,7 @@ import { acceptArt, addLanguage, allLines, artToMake, backgroundPrompt, clothesO
 import { usePortraits } from '../editor/portraits';
 import { elementsOf, nameOf, speakersOf } from '../elements';
 import { Icon } from '../Icon';
+import { ToChange } from '../library/InScript';
 import type { OpenProject } from '../projectStore';
 import { ArtGuide, SightFields, ThingViewChoice } from './ArtGuide';
 import { Lines as Words } from './parts';
@@ -216,8 +217,9 @@ function Places({ open, project, ai }: Props) {
                 <details className="seen-how">
                   <summary>How it is seen{place.landmark && `: ${place.landmark}`}</summary>
                   <SightFields value={place} name={place.name} onChange={(to, merge) => open.update((p) => updateElement(p, place.id, 'place', (e) => ({ ...e, ...to })), merge && `place-${place.id}-${merge}`)} />
-                  <Told>{backgroundPrompt(project, place)}</Told>
+                  <Told>{backgroundPrompt(project, place, place.change)}</Told>
                 </details>
+                {place.change !== undefined && <ToChange open={open} element={place} />}
                 {place.rough && (
                   <p className="rough">
                     <b>Look at this one.</b> {place.rough} Say what sets this place apart and paint it again, or keep it. <button className="link" onClick={() => open.update((p) => acceptArt(p, place.id))}>It looks fine</button>
@@ -281,8 +283,9 @@ function ArtList({ open, project, ai }: Props) {
                       <Words label={`Why we see ${name}`} max={300} value={e.why ?? ''} placeholder="It is what the king is proud of" onChange={(why) => open.update((p) => updateElement(p, e.id, e.kind, (x) => ({ ...x, why })), `why-${e.id}`)} />
                     </label>
                   </div>
-                  {job === 'drawer' ? <Belongs project={project} element={e} /> : <Told>{e.kind === 'thing' ? thingPrompt(project, e) : picturePrompt(project, e)}</Told>}
+                  {job === 'drawer' ? <Belongs project={project} element={e} /> : <Told>{e.kind === 'thing' ? thingPrompt(project, e, e.change) : picturePrompt(project, e, e.change)}</Told>}
                 </details>
+                {e.change !== undefined && <ToChange open={open} element={e} />}
                 {e.kind === 'thing' && e.rough && (
                   <p className="rough">
                     <b>Look at this one.</b> {e.rough} You can make it again, or keep it. <button className="link" onClick={() => open.update((p) => acceptArt(p, e.id))}>It looks fine</button>

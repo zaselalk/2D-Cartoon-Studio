@@ -5,7 +5,8 @@ import type { Element, Project } from '../document/schema';
 import { findElement } from '../elements';
 import type { OpenProject } from '../projectStore';
 import { bringIn, extended, filesOf, guideItem, itemFrom, linkedTo, renewed, withGuide } from './bring';
-import { type LibraryEntry, markOf } from './items';
+import type { Keepable } from '../document/linked';
+import { byWords, type LibraryEntry, markOf } from './items';
 
 interface Loaded { value?: LibraryEntry[]; error?: string }
 let library: Loaded = {};
@@ -29,6 +30,19 @@ export function useLibrary(): Loaded {
   const state = useSyncExternalStore(subscribe, () => library);
   useEffect(() => { if (Date.now() - readAt > 3000) void refreshLibrary(); }, []);
   return state;
+}
+
+type Usable = LibraryEntry & { kind: Keepable };
+/** The items that have most to do with some words, the likeliest first. How that is found out is nobody else's business. */
+export async function findMatches<E extends LibraryEntry>(words: string, entries: E[]): Promise<E[]> {
+  return byWords(words, entries);
+}
+/** Few enough to all go with a request. */
+const MOST_OFFERED = 40;
+/** What a writer may choose from: all there is, or what has to do with the story when that is too much. Nothing if the library cannot be read. */
+export async function likely(words: string): Promise<Usable[]> {
+  const all = (await refreshLibrary()).filter((e): e is Usable => e.kind !== 'guide' && !!e.made);
+  return all.length <= MOST_OFFERED ? all : (await findMatches(words, all)).slice(0, MOST_OFFERED);
 }
 
 /** The item a cartoon's copy is from, and whether that has changed since. */
