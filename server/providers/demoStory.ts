@@ -2,7 +2,7 @@
 import { type Drawing, type DrawingReply, newDrawing, type RedrawingReply } from '../../src/document/drawing.ts';
 import { followsLook, type PartReply, type RepartReply } from '../../src/document/parts.ts';
 import type {
-  AdditionsReply, FactsReply, Findings, ItemsReply, Move, SceneReply, ScriptReply, Show, StoryboardReply, StoryInput, StoryTask, TranslationReply,
+  AdditionsReply, DrawingsReply, FactsReply, Findings, GuideReply, ItemsReply, Move, SceneReply, ScriptReply, Show, StoryboardReply, StoryInput, StoryTask, TranslationReply,
 } from '../../src/ai/replies.ts';
 
 const ROBOT: ScriptReply = {
@@ -12,24 +12,32 @@ const ROBOT: ScriptReply = {
   characters: [
     {
       name: 'Pip', about: 'A ten-year-old inventor who talks fast and never doubts herself', age: 'child', build: 'slim',
-      skin: '#c98a5e', hair: '#2a1a16', hairStyle: 'bun', top: '#f2b632', bottom: '#2f4a7a', shoes: '#8c3b2e', glasses: true, beard: false,
+      skin: '#c98a5e', hair: '#2a1a16', hairStyle: 'bun', top: '#f2b632', bottom: '#2f4a7a', shoes: '#8c3b2e', glasses: true, beard: false, clothes: null, hat: null,
     },
     {
       name: 'Grandpa Joe', about: 'Her calm grandfather, who has seen many inventions fail', age: 'adult', build: 'stocky',
-      skin: '#f2c9a0', hair: '#d9d9de', hairStyle: 'short', top: '#4f8a6b', bottom: '#5a4632', shoes: '#3a2b2b', glasses: false, beard: true,
+      skin: '#f2c9a0', hair: '#d9d9de', hairStyle: 'short', top: '#4f8a6b', bottom: '#5a4632', shoes: '#3a2b2b', glasses: false, beard: true, clothes: null, hat: null,
     },
   ],
+  guide: {
+    setting: 'A small village in our own time, with tidy little houses and gardens', look: 'Round, friendly shapes and a little too many gadgets',
+    colors: [{ name: 'door red', hex: '#d64545' }, { name: 'garden green', hex: '#6fae5a' }, { name: 'wall cream', hex: '#f4e8d0' }, { name: 'brass', hex: '#d9a441' }, { name: 'sky blue', hex: '#bfe3f2' }],
+    light: 'Soft morning sun', avoid: 'Big city buildings, dark corners',
+  },
   items: [],
+  asked: [],
   places: [
     {
       name: 'Village street', description: 'A quiet village street in the morning, small houses with coloured doors, trees and a low garden wall', build: 'one picture', why: 'Nothing in it has to move',
+      landmark: 'a small house with a bright red door', scale: 'The houses are twice as tall as a person', view: 'level', light: 'Morning sun',
       pieces: [
-        { name: 'House', description: 'A small village house with a coloured door', height: 2.2 }, { name: 'Street tree', description: 'A round green tree with a brown trunk', height: 1.8 },
+        { name: 'House', description: 'A small village house with a coloured door', height: 2.2, view: 'front' }, { name: 'Street tree', description: 'A round green tree with a brown trunk', height: 1.8, view: 'side' },
       ],
     },
     {
       name: 'Living room', description: 'A cosy living room with a big window, a round rug, shelves full of odd inventions and warm light', build: 'one picture', why: 'Nothing in it has to move',
-      pieces: [{ name: 'Shelf', description: 'A wooden shelf full of odd inventions', height: 1.3 }, { name: 'Armchair', description: 'A soft green armchair', height: 0.6 }],
+      landmark: 'a tall shelf full of odd inventions', scale: 'A small room, a little higher than a person can reach', view: 'inside', light: 'Warm lamps',
+      pieces: [{ name: 'Shelf', description: 'A wooden shelf full of odd inventions', height: 1.3, view: 'front' }, { name: 'Armchair', description: 'A soft green armchair', height: 0.6, view: 'corner' }],
     },
   ],
   scenes: [
@@ -61,27 +69,34 @@ const SIGIRIYA = {
   characters: [
     {
       name: 'King Kashyapa', about: 'A proud king who never stops looking over his shoulder', age: 'adult', build: 'average',
-      skin: '#a86b42', hair: '#1f1a1a', hairStyle: 'long', top: '#b23434', bottom: '#e0b040', shoes: '#6b4a2e', glasses: false, beard: true,
+      skin: '#a86b42', hair: '#1f1a1a', hairStyle: 'long', top: '#b23434', bottom: '#e0b040', shoes: '#6b4a2e', glasses: false, beard: true, clothes: 'A long red royal coat with gold buttons', hat: 'A golden crown with red stones',
     },
   ],
+  guide: {
+    setting: 'Sri Lanka in the 5th century: red brick, carved stone, tiled roofs, cotton robes and gold', look: 'Curved outlines, lotus and lion patterns, worn stone',
+    colors: [{ name: 'rock orange', hex: '#c48a5c' }, { name: 'jungle green', hex: '#4e9654' }, { name: 'brick red', hex: '#b23434' }, { name: 'gold', hex: '#e8b23c' }, { name: 'cream', hex: '#f6e7c8' }],
+    light: 'Warm evening sun from the left', avoid: 'Modern buildings, snow, castles with pointed towers, writing',
+  },
   items: [
-    { kind: 'thing', name: 'Throne', description: 'An ornate golden throne with red cushions and carved lions', height: 0.85, style: null, scenes: [2], facts: [] },
-    { kind: 'picture', name: 'Lion Gate', description: 'A gate in a huge rock: the head and paws of a giant lion built of brick, with stairs going up between the paws', height: null, style: null, scenes: [3], facts: /paws/ },
-    { kind: 'picture', name: 'Frescoes', description: 'Old paintings of ladies with flowers and golden jewellery on a curved orange rock wall', height: null, style: null, scenes: [3], facts: /Paintings/ },
-    { kind: 'text', name: '477 CE', description: '', height: null, style: 'date', scenes: [1], facts: /477/ },
-    { kind: 'text', name: '495 CE', description: '', height: null, style: 'date', scenes: [3], facts: /with an army/ },
+    { kind: 'thing', name: 'Throne', description: 'An ornate golden throne with red cushions and carved lions', height: 0.85, style: null, scenes: [2], facts: [], view: 'corner', why: 'It is what the king stole and is afraid to lose' },
+    { kind: 'picture', name: 'Lion Gate', description: 'A gate in a huge rock: the head and paws of a giant lion built of brick, with stairs going up between the paws', height: null, style: null, scenes: [3], facts: /paws/, view: null, why: 'Everyone who visited had to walk through it' },
+    { kind: 'picture', name: 'Frescoes', description: 'Old paintings of ladies with flowers and golden jewellery on a curved orange rock wall', height: null, style: null, scenes: [3], facts: /Paintings/, view: null, why: 'They are still there after 1,500 years' },
+    { kind: 'text', name: '477 CE', description: '', height: null, style: 'date', scenes: [1], facts: /477/, view: null, why: '' },
+    { kind: 'text', name: '495 CE', description: '', height: null, style: 'date', scenes: [3], facts: /with an army/, view: null, why: '' },
   ],
   places: [
     {
-      name: 'Sigiriya', description: 'A wide green jungle under a warm evening sky, with misty hills far away and a sandy path in front', build: 'pieces', why: 'The camera glides past the rock and the trees',
+      name: 'Sigiriya', description: 'A huge orange rock rising out of a wide green jungle under a warm evening sky, with a sandy path in front', build: 'pieces', why: 'People walk behind the trees, and clouds pass the rock',
+      landmark: 'Sigiriya rock', scale: 'The rock is as high as a hundred people, and the trees at its foot look tiny', view: 'far', light: 'Warm evening sun',
       pieces: [
-        { name: 'Sigiriya rock', description: 'A huge, steep orange rock with a flat top and some green on it', height: 2.2 },
-        { name: 'Palm tree', description: 'A green jungle tree with a thin brown trunk', height: 1.5 },
+        { name: 'Cloud', description: 'A long, flat evening cloud', height: 0.5, view: 'side' },
+        { name: 'Palm tree', description: 'A green jungle tree with a thin brown trunk', height: 1.5, view: 'side' },
       ],
     },
     {
       name: 'Palace terrace', description: 'A stone palace terrace high above the jungle, with low walls, red banners and a golden evening sky', build: 'one picture', why: 'Nothing in it has to move',
-      pieces: [{ name: 'Red banner', description: 'A tall red banner on a pole', height: 1.6 }, { name: 'Stone pillar', description: 'A carved stone pillar', height: 1.8 }],
+      landmark: 'a low wall with carved lions, and the jungle far below', scale: 'The terrace is high up: the jungle below looks like moss', view: 'high', light: 'Golden light just before sunset',
+      pieces: [{ name: 'Red banner', description: 'A tall red banner on a pole', height: 1.6, view: 'side' }, { name: 'Stone pillar', description: 'A carved stone pillar', height: 1.8, view: 'front' }],
     },
   ],
   scenes: [
@@ -139,13 +154,22 @@ function facts({ notes, findings }: StoryInput['facts']): FactsReply {
   ] };
 }
 
+/** What follows "show" in the idea. Whatever is not in the sample is left out of it. */
+function askedIn(topic: string, there: readonly { name: string }[]): ScriptReply['asked'] {
+  const [, list = ''] = /\bshow (?:us )?([^.!?\n]+)/i.exec(topic) ?? [];
+  const plain = (words: string) => words.toLowerCase().replace(/^(the|a|an) /, '').replace(/e?s$/, '');
+  return list.split(/,| and /).map((x) => x.trim()).filter(Boolean).slice(0, 8).map((what) => ({ what, shownBy: there.find((x) => plain(x.name) === plain(what))?.name ?? null }));
+}
+
 /** Facts come numbered, and not at all for a made-up story. */
-function script({ topic, facts }: { topic: string; facts?: { text: string }[] }): ScriptReply {
+function script({ topic, facts, guide: before }: { topic: string; facts?: { text: string }[]; guide?: GuideReply['guide'] }): ScriptReply {
   const given = (facts ?? []).map((f) => f.text);
-  if (!/sigiri/i.test([topic, ...given].join(' '))) return ROBOT;
+  if (!/sigiri/i.test([topic, ...given].join(' '))) return { ...ROBOT, guide: before ?? ROBOT.guide, asked: askedIn(topic, [...ROBOT.characters, ...ROBOT.places]) };
   const numbers = (words: RegExp | readonly number[] | null) => (words instanceof RegExp ? given.flatMap((f, i) => (words.test(f) ? [i + 1] : [])).slice(0, 1) : []);
   return structuredClone({
     ...SIGIRIYA,
+    guide: before ?? { ...SIGIRIYA.guide, colors: [...SIGIRIYA.guide.colors] },
+    asked: askedIn(topic, [...SIGIRIYA.items, ...SIGIRIYA.places]),
     items: SIGIRIYA.items.map((x) => ({ ...x, scenes: [...x.scenes], facts: numbers(x.facts) })),
     places: SIGIRIYA.places.map((x) => ({ ...x, pieces: [...x.pieces] })),
     characters: [...SIGIRIYA.characters],
@@ -161,10 +185,24 @@ const KNOWN: [RegExp, string, string, number][] = [
 function items({ scenes }: StoryInput['items']): ItemsReply {
   const found = KNOWN.flatMap(([word, name, description, height]) => {
     const here = scenes.flatMap((s, i) => (s.lines.some((l) => word.test(l.text)) ? [i + 1] : []));
-    return here.length ? [{ kind: 'thing' as const, name, description, height, style: null, scenes: here, facts: [] }] : [];
+    return here.length ? [{ kind: 'thing' as const, name, description, height, style: null, scenes: here, facts: [], view: 'side' as const, why: 'Someone talks about it' }] : [];
   });
   return { items: found.filter((x) => x.name !== 'Car' || !found.some((y) => y.name === 'Lamborghini')) };
 }
+
+/** Colours and light that fit any cartoon, and a plain reading of what each place is. */
+const guide = ({ topic, characters, places, items: things }: StoryInput['guide']): GuideReply => {
+  const old = /sigiri|king|ancient|century/i.test(`${topic} ${places.map((x) => x.description).join(' ')}`);
+  return {
+    guide: old ? { ...SIGIRIYA.guide, colors: [...SIGIRIYA.guide.colors] } : ROBOT.guide,
+    places: places.map(({ name, description }) => ({
+      name, landmark: null, scale: null, light: '',
+      view: /\b(room|kitchen|cafeteria|hall|office|inside|indoor)/i.test(`${name} ${description}`) ? 'inside' : /\b(summit|terrace|rooftop)/i.test(`${name} ${description}`) ? 'high' : 'level',
+    })),
+    items: things.map(({ name }) => ({ name, view: 'side', why: 'It is part of the story' })),
+    asked: askedIn(topic, [...characters, ...places, ...things]),
+  };
+};
 
 type Item = StoryInput['storyboard']['items'][number];
 /** The line that speaks of an item, by any longer word they share. */
@@ -237,7 +275,7 @@ function storyboard(input: StoryInput['storyboard']): StoryboardReply {
         ...shows(input.items.filter((x) => x.scenes.includes(s + 1) || (x.scenes.length === 0 && s === 0)), scene.lines),
         pieces: place?.build === 'pieces' && first ? place.pieces.map((x, i) => (/tree|bush|plant|banner/i.test(x.name)
           ? { piece: x.name, place: i % 2 ? 'far right' as const : 'far left' as const, distance: 'near' as const, lift: 0, size: 1 }
-          : { piece: x.name, place: i % 2 ? 'left' as const : 'center' as const, distance: 'far' as const, lift: 0, size: 0.45 })) : [],
+          : { piece: x.name, place: i % 2 ? 'left' as const : 'center' as const, distance: 'far' as const, lift: /cloud/i.test(x.name) ? 1.2 : 0, size: 0.45 })) : [],
       };
     }),
   };
@@ -278,6 +316,10 @@ const CAR: DrawingReply = {
     part('wheel-front', 'circle', [745, 395, 78], 'tyre'), part('hub-front', 'circle', [745, 395, 32], 'hub', 8),
   ],
 };
+/** One car for each thing, every one in another colour. */
+const drawings = ({ things }: StoryInput['drawings']): DrawingsReply => ({
+  drawings: things.map(({ name }, i) => ({ ...CAR, name, colors: CAR.colors.map((c) => (c.name === 'body' ? { ...c, hex: ['#d64545', '#3f7fbf', '#f2b632', '#4f8a6b'][i % 4] } : c)) })),
+});
 const plain = { behind: [], hides: null, sleeves: null };
 /** The demo has one of each, and a crown for kings and queens. */
 const WORN: Record<'hair' | 'hat' | 'crown' | 'top', PartReply> = {
@@ -338,7 +380,7 @@ function redrawing({ drawing }: { drawing: DrawingReply }): RedrawingReply {
 export function demoStory(name: string, input: any): unknown {
   const answers: Record<StoryTask, () => unknown> = {
     search: () => FOUND, facts: () => facts(input), script: () => script(input), items: () => items(input), additions: () => additions(input), storyboard: () => storyboard(input), scene: () => scene(input), translation: () => translation(input),
-    drawing: () => CAR, redrawing: () => redrawing(input), part: () => worn(input), repart: () => reworn(input),
+    guide: () => guide(input), drawing: () => CAR, drawings: () => drawings(input), redrawing: () => redrawing(input), part: () => worn(input), repart: () => reworn(input),
   };
   return Object.hasOwn(answers, name) ? answers[name as StoryTask]() : undefined;
 }

@@ -5,8 +5,9 @@ import { WithModel } from '../ai/ChooseModel';
 import { artOf } from '../ai/needs';
 import { useAi } from '../ai/store';
 import { VoiceChoice } from '../ai/VoiceChoice';
-import { MakeButton, MakeProblem } from '../ai/Making';
-import { assetSource, type Item } from '../ai/work';
+import { Earlier } from '../ai/Earlier';
+import { MakeAgain, MakeButton, MakeProblem } from '../ai/Making';
+import { assetSource } from '../ai/work';
 import {
   addAsset, addNewPiece, addPiece, arrangePiece, describeElement, pieceIn, scenesWith, setPieceOwn, sharePiece, setWords, STAGE_RANGE, updateElement, updatePiece, updatePlaced,
 } from '../document/edit';
@@ -191,14 +192,16 @@ function PaintIt({ open, project, element }: Pick<Props, 'open' | 'project'> & {
   const { value: ai } = useAi();
   if (!ai) return null;
   const { id, name, about, kind, assetId } = element;
-  const item: Item = { kind: 'element', elementId: id };
+  const item = { kind: 'element' as const, elementId: id };
   // Asking for a painting settles how it is made.
   const settle = () => { if (kind === 'thing') open.update((p) => updateElement(p, id, 'thing', (e) => ({ ...e, art: 'painted' }))); };
   return (
     <WithModel open={open} project={project} ai={ai} job="illustrator">
       <div className="buttons">
-        <MakeButton open={open} project={project} item={item} before={settle} disabled={!name.trim() && !about?.trim()}><Icon name="ai" />{assetId ? 'Paint it again' : 'Paint with AI'}</MakeButton>
+        {assetId ? <MakeAgain open={open} project={project} item={item} before={settle} what="painting">Paint it again</MakeAgain>
+          : <MakeButton open={open} project={project} item={item} before={settle} disabled={!name.trim() && !about?.trim()}><Icon name="ai" />Paint with AI</MakeButton>}
       </div>
+      <Earlier open={open} project={project} element={element} />
       <MakeProblem open={open} project={project} item={item} />
       <Who ai={ai} project={project} job="illustrator" />
     </WithModel>
@@ -267,7 +270,7 @@ function ThingSettings(props: For<'thing'>) {
       <DrawingSettings key={id} open={open} project={props.project} element={element}>
         <About open={open} element={element} label="What it looks like" placeholder="A shiny red sports car, seen from the side" />
       </DrawingSettings>
-      <Section id="own-picture" title="Picture" closed={!assetId && artOf(element) === 'drawn'} note={assetId ? 'In use' : 'None'}>
+      <Section id="own-picture" title="Picture" closed={!assetId && artOf(props.project, element) === 'drawn'} note={assetId ? 'In use' : 'None'}>
         <PaintIt {...props} />
         {element.rough && <p className="rough"><b>Look at this one.</b> {element.rough} <button className="link" onClick={() => open.update((p) => acceptArt(p, id))}>It looks fine</button></p>}
         <PictureChoice {...props} hint="PNG or WebP pictures with a see-through background work best." />

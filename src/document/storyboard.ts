@@ -6,6 +6,7 @@ import { PERSON } from '../elements/world';
 import { wideReach, wideWidth } from '../evaluate';
 import { canFollow, STAGE_RANGE } from './edit';
 import { usedFacts } from './facts';
+import { askedFrom, guideFrom, sightFrom, withoutLandmark } from './guide';
 import { clipDuration, estimateSpeech, layoutScene } from './layout';
 import type {
   Character, Clip, ClipOf, Element, ElementOf, Fact, Look, Piece, Placed, PlaceElement, Project, Scene, Script, ScriptItem, ScriptPlace, Story,
@@ -42,7 +43,7 @@ function lookFrom(reply: ScriptReply['characters'][number]): Look {
 /** Things, pictures and words, with their scenes as numbers from 1. Those that were there before keep their ids. */
 function itemsFrom(reply: ItemsReply['items'], before: ScriptItem[], facts: Fact[], sceneIds: string[], idFor: (kind: ScriptItem['kind'], name: string) => string | undefined): ScriptItem[] {
   const items: ScriptItem[] = [];
-  for (const { kind, name, description, height, style, scenes, facts: used } of reply) {
+  for (const { kind, name, description, height, style, scenes, facts: used, view, why } of reply) {
     const words = name.trim().slice(0, kind === 'text' ? 300 : 80);
     if (!words || items.some((x) => x.kind === kind && same(x.name, words))) continue;
     items.push({
@@ -51,6 +52,7 @@ function itemsFrom(reply: ItemsReply['items'], before: ScriptItem[], facts: Fact
       ...(kind === 'thing' ? { height: clamp(height ?? 0.5, 0.05, TALLEST) } : {}), ...(kind === 'text' ? { style: style ?? 'title' } : {}),
       scenes: [...new Set(scenes.flatMap((n) => sceneIds[Math.round(n) - 1] ?? []))],
       facts: factIds(used, facts),
+      ...(kind === 'thing' && view ? { view } : {}), ...(kind !== 'text' && why.trim() ? { why: why.trim().slice(0, 300) } : {}),
     });
   }
   return items;
@@ -59,21 +61,24 @@ const factIds = (numbers: number[], facts: Fact[]) => [...new Set(numbers.flatMa
 
 function placesFrom(reply: ScriptReply, before: ScriptPlace[], items: ScriptItem[]): ScriptPlace[] {
   const places: ScriptPlace[] = [];
-  const add = ({ name, description, build, why, pieces }: ScriptReply['places'][number]) => {
+  const add = ({ name, description, build, why, pieces: listed, ...sight }: ScriptReply['places'][number]) => {
     const old = before.find((x) => same(x.name, name));
+    // Made on its own, the landmark would stand in front of the place rather than be it.
+    const pieces = withoutLandmark(listed, sight.landmark);
     places.push({
       id: old?.id ?? newId(), name: name.trim().slice(0, 80), about: description.trim().slice(0, 1000), way: build === 'pieces' && pieces.length > 0 ? 'pieces' : 'picture', why: why.trim().slice(0, 300),
       pieces: pieces.filter((x, i) => pieces.findIndex((y) => same(y.name, x.name)) === i).slice(0, 8).map((x) => ({
         // The same rock in two places, or also used on its own, is made only once.
         id: [...items.filter((i) => i.kind === 'thing'), ...places.flatMap((y) => y.pieces), ...old?.pieces ?? []].find((y) => same(y.name, x.name))?.id ?? newId(),
-        name: x.name.trim().slice(0, 80), about: x.description.trim().slice(0, 1000), height: clamp(x.height, 0.05, TALLEST),
+        name: x.name.trim().slice(0, 80), about: x.description.trim().slice(0, 1000), height: clamp(x.height, 0.05, TALLEST), view: x.view,
       })),
+      ...sightFrom(sight),
     });
   };
   for (const place of reply.places) if (!places.some((x) => same(x.name, place.name))) add(place);
   // A scene set somewhere that was not listed says what that looks like in its own words.
   for (const { place, title } of reply.scenes) {
-    if (!places.some((x) => same(x.name, place) || same(x.about, place))) add({ name: place.length <= 40 ? place : title, description: place, build: 'one picture', why: '', pieces: [] });
+    if (!places.some((x) => same(x.name, place) || same(x.about, place))) add({ name: place.length <= 40 ? place : title, description: place, build: 'one picture', why: '', landmark: null, scale: null, view: 'level', light: '', pieces: [] });
   }
   return places;
 }
@@ -82,10 +87,13 @@ function placesFrom(reply: ScriptReply, before: ScriptPlace[], items: ScriptItem
 export function scriptFrom(reply: ScriptReply, before: Script | null, facts: Fact[] = []): Script {
   const characters = reply.characters
     .filter((c, i, all) => all.findIndex((x) => same(x.name, c.name)) === i)
-    .map((c) => ({
-      id: before?.characters.find((x) => same(x.name, c.name))?.id ?? newId(),
-      name: c.name.slice(0, 80), about: c.about.slice(0, 500), look: lookFrom(c),
-    }));
+    .map((c) => {
+      const [top, hat] = [c.clothes?.trim().slice(0, 300), c.hat?.trim().slice(0, 300)];
+      return {
+        id: before?.characters.find((x) => same(x.name, c.name))?.id ?? newId(),
+        name: c.name.slice(0, 80), about: c.about.slice(0, 500), look: lookFrom(c), ...(top || hat ? { wears: { ...(top ? { top } : {}), ...(hat ? { hat } : {}) } } : {}),
+      };
+    });
   const narrator = reply.narrator && !characters.some((c) => same(c.name, reply.narrator!.name))
     ? { id: before?.narrator?.id ?? newId(), name: reply.narrator.name.slice(0, 80), about: reply.narrator.about.slice(0, 500) } : undefined;
   const speakers = [...characters, ...(narrator ? [narrator] : [])];
@@ -113,7 +121,8 @@ export function scriptFrom(reply: ScriptReply, before: Script | null, facts: Fac
   });
   const pieceId = (kind: ScriptItem['kind'], name: string) => (kind === 'thing' ? places.flatMap((x) => x.pieces).find((x) => same(x.name, name))?.id : undefined);
   const items = itemsFrom(reply.items, before?.items ?? [], facts, sceneIds, pieceId);
-  return { title: reply.title.slice(0, 80), telling: reply.telling, ...(narrator ? { narrator } : {}), characters, items, places, scenes };
+  const script: Script = { title: reply.title.slice(0, 80), telling: reply.telling, ...(narrator ? { narrator } : {}), characters, items, places, scenes };
+  return { ...script, asked: askedFrom(reply.asked, script) };
 }
 
 /** A new script takes its title as the cartoon's name, unless the cartoon already has one. */
@@ -122,6 +131,7 @@ export function applyScript(p: Project, reply: ScriptReply, language: string, fa
   return {
     ...setStory(p, { script, step: 'script' }),
     name: p.name === UNTITLED ? script.title : p.name,
+    guide: guideFrom(reply.guide),
     ...(p.languages[0] === language ? {} : { languages: [language, ...p.languages.filter((l) => l !== language)] }),
     activeLanguage: language,
   };
@@ -143,10 +153,11 @@ export function plainScript(script: Script, facts: Fact[] = []): PlainScript {
   const numbers = (ids: string[] | undefined) => (ids ?? []).flatMap((id) => { const n = facts.findIndex((f) => f.id === id); return n < 0 ? [] : [n + 1]; });
   return {
     narrator: script.narrator ? { name: script.narrator.name, about: script.narrator.about } : null,
-    characters: script.characters.map(({ name: n, about }) => ({ name: n, about })),
+    characters: script.characters.map(({ name: n, about, wears }) => ({ name: n, about, ...(wears?.top ? { clothes: wears.top } : {}), ...(wears?.hat ? { hat: wears.hat } : {}) })),
     items: (script.items ?? []).filter((x) => x.name.trim()).map((x) => plainItem(x, script.scenes.map((s) => s.id), numbers(x.facts))),
     places: (script.places ?? []).filter((x) => script.scenes.some((s) => s.placeId === x.id)).map((x) => ({
-      name: x.name, description: x.about, build: x.way === 'pieces' ? 'pieces' as const : 'one picture' as const, pieces: x.pieces.filter((y) => y.name.trim()).map((y) => ({ name: y.name, description: y.about, height: y.height })),
+      name: x.name, description: x.about, build: x.way === 'pieces' ? 'pieces' as const : 'one picture' as const,
+      landmark: x.landmark, scale: x.scale, view: x.view, light: x.light, pieces: x.pieces.filter((y) => y.name.trim()).map((y) => ({ name: y.name, description: y.about, height: y.height, view: y.view })),
     })),
     scenes: script.scenes.map((s) => ({
       title: s.title, place: script.places?.find((x) => x.id === s.placeId)?.name ?? s.place,
@@ -156,6 +167,7 @@ export function plainScript(script: Script, facts: Fact[] = []): PlainScript {
 }
 export const plainItem = (x: ScriptItem, sceneIds: string[], facts: number[] = []): PlainScript['items'][number] => ({
   kind: x.kind, name: x.name, description: x.about, height: x.height ?? null, style: x.style ?? null, scenes: x.scenes.flatMap((id) => { const n = sceneIds.indexOf(id); return n < 0 ? [] : [n + 1]; }), facts,
+  ...(x.view ? { view: x.view } : {}), ...(x.why ? { why: x.why } : {}),
 });
 
 /** Lines left empty in the script are not staged. */
@@ -171,12 +183,12 @@ export function lengthGap(script: Script, seconds: number): 'short' | 'long' | n
 }
 
 /** The things a script needs a picture of: its own, and the pieces of places that are built from them. */
-export function thingsIn(script: Script): { id: string; name: string; about: string; height: number }[] {
-  const things = [
+export function thingsIn(script: Script): (Pick<ElementOf<'thing'>, 'id' | 'name' | 'height' | 'view' | 'why'> & { about: string })[] {
+  const things: (Pick<ScriptItem, 'id' | 'name' | 'about' | 'height' | 'view' | 'why'>)[] = [
     ...(script.items ?? []).filter((x) => x.kind === 'thing' && x.name.trim()),
     ...(script.places ?? []).filter((x) => x.way === 'pieces' && script.scenes.some((s) => s.placeId === x.id)).flatMap((x) => x.pieces.filter((y) => y.name.trim())),
   ];
-  return things.filter((x, i) => things.findIndex((y) => y.id === x.id) === i).map(({ id, name, about, height = 0.5 }) => ({ id, name, about, height }));
+  return things.filter((x, i) => things.findIndex((y) => y.id === x.id) === i).map(({ id, name, about, height = 0.5, view, why }) => ({ id, name, about, height, ...(view ? { view } : {}), ...(why ? { why } : {}) }));
 }
 
 /** Changes what a place looks like, in every scene set there. */
@@ -333,11 +345,11 @@ function elementsFrom(p: Project, script: Script): Element[] {
     return rest;
   };
   return [
-    ...script.characters.map(({ id, name, about: words, look }): Character => ({ ...before(id, 'character'), id, kind: 'character', name, look, ...about(words) })),
+    ...script.characters.map(({ id, name, about: words, look, wears }): Character => ({ ...before(id, 'character'), id, kind: 'character', name, look, ...about(words), ...(wears ? { wears } : {}) })),
     ...(script.narrator ? [{ ...before(script.narrator.id, 'narrator'), id: script.narrator.id, kind: 'narrator' as const, name: script.narrator.name, scripted: true as const, ...about(script.narrator.about) }] : []),
-    ...thingsIn(script).map(({ id, name, about: words, height }): Element => ({ ratio: 1.2, ...before(id, 'thing'), id, kind: 'thing', name, height, scripted: true, ...about(words) })),
-    ...(script.items ?? []).filter((x) => x.kind !== 'thing' && x.name.trim()).map(({ id, kind, name, about: words, style = 'title' }): Element => {
-      if (kind === 'picture') return { motion: 'zoomIn', ...before(id, 'picture'), id, kind, name, scripted: true, ...about(words) };
+    ...thingsIn(script).map(({ about: words, ...x }): Element => ({ ratio: 1.2, ...before(x.id, 'thing'), ...x, kind: 'thing', scripted: true, ...about(words) })),
+    ...(script.items ?? []).filter((x) => x.kind !== 'thing' && x.name.trim()).map(({ id, kind, name, about: words, why, style = 'title' }): Element => {
+      if (kind === 'picture') return { motion: 'zoomIn', ...before(id, 'picture'), id, kind, name, scripted: true, ...about(words), ...(why ? { why } : {}) };
       const old = findElement(p, id);
       const versions = old?.kind === 'text' ? old.versions : {};
       return {
@@ -498,7 +510,8 @@ export function applyStoryboard(p: Project, reply: StoryboardReply): Project {
       };
       if (plan) {
         const here = script.scenes.flatMap((s, n) => (reply.scenes[n] && keyOf(s) === key ? [n] : []));
-        place = { ...place, name: plan.name.slice(0, 80) || place.name, pieces: piecesOf(p, plan, before, reply, here, isScripted) };
+        const { landmark = place.landmark, scale = place.scale, view = place.view, light = place.light } = plan;
+        place = { ...place, name: plan.name.slice(0, 80) || place.name, landmark, scale, view, light, pieces: piecesOf(p, plan, before, reply, here, isScripted) };
       }
       places.set(key, place);
     }

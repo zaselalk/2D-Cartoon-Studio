@@ -1,7 +1,9 @@
 /** Voices, mouth shapes, translations and paintings: what AI adds to scenes that already exist. */
 import { elementsOf, findElement, nameOf } from '../elements';
-import { addAsset, updateElement, updateScene } from './edit';
-import type { Asset, ClipOf, ElementOf, MouthShape, PlaceElement, Project, Scene } from './schema';
+import { addAsset, remembered, updateElement, updateScene } from './edit';
+import { groundLine, guideLines, viewOfPlace, viewOfThing } from './guide';
+import type { Asset, Character, ClipOf, ElementOf, MouthShape, PlaceElement, Project, Scene } from './schema';
+import { PLACE_VIEW_WORDS, THING_VIEW_WORDS } from './views';
 
 type Line = ClipOf<'dialogue'>;
 type Take = NonNullable<Line['versions'][string]['take']>;
@@ -146,24 +148,49 @@ export const placesOf = (p: Project): PlaceToPaint[] => elementsOf(p, 'place').f
 /** Pieces are made on their own and put in front, so the painting behind them must not have them too. */
 function apart(p: Project, place: PlaceElement | undefined): string {
   const names = [...new Set((place?.pieces ?? []).map((x) => nameOf(p, x.elementId)).filter(Boolean))];
-  return names.length ? `Leave these out completely, because they are added later: ${names.join(', ')}. Paint only what is behind and around them.\n\n` : '';
+  return names.length ? `Leave these out completely, because they are added later: ${names.join(', ')}. Paint only what is behind and around them. ` : '';
 }
 
-export const backgroundPrompt = (p: Project, place: string, element?: PlaceElement) => `${place}
+// --- Clothes -----------------------------------------------------------------
 
-Style: ${p.style}
+export interface Clothes { character: Character; slot: 'hat' | 'top'; words: string; made: boolean }
+/** Those that are described but not drawn yet. */
+export const clothesToDraw = (p: Project): Clothes[] => clothesOf(p).filter((c) => !c.made && c.words.trim());
+/** Hats and tops that the script gives the people in the scenes. */
+export const clothesOf = (p: Project): Clothes[] => {
+  const seen = new Set(p.scenes.flatMap((s) => s.placed.map((c) => c.elementId)));
+  return elementsOf(p, 'character').filter((e) => seen.has(e.id)).flatMap((character) => (['top', 'hat'] as const).flatMap((slot) => {
+    const words = character.wears?.[slot];
+    return words !== undefined ? [{ character, slot, words, made: !!character.parts?.[slot] }] : [];
+  }));
+};
 
-${apart(p, element)}This is an empty background for a cartoon, so there are no people, no animals, no text and no frame. Seen straight on from eye level. Flat, open ground fills the bottom ${p.shape === 'widescreen' ? 'fifth' : 'quarter'} of the picture from edge to edge, with nothing standing on it, because characters will be placed there.`;
+// --- What painters are asked -------------------------------------------------
 
-/** An earlier painting of another place, for new ones to match. */
-export function referencePicture(p: Project, placeId: string): Asset | undefined {
-  const other = placesOf(p).find((x) => x.painted && x.place.id !== placeId)?.place.base;
-  return other?.kind === 'image' ? p.assets.find((a) => a.id === other.assetId) : undefined;
+/** What to do differently, for someone who has seen an earlier try. */
+const again = (wish: string | undefined) => (wish?.trim() ? `\n\nThis is another try. What has to be different this time: ${wish.trim()}` : '');
+const paragraphs = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join('\n\n');
+
+export function backgroundPrompt(p: Project, place: PlaceElement, wish?: string): string {
+  const view = viewOfPlace(place);
+  const landmark = place.landmark?.trim();
+  // Something that is made on its own cannot be in the painting too.
+  const isPiece = place.pieces.some((x) => nameOf(p, x.elementId).trim().toLowerCase() === landmark?.toLowerCase());
+  return paragraphs(
+    [place.name, place.about].map((x) => x?.trim()).filter(Boolean).join(': '),
+    landmark && !isPiece && `What this place is known by, and what must be recognised at once: ${landmark}. Show it whole and large in the upper part of the picture, above the ground in front.`,
+    place.scale?.trim() && `How large it is: ${place.scale.trim()}`,
+    PLACE_VIEW_WORDS[view],
+    guideLines(p, place.light),
+    `${apart(p, place)}This is an empty background for a cartoon, so there are no people, no animals, no text and no frame. ${groundLine(view, p.shape)}`,
+  ) + again(wish);
 }
 
-export const setPainting = (p: Project, placeId: string, asset: Asset): Project =>
-  updateElement(addAsset(p, asset), placeId, 'place', (e) => (
-    { ...e, base: { kind: 'image', assetId: asset.id, ground: e.base.kind === 'image' ? e.base.ground : usualGround(p.shape) } }));
+/** `rough` says why it may not do. */
+export const setPainting = (p: Project, placeId: string, asset: Asset, rough?: string): Project =>
+  updateElement(addAsset(p, asset), placeId, 'place', ({ rough: _, ...e }) => ({
+    ...remembered(e), base: { kind: 'image', assetId: asset.id, ground: e.base.kind === 'image' ? e.base.ground : usualGround(p.shape) }, ...(rough ? { rough } : {}),
+  }));
 
 // --- Things and pictures -----------------------------------------------------
 
@@ -179,26 +206,54 @@ export const isMade = (e: ElementOf<'thing' | 'picture'>): boolean => !!e.assetI
 
 const described = (e: ElementOf<'thing' | 'picture'>) => [e.name, e.about].map((x) => x?.trim()).filter(Boolean).join(': ');
 
-export const thingPrompt = (p: Project, thing: ElementOf<'thing'>) => `${described(thing)}
+/** Where a thing or picture is seen, what else is there, and how large it looks. */
+export function contextOf(p: Project, e: ElementOf<'thing' | 'picture'>): { where?: string; beside: string[]; size?: string } {
+  const places = placesShowing(p, e.id).flatMap((id) => { const place = findElement(p, id); return place?.kind === 'place' ? [place] : []; });
+  const others = [
+    ...places.flatMap((x) => x.pieces.map((y) => y.elementId)),
+    ...p.scenes.flatMap((s) => (s.placed.some((c) => c.elementId === e.id) || places.some((x) => x.id === s.placeId && x.pieces.some((y) => y.elementId === e.id)) ? s.placed.map((c) => c.elementId) : [])),
+  ];
+  const beside = [...new Set(others)].filter((id) => id !== e.id).flatMap((id) => {
+    const x = findElement(p, id);
+    return (x?.kind === 'thing' || x?.kind === 'character') && x.name.trim() ? [x.name.trim()] : [];
+  });
+  const where = places.map((x) => [x.name, x.landmark].map((y) => y?.trim()).filter(Boolean).join(', with ')).filter(Boolean);
+  return {
+    ...(where.length ? { where: where.slice(0, 3).join('; ') } : {}), beside: beside.slice(0, 6),
+    ...(e.kind === 'thing' ? { size: `about ${Math.round(e.height * 100)}% as tall as an adult` } : {}),
+  };
+}
 
-Style: ${p.style}
+export function thingPrompt(p: Project, thing: ElementOf<'thing'>, wish?: string): string {
+  const { where, beside, size } = contextOf(p, thing);
+  const place = findElement(p, placesShowing(p, thing.id)[0]);
+  return paragraphs(
+    described(thing),
+    thing.why?.trim() && `Why we see it: ${thing.why.trim()}`,
+    [where && `It belongs in: ${where}.`, beside.length > 0 && `It is seen beside: ${beside.join(', ')}.`, `It looks ${size}.`].filter(Boolean).join(' '),
+    guideLines(p, place?.kind === 'place' ? place.light : undefined),
+    `Paint only this one thing, whole and complete, ${THING_VIEW_WORDS[viewOfThing(thing)]}, filling most of the picture. Where it belongs and what is beside it are only named so that it fits in: paint nothing around it or behind it, no people, no text.`,
+  ) + again(wish);
+}
 
-Only this one thing, whole and complete, seen from the side at eye level and filling most of the picture. Nothing around it or behind it, no people, no text.`;
-
-export const picturePrompt = (p: Project, picture: ElementOf<'picture'>) => `${described(picture)}
-
-Style: ${p.style}
-
-One full-frame picture for a cartoon, with what matters in the middle and well away from the edges. No text, letters, signatures or frame.`;
+export function picturePrompt(p: Project, picture: ElementOf<'picture'>, wish?: string): string {
+  const { where } = contextOf(p, picture);
+  return paragraphs(
+    described(picture),
+    picture.why?.trim() && `Why we see it: ${picture.why.trim()}`,
+    where && `It is shown while the story is at: ${where}.`,
+    guideLines(p),
+    'One full-frame picture for a cartoon, with what matters in the middle and well away from the edges. No text, letters, signatures or frame.',
+  ) + again(wish);
+}
 
 /** The places a thing or picture is seen in, or is a piece of. */
 export const placesShowing = (p: Project, elementId: string): string[] => elementsOf(p, 'place').filter((place) =>
   place.pieces.some((x) => x.elementId === elementId) || p.scenes.some((s) => s.placeId === place.id && s.placed.some((c) => c.elementId === elementId))).map((place) => place.id);
 
-/** A painting for a thing or picture to match: the place it is seen in, or else any other. */
+/** A painting for a thing or picture to match: the place it is seen in. One of somewhere else would only be copied. */
 export function paintingNear(p: Project, elementId: string): Asset | undefined {
-  const painted = placesOf(p).filter((x) => x.painted);
-  const near = painted.find(({ place }) => placesShowing(p, elementId).includes(place.id)) ?? painted[0];
+  const near = placesOf(p).find(({ place, painted }) => painted && placesShowing(p, elementId).includes(place.id));
   const base = near?.place.base;
   return base?.kind === 'image' ? p.assets.find((a) => a.id === base.assetId) : undefined;
 }
@@ -206,8 +261,11 @@ export function paintingNear(p: Project, elementId: string): Asset | undefined {
 /** Shows a painting for a thing or picture. `rough` says why its cut-out may look wrong. */
 export const setArt = (p: Project, id: string, asset: Asset, rough?: string): Project => {
   const kind = findElement(p, id)?.kind;
-  if (kind === 'picture') return updateElement(addAsset(p, asset), id, 'picture', (e) => ({ ...e, assetId: asset.id }));
-  return updateElement(addAsset(p, asset), id, 'thing', ({ rough: _, ...e }) => ({ ...e, assetId: asset.id, ...(rough ? { rough } : {}) }));
+  if (kind === 'picture') return updateElement(addAsset(p, asset), id, 'picture', (e) => ({ ...remembered(e), assetId: asset.id }));
+  return updateElement(addAsset(p, asset), id, 'thing', ({ rough: _, ...e }) => ({ ...remembered(e), assetId: asset.id, ...(rough ? { rough } : {}) }));
 };
-/** The user has looked at a cut-out and is happy with it. */
-export const acceptArt = (p: Project, id: string): Project => updateElement(p, id, 'thing', ({ rough: _, ...e }) => e);
+/** The user has looked at what the studio doubted, and is happy with it. */
+export const acceptArt = (p: Project, id: string): Project => {
+  const kind = findElement(p, id)?.kind;
+  return kind === 'place' ? updateElement(p, id, kind, ({ rough: _, ...e }) => e) : updateElement(p, id, 'thing', ({ rough: _, ...e }) => e);
+};

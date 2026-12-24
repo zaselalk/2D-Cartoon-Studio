@@ -10,7 +10,7 @@ import { formatOf } from '../project';
 import { removeClip, setPosition } from './edit';
 import { layoutProject, type PlacedClip } from './layout';
 import type { AiChoice, ClipOf, Project } from './schema';
-import { allLines, artToMake, isMade, linesToTranslate, linesToVoice, placesOf } from './takes';
+import { allLines, artToMake, clothesToDraw, isMade, linesToTranslate, linesToVoice, placesOf } from './takes';
 import { NEW_LINE } from './templates';
 
 export interface Finding {
@@ -157,6 +157,8 @@ export function readyFindings(p: Project, voiceOf: (choice: AiChoice) => VoiceIn
   const pictures = unmade.filter((e) => e.kind === 'picture').map((e) => e.name);
   const places = placesOf(p).filter((x) => !x.painted).map((x) => x.place.name);
   if (things.length > 0) found.push({ id: 'things', text: `Not made yet: ${list(things)}`, why: 'A labelled box is shown instead.', voices: 'Make them' });
+  const clothes = clothesToDraw(p).map((c) => `${c.character.name || 'Someone'}’s ${c.slot}`);
+  if (clothes.length > 0) found.push({ id: 'clothes', text: `Not drawn yet: ${list(clothes)}`, why: 'They wear something plain instead.', voices: 'Draw it' });
   if (pictures.length > 0) found.push({ id: 'pictures', text: `Not painted yet: ${list(pictures)}`, why: 'A labelled box is shown instead.', voices: 'Make them' });
   if (places.length > 0) found.push({ id: 'places', text: `Background not painted yet: ${list(places)}`, why: 'A ready-made one is shown, which may not fit.', voices: 'Paint it' });
 

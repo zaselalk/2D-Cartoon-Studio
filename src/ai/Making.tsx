@@ -10,30 +10,38 @@ import { jobFor, make, notAskedFor, queueOf, useQueue } from './queue';
 import { useAi } from './store';
 import { inDollars } from './suggest';
 import type { AiState } from './types';
-import { choiceForItem, type Item, itemKey, jobOfItem, missingItems } from './work';
+import { MOST_AT_ONCE } from './replies';
+import { canShare, choiceForItem, type Item, itemKey, jobOfItem, missingItems } from './work';
 
 const many = (one: string) => `${one.replace(' or ', 's or ')}s`;
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : many(one)}`;
 const UNITS: Partial<Record<AiJob, string>> = { voice: 'voice', background: 'background', drawer: 'drawing', illustrator: 'painting' };
 
+/** Things to be drawn share requests. */
+const requestsFor = (p: Project, items: Item[]) => { const shared = items.filter((x) => canShare(p, x)).length; return Math.ceil(shared / MOST_AT_ONCE) + items.length - shared; };
+
 /** How many requests go where, so that nobody is surprised by the bill. */
-export function requestSummary(project: Project, ai: AiState, items: Item[]): { free: boolean; missing: boolean; undecided?: AiJob; parts: string[] } {
-  const groups = new Map<string, { item: Item; count: number }>();
+export function requestSummary(project: Project, ai: AiState, items: Item[]): { free: boolean; missing: boolean; undecided?: AiJob; requests: number; parts: string[] } {
+  const groups = new Map<string, Item[]>();
   for (const item of items) {
     const { connection, model } = choiceForItem(project, item);
     const key = `${jobOfItem(project, item)}/${connection}/${model}`;
-    groups.set(key, { item, count: (groups.get(key)?.count ?? 0) + 1 });
+    groups.set(key, [...groups.get(key) ?? [], item]);
   }
   let free = true;
   let missing = false;
-  const parts = [...groups.values()].map(({ item, count }) => {
+  let requests = 0;
+  const parts = [...groups.values()].map((of) => {
+    const [item] = of;
+    const sent = requestsFor(project, of);
+    requests += sent;
     const { connection, model } = choiceForItem(project, item);
     const service = ai.connections.find((c) => c.id === connection);
     free &&= !!service?.builtIn;
     missing ||= !service;
-    return `${plural(count, UNITS[jobOfItem(project, item)]!)} from ${!service ? 'a service that is not set up here' : service.builtIn ? 'the demo' : `${model} (${service.label})`}`;
+    return `${plural(of.length, UNITS[jobOfItem(project, item)]!)}${sent < of.length ? ` in ${plural(sent, 'request')}` : ''} from ${!service ? 'a service that is not set up here' : service.builtIn ? 'the demo' : `${model} (${service.label})`}`;
   });
-  return { free, missing, undecided: [...new Set(items.map((item) => jobOfItem(project, item)))].find((job) => needsModel(ai, project, job)), parts };
+  return { free, missing, requests, undecided: [...new Set(items.map((item) => jobOfItem(project, item)))].find((job) => needsModel(ai, project, job)), parts };
 }
 
 /** What is missing and has not been asked for yet. */
@@ -52,13 +60,41 @@ export function MakeButton({ open, project, item, children, before, disabled, ti
   }
   return (
     <span className="maker">
-      <WaitButton waiting={job?.state === 'making'} disabled={disabled} title={title} onClick={() => { before?.(); make(open, [item]); }}>
+      <WaitButton waiting={job?.state === 'making'} disabled={disabled} title={title} onClick={() => { before?.(); make(open, [job?.state === 'failed' ? job.item : item]); }}>
         {job?.state === 'failed' ? 'Try again' : children}
       </WaitButton>
       {job?.state === 'making' && (
         <button className="quiet" onClick={() => queueOf(open).cancel(job.key)} aria-label="Stop making it" title="Stop. The service may still charge for it."><Icon name="close" /></button>
       )}
     </span>
+  );
+}
+
+/** Makes something that is there already once more, with room to say what should be different. */
+export function MakeAgain({ open, project, item, children, what, before, disabled, title }: {
+  open: OpenProject; project: Project; item: Extract<Item, { kind: 'picture' | 'element' }>; children: string; /** Such as "painting". */ what: string; before?: () => void; disabled?: boolean; title?: string;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [wish, setWish] = useState('');
+  const job = jobFor(useQueue(open), item, project.activeLanguage);
+  if (job) return <MakeButton open={open} project={project} item={item} before={before} disabled={disabled} title={title}>{children}</MakeButton>;
+  if (!asking) return <button disabled={disabled} title={title} onClick={() => setAsking(true)}>{children}…</button>;
+  const words = wish.trim();
+  return (
+    <form className="again-form" onSubmit={(e) => { e.preventDefault(); before?.(); make(open, [words ? { ...item, wish: words } : item]); setAsking(false); setWish(''); }}>
+      <label className="f">
+        <span>What should change?</span>
+        <textarea
+          rows={2} maxLength={1000} dir="auto" value={wish} autoFocus placeholder="Much larger, and in a darker red" onChange={(e) => setWish(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } else if (e.key === 'Escape') setAsking(false); }}
+        />
+      </label>
+      <div className="buttons">
+        <button className="chosen"><Icon name="ai" />{words ? 'Change it' : 'Make a new one'}</button>
+        <button type="button" onClick={() => setAsking(false)}>Cancel</button>
+      </div>
+      <small className="note">One request. {words ? `The rest of the ${what} should stay as it is.` : 'Left empty, it starts from the description again.'} You can always go back to the {what} you have now.</small>
+    </form>
   );
 }
 
@@ -81,13 +117,13 @@ export function MakeList({ open, project, ai, items, what }: { open: OpenProject
   const finished = free.filter((item) => !lacking.has(itemKey(item)));
   const cost = (of: Item[]) => {
     const usd = priceOf(of);
-    return `${plural(of.length, 'request')}${usd === null ? '' : `, ${inDollars(usd)}`}`;
+    return `${plural(requestsFor(project, of), 'request')}${usd === null ? '' : `, ${inDollars(usd)}`}`;
   };
   const cannot = (of: Item[]) => { const { missing: unknown, undecided } = requestSummary(project, ai, of); return unknown || !!undecided; };
   if (asking && finished.length > 0) {
     return (
       <div className="make-list ask">
-        <p>Make {finished.length === 1 ? `this ${what}` : `all ${finished.length} finished ${many(what)}`} again? This sends {cost(finished)}, and the new ones take the place of what you have.</p>
+        <p>Make {finished.length === 1 ? `this ${what}` : `all ${finished.length} finished ${many(what)}`} again? This sends {cost(finished)}, and the new ones take the place of what you have.{what !== 'voice' && ' Earlier versions are kept.'}</p>
         <div className="buttons">
           <button onClick={() => { setAsking(false); make(open, finished); }}>Yes, make them again</button>
           <button onClick={() => setAsking(false)}>Keep what I have</button>

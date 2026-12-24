@@ -1,6 +1,7 @@
 /** What the Shape artist is asked, and how the drawings are checked. */
 import type { z } from 'zod';
-import type { StoryInput } from '../src/ai/replies.ts';
+import { type DrawingsReply, drawingsReply, type StoryInput } from '../src/ai/replies.ts';
+import { THING_VIEW_WORDS } from '../src/document/views.ts';
 import {
   changedDrawing, type Checked, drawingReply, MAX_COLORS, MAX_SHAPES, newDrawing, plainDrawing, redrawingReply, type DrawingReply, type RedrawingReply,
 } from '../src/document/drawing.ts';
@@ -32,24 +33,50 @@ const checked = <T>(schema: z.ZodType<T>, check: (reply: T) => Checked | Checked
     if ('problems' in result) for (const { path, message } of result.problems) context.addIssue({ code: 'custom', path, message });
   });
 
-export const askDrawing = ({ name, about, style }: StoryInput['drawing']): Ask<DrawingReply> => ({
-  system: `${THING}
-
-What makes a good one:
-- One complete thing, seen from the side and facing right if it has a front, unless the description says otherwise. Nothing around it: no ground, shadow, background or people.
+const GOOD = `What makes a good one:
+- One complete thing, seen as "view" says, unless the description says otherwise. Nothing around it: no ground, shadow, background or people.
 - Easy to recognise when it is small. Start with a strong overall outline, then add the few details that make it what it is.
 - Usually 10 to 40 shapes, and never more than ${MAX_SHAPES}. Parts that touch should overlap a little, so that no gaps show.
-- Its lowest part is what it stands on.`,
-  prompt: `Draw this thing.${INPUT_MARK}${JSON.stringify({ name, description: about, style })}`,
+- Its lowest part is what it stands on.
+- "where", "beside", "size" and "why" say what it is for, so that it belongs there. Draw none of that itself.`;
+const GUIDE = `- "guide" is what all pictures of this cartoon have in common. Keep to its place and time, and take colours from it wherever they fit, with exactly those values.`;
+
+type ToDraw = StoryInput['drawings']['things'][number];
+const plainThing = ({ name, about, view, where, beside, size, why }: ToDraw) =>
+  ({ name, description: about, view: THING_VIEW_WORDS[view], ...(where ? { where } : {}), ...(beside?.length ? { beside } : {}), ...(size ? { size } : {}), ...(why ? { why } : {}) });
+const shared = ({ style, guide }: Pick<StoryInput['drawing'], 'style' | 'guide'>) => ({ style, ...(guide ? { guide } : {}) });
+
+export const askDrawing = (wanted: StoryInput['drawing']): Ask<DrawingReply> => ({
+  system: `${THING}
+
+${GOOD}
+${GUIDE}`,
+  prompt: `Draw this thing.${INPUT_MARK}${JSON.stringify({ ...plainThing(wanted), ...shared(wanted) })}`,
   schema: checked(drawingReply, newDrawing),
 });
 
-export const askRedrawing = ({ name, about, style, change, drawing }: StoryInput['redrawing']): Ask<RedrawingReply> => ({
+export const askDrawings = (wanted: StoryInput['drawings']): Ask<DrawingsReply> => ({
+  system: `${THING}
+
+${GOOD}
+${GUIDE}
+
+You draw several things that will be seen together:
+- Answer with one drawing for each of them. Give every one the same care and detail as if it were the only one.
+- Each has a space, colours and ids of its own. Where two of them have the same material or colour, use exactly the same value, and outlines of the same width.
+- Every drawing fills its own space. How large the things are compared with each other is settled elsewhere.`,
+  prompt: `Draw these ${wanted.things.length} things.${INPUT_MARK}${JSON.stringify({ things: wanted.things.map(plainThing), ...shared(wanted) })}`,
+  // Each drawing is checked where it is used. Asking for all again because of one would cost more than that one.
+  schema: drawingsReply,
+});
+
+export const askRedrawing = ({ change, drawing, ...wanted }: StoryInput['redrawing']): Ask<RedrawingReply> => ({
   system: `${THING}
 
 You are changing a drawing that someone already likes:
-${CHANGING}`,
-  prompt: `Change the drawing as asked.${INPUT_MARK}${JSON.stringify({ change, name, description: about, style, drawing: plainDrawing(drawing) })}`,
+${CHANGING}
+${GUIDE}`,
+  prompt: `Change the drawing as asked.${INPUT_MARK}${JSON.stringify({ change, ...plainThing(wanted), ...shared(wanted), drawing: plainDrawing(drawing) })}`,
   schema: checked(redrawingReply, (reply) => changedDrawing(drawing, reply)),
 });
 
@@ -105,7 +132,8 @@ How it is worn:
 };
 
 export const askPart = ({ slot, ...wanted }: StoryInput['part']): Ask<PartReply> => ({
-  system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}`,
+  system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}
+${GUIDE}`,
   prompt: `Draw it for this character.${INPUT_MARK}${JSON.stringify({ slot, ...wanted })}`,
   schema: checked(partReply, (reply) => newPart(slot, wanted.words, reply)),
 });
@@ -114,7 +142,8 @@ export const askRepart = ({ slot, change, part, ...wanted }: StoryInput['repart'
   system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}
 
 You are changing one that someone already likes:
-${CHANGING}`,
+${CHANGING}
+${GUIDE}`,
   prompt: `Change it as asked.${INPUT_MARK}${JSON.stringify({ slot, change, ...wanted, drawing: plainDrawing(part.drawing), behind: part.behind ?? [], hides: part.hides ?? null, sleeves: part.sleeves ?? null })}`,
   schema: checked(repartReply, (reply) => changedPart(slot, part, reply)),
 });

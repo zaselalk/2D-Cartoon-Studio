@@ -2,8 +2,9 @@
 import { SHAPES } from '../project';
 import type { Art, Element, ElementOf, Project } from '../document/schema';
 import { isReal } from '../document/facts';
+import { elementsOf, findElement } from '../elements';
 import { elementsOfScript, scriptSeconds, spokenLines } from '../document/storyboard';
-import { allLines, originalLanguage, placesOf } from '../document/takes';
+import { allLines, clothesToDraw, originalLanguage, placesOf } from '../document/takes';
 import { estimateSpeech } from '../document/layout';
 
 export interface Needs {
@@ -19,7 +20,7 @@ export interface Needs {
   places: number;
   /** Things without a picture of the user's own, which can be drawn or have their drawing changed. */
   things: number;
-  /** Things to be drawn as shapes, and things and full-screen pictures to be painted. */
+  /** Things and clothes to be drawn as shapes, and things and full-screen pictures to be painted. */
   drawn: number;
   painted: number;
   /** Whether it is about something real, so that facts are needed. */
@@ -38,7 +39,23 @@ export function suggestedArt(thing: Pick<ElementOf<'thing'>, 'name' | 'about'>):
     ? { art: 'painted', why: `“${word.toLowerCase()}” suggests detail that simple shapes cannot show` }
     : { art: 'drawn', why: 'simple shapes suit it, and it can be changed later in words' };
 }
-export const artOf = (thing: ElementOf<'thing'>): Art => thing.art ?? suggestedArt(thing).art;
+
+/** The things a place is built from, for every place a thing is a piece of. */
+function piecesWith(p: Project, id: string): { place: string; things: Pick<ElementOf<'thing'>, 'name' | 'about'>[] }[] {
+  const ahead = scriptAhead(p)?.places?.filter((x) => x.way === 'pieces').map((x) => ({ place: x.name, ids: x.pieces.map((y) => y.id), things: x.pieces }));
+  const places = ahead ?? elementsOf(p, 'place').map((x) => ({
+    place: x.name, ids: x.pieces.map((y) => y.elementId), things: x.pieces.flatMap((y) => { const e = findElement(p, y.elementId); return e?.kind === 'thing' ? [e] : []; }),
+  }));
+  return places.filter((x) => x.ids.includes(id));
+}
+/** The studio's advice for a thing. The pieces of one place all go the same way, so that they look as if they belong together. */
+export function suggestionFor(p: Project, thing: ElementOf<'thing'>): { art: Art; why: string } {
+  const own = suggestedArt(thing);
+  if (own.art === 'painted') return own;
+  const place = piecesWith(p, thing.id).find((x) => x.things.some((y) => suggestedArt(y).art === 'painted'));
+  return place ? { art: 'painted', why: `other pieces of “${place.place}” are painted, and all of them should match` } : own;
+}
+export const artOf = (p: Project, thing: ElementOf<'thing'>): Art => thing.art ?? suggestionFor(p, thing).art;
 
 /** Things and pictures that already have a picture need nothing more. */
 export const thingsToMake = (p: Project): ElementOf<'thing'>[] => withScripted(p).filter((e) => e.kind === 'thing' && !e.assetId && !e.drawing) as ElementOf<'thing'>[];
@@ -55,11 +72,12 @@ export function needsOf(p: Project): Needs {
   const script = scriptAhead(p);
   const elements = withScripted(p);
   const things = thingsToMake(p);
+  const clothes = script ? script.characters.flatMap((c) => [c.wears?.top, c.wears?.hat].filter((x) => x?.trim())).length : clothesToDraw(p).length;
   const rest = {
     languages: p.languages,
     things: elements.filter((e) => e.kind === 'thing' && !e.assetId).length,
-    drawn: things.filter((t) => artOf(t) === 'drawn').length,
-    painted: things.filter((t) => artOf(t) === 'painted').length + elements.filter((e) => e.kind === 'picture' && !e.assetId).length,
+    drawn: things.filter((t) => artOf(p, t) === 'drawn').length + clothes,
+    painted: things.filter((t) => artOf(p, t) === 'painted').length + elements.filter((e) => e.kind === 'picture' && !e.assetId).length,
     ...(isReal(p) ? { real: true } : {}),
     shape: SHAPES[p.shape].ratio.join(':'),
   };

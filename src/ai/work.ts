@@ -1,17 +1,19 @@
 /** Asks AI for each kind of work and puts the answer in the cartoon as one undoable change. */
 import { askStory, assetUrl, runAi, uploadAsset } from '../api';
 import { changedDrawing, type Checked, type Drawing, newDrawing } from '../document/drawing';
-import { findScene, keepDrawing } from '../document/edit';
+import { findScene, keepDrawing, setPart, versionOf } from '../document/edit';
+import { applyGuide, describeForGuide, viewOfThing } from '../document/guide';
 import { changedPart, type CheckedPart, newPart, type Part, type PartSlot } from '../document/parts';
 import { factsFrom, usedFacts } from '../document/facts';
 import { findElement, isSpeaker, nameOf } from '../elements';
-import { cutOut, plainColorFor } from '../elements/cutout';
+import { cutOut, type Pixels, plainColorFor } from '../elements/cutout';
+import { looksAlike, TINY } from '../elements/likeness';
 import type { AiChoice, AiJob, Asset, ElementOf, Project, ScriptItem } from '../document/schema';
 import {
   applyAdditions, applyItems, applyScene, applyScript, applyStoryboard, describeForAdditions, describeScene, labelsOf, plainScript, setStory,
 } from '../document/storyboard';
 import {
-  applyTranslation, artToMake, backgroundPrompt, isMade, linesToTranslate, linesToVoice, originalLanguage, paintingNear, picturePrompt, placesOf, referencePicture, setArt,
+  applyTranslation, artToMake, backgroundPrompt, clothesOf, clothesToDraw, contextOf, isMade, linesToTranslate, linesToVoice, originalLanguage, paintingNear, picturePrompt, placesOf, setArt,
   setPainting, setTake, thingPrompt, wordsToTranslate,
 } from '../document/takes';
 import { newId } from '../document/templates';
@@ -25,6 +27,8 @@ import { readSpeech } from './speech';
 import { tasksOf } from './tasks';
 
 const now = (open: OpenProject) => open.getState().project;
+/** What every request for art is told. */
+const sharedArt = (p: Project) => ({ style: p.style, ...(p.guide ? { guide: p.guide } : {}) });
 
 /** Runs work whose result changes the project, unless it was cancelled in the meantime. */
 const apply = (open: OpenProject, signal: AbortSignal, change: (p: Project) => Project, merge?: string) => {
@@ -54,9 +58,16 @@ export const writeScript = (open: OpenProject, language: string, note: string | 
   const { value } = await askStory(p.id, 'script', choice, {
     topic: p.brief, tone: story.tone, seconds: story.seconds, shape: p.shape, language: languageName(language),
     telling: story.telling ?? null, facts: facts.map((f) => f.text),
-    current: note !== null && story.script ? plainScript(story.script, facts) : null, note: note ?? '',
+    current: note !== null && story.script ? plainScript(story.script, facts) : null, note: note ?? '', ...sharedArt(p),
   }, signal);
   apply(open, signal, (x) => applyScript(x, value, language, facts));
+});
+
+/** Says what the pictures of a cartoon have in common, for one that was made before there were art guides. */
+export const writeGuide = (open: OpenProject) => tasksOf(open).run('guide', async (signal) => {
+  const p = now(open);
+  const { value } = await askStory(p.id, 'guide', choiceFor(p, 'writer'), describeForGuide(p), signal);
+  apply(open, signal, (x) => applyGuide(x, value));
 });
 
 /** Lists what a script from before there were things talks about. Its lines stay as they are. */
@@ -103,7 +114,9 @@ export const drawTask = (elementId: string) => `draw/${elementId}`;
 
 const askedFor = (p: Project, elementId: string) => {
   const e = findElement(p, elementId);
-  return e?.kind === 'thing' ? { thing: e, material: { name: e.name.trim() || 'Thing', about: e.about?.trim() ?? '', style: p.style } } : null;
+  if (e?.kind !== 'thing') return null;
+  const wanted = { name: e.name.trim() || 'Thing', about: e.about?.trim() ?? '', view: viewOfThing(e), why: e.why, ...contextOf(p, e) };
+  return { thing: e, wanted, material: { ...wanted, ...sharedArt(p) } };
 };
 
 /** The drawing is put forward rather than used: what a thing looks like only changes when the user keeps it. */
@@ -138,7 +151,7 @@ export const partKey = (elementId: string, slot: PartSlot) => `${elementId}/${sl
 
 const wornBy = (p: Project, elementId: string, slot: PartSlot, words: string) => {
   const e = findElement(p, elementId);
-  return e?.kind === 'character' ? { part: e.parts?.[slot], material: { slot, words, character: { name: e.name, about: (e.about ?? '').slice(0, 2000) }, style: p.style } } : null;
+  return e?.kind === 'character' ? { part: e.parts?.[slot], material: { slot, words, character: { name: e.name, about: (e.about ?? '').slice(0, 2000) }, ...sharedArt(p) } } : null;
 };
 
 function proposePart(open: OpenProject, elementId: string, slot: PartSlot, made: CheckedPart, from: Part | null, wish: string, signal: AbortSignal) {
@@ -187,13 +200,16 @@ export const translate = (open: OpenProject, to: string) => tasksOf(open).run(tr
 
 // --- Voices, backgrounds, things and pictures --------------------------------
 
-export type Item = { kind: 'voice'; sceneId: string; clipId: string } | { kind: 'picture'; placeId: string } | { kind: 'element'; elementId: string };
+/** `wish` says what to do differently from the one there is. */
+export type Item = { kind: 'voice'; sceneId: string; clipId: string } | { kind: 'picture'; placeId: string; wish?: string } | { kind: 'element'; elementId: string; wish?: string }
+  | { kind: 'clothes'; elementId: string; slot: 'hat' | 'top' };
 
 /** Everything still missing, in the language being worked on. */
 export const missingItems = (p: Project): Item[] => [
   ...linesToVoice(p).map(({ scene, clip }): Item => ({ kind: 'voice', sceneId: scene.id, clipId: clip.id })),
   ...placesOf(p).filter((x) => !x.painted).map(({ place }): Item => ({ kind: 'picture', placeId: place.id })),
   ...artToMake(p).filter((e) => !isMade(e)).map((e): Item => ({ kind: 'element', elementId: e.id })),
+  ...clothesToDraw(p).map(({ character, slot }): Item => ({ kind: 'clothes', elementId: character.id, slot })),
 ];
 
 /** Whether there is still something to make for an item asked for earlier. */
@@ -202,17 +218,20 @@ export function isStillThere(p: Project, item: Item, language: string): boolean 
     const clip = findScene(p, item.sceneId)?.clips.find((c) => c.id === item.clipId);
     return clip?.type === 'dialogue' && !!clip.versions[language]?.text.trim();
   }
+  if (item.kind === 'clothes') return clothesOf(p).some((c) => c.character.id === item.elementId && c.slot === item.slot && c.words.trim());
   return !!findElement(p, item.kind === 'picture' ? item.placeId : item.elementId);
 }
 
 const voiceKey = (sceneId: string, clipId: string) => `${sceneId}/${clipId}`;
-export const itemKey = (item: Item) => (item.kind === 'voice' ? voiceKey(item.sceneId, item.clipId) : item.kind === 'picture' ? `place/${item.placeId}` : `element/${item.elementId}`);
+export const itemKey = (item: Item) => (item.kind === 'voice' ? voiceKey(item.sceneId, item.clipId) : item.kind === 'picture' ? `place/${item.placeId}`
+  : item.kind === 'clothes' ? `clothes/${partKey(item.elementId, item.slot)}` : `element/${item.elementId}`);
 
 export function jobOfItem(p: Project, item: Item): AiJob {
   if (item.kind === 'voice') return 'voice';
   if (item.kind === 'picture') return 'background';
+  if (item.kind === 'clothes') return 'drawer';
   const e = findElement(p, item.elementId);
-  return e?.kind === 'thing' && artOf(e) === 'drawn' ? 'drawer' : 'illustrator';
+  return e?.kind === 'thing' && artOf(p, e) === 'drawn' ? 'drawer' : 'illustrator';
 }
 
 export function choiceForItem(p: Project, item: Item): AiChoice {
@@ -248,20 +267,50 @@ async function readPicture(p: Project, file: string, signal: AbortSignal): Promi
   });
 }
 
-async function makePicture(open: OpenProject, { placeId }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
+/** A picture at the size it is compared at. */
+function tiny(picture: ImageBitmap): Pixels {
+  const canvas = new OffscreenCanvas(TINY, TINY);
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(picture, 0, 0, TINY, TINY);
+  return context.getImageData(0, 0, TINY, TINY);
+}
+/** Another place whose painting looks nearly the same. */
+async function lookalike(p: Project, placeId: string, painting: Pixels, signal: AbortSignal): Promise<string | undefined> {
+  for (const { place } of placesOf(p)) {
+    const file = place.id !== placeId && place.base.kind === 'image' && p.assets.find((a) => a.id === versionOf(place)?.assetId)?.file;
+    if (!file) continue;
+    const other = await readPicture(p, file, signal).catch(() => null);
+    const alike = other && looksAlike(tiny(other), painting);
+    other?.close();
+    if (alike) return place.name || 'another place';
+  }
+  return undefined;
+}
+
+const fileOf = (p: Project, assetId: string | undefined) => p.assets.find((a) => a.id === assetId)?.file;
+/** The painting to change, when there is a wish for one. */
+const firstTry = (p: Project, wish: string | undefined, assetId: string | undefined) => {
+  const reference = wish?.trim() ? fileOf(p, assetId) : undefined;
+  return reference ? { reference, redo: true } : null;
+};
+
+async function makePicture(open: OpenProject, { placeId, wish }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
   const p = now(open);
   const element = findElement(p, placeId);
   const place = element?.about?.trim();
   if (!place || element?.kind !== 'place') return;
   const choice = choiceFor(p, 'background');
+  // Another place's painting is never sent along: it would be copied.
   const result = await runAi(p.id, {
-    job: 'background', choice, input: backgroundPrompt(p, place, element), aspectRatio: SHAPES[p.shape].ratio.join(':'), reference: referencePicture(p, placeId)?.file,
+    job: 'background', choice, input: backgroundPrompt(p, element, wish), aspectRatio: SHAPES[p.shape].ratio.join(':'), ...firstTry(p, wish, versionOf(element)?.assetId),
   }, signal);
   if (result.kind !== 'image' || !result.file) throw new Error('The picture service did not send a picture.');
   const picture = await readPicture(p, result.file, signal);
   const asset: Asset = { id: newId(), kind: 'image', file: result.file, name: `Painted: ${place}`.slice(0, 60), width: picture.width, height: picture.height };
+  const like = await lookalike(now(open), placeId, tiny(picture), signal);
   picture.close();
-  apply(open, signal, (x) => setPainting(x, placeId, asset), merge);
+  apply(open, signal, (x) => setPainting(x, placeId, asset, like && `It came out nearly the same as “${like}”.`.slice(0, 300)), merge);
 }
 
 /** Larger than a thing is ever shown, and small enough to cut out quickly. */
@@ -283,12 +332,48 @@ async function cutOutThing(p: Project, file: string, name: string, signal: Abort
   return { asset: { id: newId(), kind: 'image', file: stored.file, name, width, height }, problem };
 }
 
-async function drawElement(open: OpenProject, thing: ElementOf<'thing'>, merge: string, signal: AbortSignal) {
+async function drawElement(open: OpenProject, thing: ElementOf<'thing'>, wish: string | undefined, merge: string, signal: AbortSignal) {
   const p = now(open);
-  const { value } = await askStory(p.id, 'drawing', choiceFor(p, 'drawer'), askedFor(p, thing.id)!.material, signal);
-  const made = newDrawing(value);
+  const { material } = askedFor(p, thing.id)!;
+  const choice = choiceFor(p, 'drawer');
+  const { drawing } = thing;
+  const change = wish?.trim();
+  const made = drawing && change
+    ? changedDrawing(drawing, (await askStory(p.id, 'redrawing', choice, { ...material, change, drawing }, signal)).value)
+    : newDrawing((await askStory(p.id, 'drawing', choice, { ...material, ...(change ? { about: `${material.about}\n${change}` } : {}) }, signal)).value);
   if ('problems' in made) throw new Error(`The drawing of “${thing.name}” that came back could not be used. Try again.`);
-  apply(open, signal, (x) => keepDrawing(x, thing.id, made.drawing, false), merge);
+  apply(open, signal, (x) => keepDrawing(x, thing.id, made.drawing, !!(drawing && change)), merge);
+}
+
+/** Whether a thing can be drawn in one request with others: one that starts from its description. */
+export const canShare = (p: Project, item: Item): boolean => item.kind === 'element' && !item.wish && jobOfItem(p, item) === 'drawer';
+
+/** Draws several things in one request, so that they share their colours. Answers with those that came back unusable, to be asked for on their own. */
+export async function drawTogether(open: OpenProject, jobs: { item: Item; merge: string; signal: AbortSignal }[], signal: AbortSignal): Promise<Item[]> {
+  const p = now(open);
+  const asked = jobs.flatMap((job) => { const x = job.item.kind === 'element' ? askedFor(p, job.item.elementId) : null; return x ? [{ ...job, ...x }] : []; });
+  if (asked.length === 0) return [];
+  const { value: { drawings } } = await askStory(p.id, 'drawings', choiceFor(p, 'drawer'), { things: asked.map((x) => x.wanted), ...sharedArt(p) }, signal);
+  const is = (name: string, i: number) => drawings[i]?.name.trim().toLowerCase() === name.toLowerCase();
+  return asked.flatMap(({ item, merge, signal: own, thing, wanted }, i) => {
+    // Two things may have the same name, so its place in the list counts first.
+    const found = drawings[is(wanted.name, i) ? i : drawings.findIndex((_, n) => is(wanted.name, n))];
+    const made = found && newDrawing(found);
+    if (!made || 'problems' in made) return [item];
+    if (!own.aborted) apply(open, own, (x) => keepDrawing(x, thing.id, made.drawing, false), merge);
+    return [];
+  });
+}
+
+async function makeClothes(open: OpenProject, { elementId, slot }: Extract<Item, { kind: 'clothes' }>, merge: string, signal: AbortSignal) {
+  const p = now(open);
+  const words = clothesOf(p).find((c) => c.character.id === elementId && c.slot === slot)?.words.trim();
+  const asked = words && wornBy(p, elementId, slot, words);
+  if (!asked) return;
+  const { value } = await askStory(p.id, 'part', choiceFor(p, 'drawer'), asked.material, signal);
+  const made = newPart(slot, words, value);
+  if ('problems' in made) throw new Error('The drawing that came back could not be used. Try again.');
+  apply(open, signal, (x) => setPart(x, elementId, slot, made.part), merge);
 }
 
 /** Draws or paints a thing, or paints a full-screen picture. */
@@ -296,11 +381,11 @@ async function makeElement(open: OpenProject, item: Extract<Item, { kind: 'eleme
   const p = now(open);
   const e = findElement(p, item.elementId);
   if (e?.kind !== 'thing' && e?.kind !== 'picture') return;
-  if (e.kind === 'thing' && jobOfItem(p, item) === 'drawer') return drawElement(open, e, merge, signal);
+  if (e.kind === 'thing' && jobOfItem(p, item) === 'drawer') return drawElement(open, e, item.wish, merge, signal);
   const words = `${e.name} ${e.about ?? ''}`;
   const result = await runAi(p.id, {
-    job: 'illustrator', choice: choiceFor(p, 'illustrator'), reference: paintingNear(p, e.id)?.file,
-    ...(e.kind === 'thing' ? { input: thingPrompt(p, e), aspectRatio: '1:1', cutout: plainColorFor(words) } : { input: picturePrompt(p, e), aspectRatio: SHAPES[p.shape].ratio.join(':') }),
+    job: 'illustrator', choice: choiceFor(p, 'illustrator'), ...(firstTry(p, item.wish, e.assetId) ?? { reference: paintingNear(p, e.id)?.file }),
+    ...(e.kind === 'thing' ? { input: thingPrompt(p, e, item.wish), aspectRatio: '1:1', cutout: plainColorFor(words) } : { input: picturePrompt(p, e, item.wish), aspectRatio: SHAPES[p.shape].ratio.join(':') }),
   }, signal);
   if (result.kind !== 'image' || !result.file) throw new Error('The picture service did not send a picture.');
   const name = `Painted: ${e.name || e.about}`.slice(0, 60);
@@ -318,6 +403,7 @@ async function makeElement(open: OpenProject, item: Extract<Item, { kind: 'eleme
 export async function makeItem(open: OpenProject, item: Item, language: string, merge: string, signal: AbortSignal): Promise<void> {
   if (item.kind === 'voice') await makeVoice(open, item, language, merge, signal);
   else if (item.kind === 'picture') await makePicture(open, item, merge, signal);
+  else if (item.kind === 'clothes') await makeClothes(open, item, merge, signal);
   else await makeElement(open, item, merge, signal);
 }
 

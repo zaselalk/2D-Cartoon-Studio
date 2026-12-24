@@ -125,7 +125,7 @@ describe('changing a drawing', () => {
   });
 
   it('is checked the same way before the answer is accepted', () => {
-    const material = { name: 'Car', about: '', style: '' };
+    const material = { name: 'Car', about: '', view: 'side' as const, style: '' };
     expect(askDrawing(material).schema.safeParse(CAR).success).toBe(true);
     expect(askDrawing(material).schema.safeParse({ ...CAR, colors: [] }).success).toBe(false);
     const ask = askRedrawing({ ...material, change: 'Blue', drawing: car });

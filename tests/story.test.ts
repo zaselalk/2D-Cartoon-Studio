@@ -9,7 +9,7 @@ import { layoutProject } from '../src/document/layout';
 import { type ClipOf, type Project, projectSchema } from '../src/document/schema';
 import { applyScene, applyScript, applyStoryboard, describeScene, lengthGap, plainScript, scriptSeconds, setScript } from '../src/document/storyboard';
 import {
-  addLanguage, allLines, applyTranslation, editMouth, linesToTranslate, linesToVoice, moveMouth, placesOf, referencePicture, removeLanguage, setPainting, setTake,
+  addLanguage, allLines, applyTranslation, editMouth, linesToTranslate, linesToVoice, moveMouth, placesOf, removeLanguage, setPainting, setTake,
   shapeAt, showLanguage, splitMouth,
 } from '../src/document/takes';
 import { starterProject, storyProject } from '../src/document/templates';
@@ -215,7 +215,7 @@ describe('languages', () => {
 });
 
 describe('backgrounds and what is missing', () => {
-  it('paints a shared place once and offers another as the reference', () => {
+  it('paints a shared place once', () => {
     let p = staged();
     p = updateScene(p, p.scenes[1].id, (s) => ({ ...s, placeId: p.scenes[0].placeId }));
     expect(placesOf(p)).toHaveLength(1);
@@ -224,8 +224,6 @@ describe('backgrounds and what is missing', () => {
     p = setPainting(p, place.id, { ...sound('pic'), kind: 'image', width: 9, height: 16 });
     expect(placesOf(p).every((x) => x.painted)).toBe(true);
     expect(elementsOf(p, 'place')).toHaveLength(2);
-    expect(referencePicture(p, place.id)).toBeUndefined();
-    expect(referencePicture(p, 'elsewhere')?.id).toBe('pic');
     expect(missingItems(p).every((i) => i.kind === 'voice')).toBe(true);
   });
 });

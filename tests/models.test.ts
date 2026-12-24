@@ -52,7 +52,7 @@ describe('what a cartoon needs', () => {
     const thing = { ...makeElement('thing', 'Sports car'), about: 'A shiny yellow car' };
     expect(suggestedArt(thing).art).toBe('drawn');
     expect(suggestedArt({ name: 'Throne', about: 'ornate, with carved lions' })).toEqual({ art: 'painted', why: expect.stringContaining('ornate') });
-    expect(artOf({ ...thing, art: 'painted' })).toBe('painted');
+    expect(artOf(blankProject(options), { ...thing, art: 'painted' })).toBe('painted');
   });
 });
 
@@ -124,7 +124,8 @@ describe('suggestions', () => {
   it('counts only jobs that something in the studio uses', () => {
     expect([isNeeded('illustrator', needs), isNeeded('illustrator', { ...needs, painted: 0 })]).toEqual([true, false]);
     expect([isNeeded('researcher', { ...needs, real: true }), isNeeded('researcher', needs)]).toEqual([true, false]);
-    expect([isNeeded('drawer', needs), isNeeded('drawer', { ...needs, things: 0 })]).toEqual([true, false]);
+    expect([isNeeded('drawer', needs), isNeeded('drawer', { ...needs, things: 0, drawn: 0 })]).toEqual([true, false]);
+    expect(isNeeded('drawer', { ...needs, things: 0, drawn: 1 })).toBe(true);
   });
 
   it('does not suggest the demo while a real service is there', () => {

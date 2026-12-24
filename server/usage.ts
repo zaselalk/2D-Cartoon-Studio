@@ -14,6 +14,7 @@ const entrySchema = z.object({
   usd: z.number().nullable(), estimated: z.boolean().optional(),
   used: z.object({ input: amount, output: amount, thinking: amount, cached: amount, pictures: amount, seconds: amount, characters: amount }).optional(),
   ended: z.enum(['failed', 'cancelled']).optional(),
+  made: z.number().min(1).optional(),
 });
 
 /** Fewer requests than this say little about the next one. */
@@ -25,10 +26,10 @@ const ENOUGH = 3;
  */
 export function typicalUse(entries: UsageEntry[]): TypicalUse {
   const prices = new Map<string, Map<string, number[]>>();
-  for (const { job, model, usd, used, ended } of entries) {
+  for (const { job, model, usd, used, ended, made = 1 } of entries) {
     if (usd === null || ended || job === 'voice') continue;
     const models = prices.get(job) ?? new Map<string, number[]>();
-    prices.set(job, models.set(model, [...models.get(model) ?? [], usd / Math.max(1, used?.pictures ?? 1)]));
+    prices.set(job, models.set(model, [...models.get(model) ?? [], usd / Math.max(1, used?.pictures ?? 1, made)]));
   }
   const middle = (all: number[]) => {
     const sorted = all.toSorted((a, b) => a - b);

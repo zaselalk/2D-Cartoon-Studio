@@ -101,7 +101,7 @@ describe('a script with more than people', () => {
     expect(script.places!.map((x) => [x.name, x.way])).toEqual([['Sigiriya', 'pieces'], ['Palace terrace', 'picture']]);
     expect(script.scenes[0].placeId).toBe(script.scenes[2].placeId);
     expect(needsOf(p)).toMatchObject({ lines: 8, speakers: 2, places: 2, things: 3, real: true });
-    expect(needsOf(p).drawn + needsOf(p).painted).toBe(5);
+    expect(needsOf(p).drawn + needsOf(p).painted).toBe(5 + 2);
   });
 
   it('keeps the same things when it is written again', () => {
@@ -151,8 +151,8 @@ describe('staging every kind of element', () => {
     const p = staged();
     expect(p.scenes[0].placeId).toBe(p.scenes[2].placeId);
     const place = findElement(p, p.scenes[0].placeId)!;
-    expect(place.kind === 'place' && place.pieces.map((x) => [findElement(p, x.elementId)!.name, x.depth > 0])).toEqual([['Sigiriya rock', true], ['Palm tree', false]]);
-    expect(backgroundPrompt(p, 'Jungle', place as never)).toContain('Leave these out completely, because they are added later: Sigiriya rock, Palm tree.');
+    expect(place.kind === 'place' && place.pieces.map((x) => [findElement(p, x.elementId)!.name, x.depth > 0])).toEqual([['Cloud', true], ['Palm tree', false]]);
+    expect(backgroundPrompt(p, place as never)).toContain('Leave these out completely, because they are added later: Cloud, Palm tree.');
   });
 
   it('keeps pictures and what the user added when staged again', () => {
@@ -234,15 +234,15 @@ describe('scripts from before there were things', () => {
 describe('making things and pictures', () => {
   it('counts each once, and matches it to the place it is seen in', () => {
     let p = staged();
-    expect(artToMake(p).map((e) => e.name).sort()).toEqual(['Frescoes', 'Lion Gate', 'Palm tree', 'Sigiriya rock', 'Throne']);
-    expect(missingItems(p)).toHaveLength(8 + 2 + 5);
+    expect(artToMake(p).map((e) => e.name).sort()).toEqual(['Cloud', 'Frescoes', 'Lion Gate', 'Palm tree', 'Throne']);
+    expect(missingItems(p)).toHaveLength(8 + 2 + 5 + 2);
     p = setPainting(p, p.scenes[0].placeId, image('jungle'));
     p = setPainting(p, p.scenes[1].placeId, image('terrace'));
-    expect(paintingNear(p, byName(p, 'Sigiriya rock').id)?.id).toBe('jungle');
+    expect(paintingNear(p, byName(p, 'Palm tree').id)?.id).toBe('jungle');
     expect(paintingNear(p, byName(p, 'Throne').id)?.id).toBe('terrace');
     p = setArt(p, byName(p, 'Throne').id, image('t'));
     expect(artToMake(p).filter(isMade).map((e) => e.name)).toEqual(['Throne']);
-    expect(missingItems(p)).toHaveLength(8 + 4);
+    expect(missingItems(p)).toHaveLength(8 + 4 + 2);
   });
 });
 

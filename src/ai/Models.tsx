@@ -13,7 +13,7 @@ import { ChooseModel, describeChoice, JOBS, OpenModels, sameModel as same, setMo
 import { Combobox } from './Combobox';
 import { languageName } from './languages';
 import { TryIt } from './ModelPicker';
-import { artOf, type Needs, needsOf, suggestedArt, thingsToMake } from './needs';
+import { artOf, type Needs, needsOf, suggestionFor, thingsToMake } from './needs';
 import { type Offers, useAi, useOffers } from './store';
 import { type Aim, AIMS, fitOf, inDollars, isNeeded, list, plural, suggest, type Suggestion } from './suggest';
 import type { AiState } from './types';
@@ -55,7 +55,7 @@ export function Models({ open, project, ai, onServices }: { open: OpenProject; p
           This cartoon has {list([
             `${plural(needs.lines, 'line')} for ${plural(needs.speakers, 'voice')} in ${list(needs.languages.map(languageName))}`,
             ...(needs.places ? [`${plural(needs.places, 'background')} to paint`] : []),
-            ...(needs.drawn ? [`${plural(needs.drawn, 'thing')} to draw`] : []), ...(needs.painted ? [`${plural(needs.painted, 'thing')} or ${needs.painted === 1 ? 'picture' : 'pictures'} to paint`] : []),
+            ...(needs.drawn ? [`${plural(needs.drawn, 'drawing')} to make`] : []), ...(needs.painted ? [`${plural(needs.painted, 'thing')} or ${needs.painted === 1 ? 'picture' : 'pictures'} to paint`] : []),
           ])}.
         </p>
         {alone ? (
@@ -116,7 +116,7 @@ function JobCard({ job, project, ai, offers, needs, needed, suggestion, onChoose
   /** While a suggestion waits for an answer, it is the one worth trying. */
   const tried = alone ? demoChoice(job) : agreed || !proposal ? known ? chosen : undefined : proposal.choice;
   const own = job === 'voice' ? speakersOf(project).filter((s) => s.voice) : [];
-  const [thing] = thingsToMake(project).filter((t) => artOf(t) === (job === 'drawer' ? 'drawn' : 'painted'));
+  const [thing] = thingsToMake(project).filter((t) => artOf(project, t) === (job === 'drawer' ? 'drawn' : 'painted'));
   const sample = (job === 'drawer' || job === 'illustrator') && thing
     ? `${[thing.name, thing.about].filter((x) => x?.trim()).join(': ')}.${job === 'drawer' ? '' : ` Style: ${project.style}. Only this, with nothing around it and no text.`}` : undefined;
   return (
@@ -186,11 +186,11 @@ function Things({ open, project, ai }: { open: OpenProject; project: Project; ai
         : (
           <ul>
             {things.map((thing) => {
-              const { art: usual, why } = suggestedArt(thing);
+              const { art: usual, why } = suggestionFor(project, thing);
               return (
                 <li key={thing.id}>
                   <span className="about"><b>{thing.name || 'No name'}</b><small>Suggested: {ARTS[usual].toLowerCase()}, because {why}.</small></span>
-                  <ArtButtons open={open} thing={thing} prices={prices} />
+                  <ArtButtons open={open} project={project} thing={thing} prices={prices} />
                 </li>
               );
             })}

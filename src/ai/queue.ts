@@ -9,7 +9,8 @@ import type { Project } from '../document/schema';
 import { placesShowing } from '../document/takes';
 import { newId } from '../document/templates';
 import type { OpenProject } from '../projectStore';
-import { choiceForItem, isStillThere, type Item, itemKey, jobOfItem, makeItem } from './work';
+import { MOST_AT_ONCE } from './replies';
+import { canShare, choiceForItem, drawTogether, isStillThere, type Item, itemKey, jobOfItem, makeItem } from './work';
 
 export interface Job {
   key: string;
@@ -52,18 +53,28 @@ const jobKey = (item: Item, language: string) => (item.kind === 'voice' ? `${lan
 const leftSchema = z.array(z.object({
   item: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('voice'), sceneId: z.string(), clipId: z.string() }),
-    z.object({ kind: z.literal('picture'), placeId: z.string() }),
-    z.object({ kind: z.literal('element'), elementId: z.string() }),
+    z.object({ kind: z.literal('picture'), placeId: z.string(), wish: z.string().optional() }),
+    z.object({ kind: z.literal('element'), elementId: z.string(), wish: z.string().optional() }),
+    z.object({ kind: z.literal('clothes'), elementId: z.string(), slot: z.enum(['hat', 'top']) }),
   ]),
   language: z.string(),
 }));
 
 export type Maker = (open: OpenProject, item: Item, language: string, merge: string, signal: AbortSignal) => Promise<void>;
+/** Makes several in one request, and answers with those that have to be made on their own after all. */
+export type Together = typeof drawTogether;
+
+/** How many of so many drawings go in the next request, so that the last one is not left with a single thing. */
+export const groupSize = (n: number) => Math.ceil(n / Math.ceil(n / MOST_AT_ONCE));
 
 export class Queue {
   private state: QueueState;
   private readonly listeners = new Set<() => void>();
-  private readonly running = new Map<string, { stop: AbortController; lane: Lane; service: string }>();
+  /** What is being made. Those with the same `request` are asked for together. */
+  private readonly running = new Map<string, { stop: AbortController; lane: Lane; service: string; request: string }>();
+  /** Came back unusable when it was made with others. */
+  private readonly alone = new Set<string>();
+  private readonly together: Together | undefined;
   /** The undo step each job belongs to: what one press asked for is undone together. */
   private readonly merges = new Map<string, string>();
   /** Services that had too many requests, and how many times in a row. */
@@ -71,7 +82,8 @@ export class Queue {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ended = false;
 
-  constructor(private readonly open: OpenProject, private readonly maker: Maker = makeItem) {
+  constructor(private readonly open: OpenProject, private readonly maker: Maker = makeItem, together?: Together) {
+    this.together = together ?? (maker === makeItem ? drawTogether : undefined);
     this.state = { jobs: [], done: 0, paused: false, blocked: [], resting: null, left: this.readLeft() };
   }
 
@@ -153,27 +165,42 @@ export class Queue {
     if (this.ended || this.state.paused) return;
     const p = this.project;
     const now = Date.now();
-    const starting: Job[] = [];
+    const starting = new Map<string, Job[]>();
+    const started = new Set<Job>();
     /** Backgrounds still to come. Things seen in them wait, to be painted to match. */
     const places = new Set(this.state.jobs.flatMap(({ item, state }) => (item.kind === 'picture' && state !== 'failed' && !this.isBlocked(item) ? [item.placeId] : [])));
     for (const job of this.state.jobs) {
-      if (job.state !== 'waiting') continue;
+      if (job.state !== 'waiting' || started.has(job)) continue;
       const { item, key } = job;
       const [lane, service] = [laneOf(p, item), choiceForItem(p, item).connection];
       if (this.isBlocked(item)) continue;
-      const others = [...this.running.values()];
+      const others = [...new Map([...this.running.values()].map((r) => [r.request, r])).values()];
       if (others.length >= AT_ONCE_IN_ALL) break;
       if (others.filter((r) => r.lane === lane).length >= AT_ONCE[lane]) continue;
       const rest = this.rests.get(service);
       // After too many requests, one goes ahead to see whether there is room again.
       if (rest && (rest.until > now || others.some((r) => r.service === service))) continue;
       if (lane === 'painting' && item.kind === 'element' && placesShowing(p, item.elementId).some((id) => places.has(id))) continue;
-      this.running.set(key, { stop: new AbortController(), lane, service });
-      starting.push(job);
+      const group = [job, ...this.companions(p, job, started)];
+      for (const x of group) {
+        this.running.set(x.key, { stop: new AbortController(), lane, service, request: key });
+        started.add(x);
+      }
+      starting.set(key, group);
     }
-    if (starting.length > 0) this.set({ jobs: this.state.jobs.map((j) => (starting.includes(j) ? { ...j, state: 'making' } : j)) });
-    for (const job of starting) void this.run(job);
+    if (started.size > 0) this.set({ jobs: this.state.jobs.map((j) => (started.has(j) ? { ...j, state: 'making' } : j)) });
+    for (const group of starting.values()) void (group.length > 1 ? this.runTogether(group) : this.run(group[0]));
     this.wakeLater(now);
+  }
+
+  /** Other drawings to ask for in the same request. Those seen in the same place come first. */
+  private companions(p: Project, job: Job, started: ReadonlySet<Job>): Job[] {
+    if (!this.together || this.alone.has(job.key) || !canShare(p, job.item)) return [];
+    const placesOf = ({ item }: Job) => (item.kind === 'element' ? placesShowing(p, item.elementId) : []);
+    const [here, choice] = [placesOf(job), JSON.stringify(choiceForItem(p, job.item))];
+    const others = this.state.jobs.filter((j) => j !== job && j.state === 'waiting' && !started.has(j) && !this.alone.has(j.key) && canShare(p, j.item) && JSON.stringify(choiceForItem(p, j.item)) === choice);
+    const near = (j: Job) => (placesOf(j).some((id) => here.includes(id)) ? 0 : 1);
+    return others.toSorted((a, b) => near(a) - near(b)).slice(0, groupSize(others.length + 1) - 1);
   }
 
   private wakeLater(now: number): void {
@@ -200,8 +227,38 @@ export class Queue {
     else {
       // One that was sent before the service had enough says nothing about now.
       if ((this.rests.get(mine.service)?.until ?? 0) <= Date.now()) this.rests.delete(mine.service);
+      this.alone.delete(key);
       this.set({ jobs: this.state.jobs.filter((j) => j.key !== key), done: this.state.done + 1 });
     }
+    this.next();
+  }
+
+  private async runTogether(group: Job[]): Promise<void> {
+    const mine = group.map((j) => ({ ...j, ...this.running.get(j.key)! }));
+    const stop = new AbortController();
+    // Taking one out leaves the others to be made.
+    for (const { stop: one } of mine) one.signal.addEventListener('abort', () => { if (mine.every((x) => x.stop.signal.aborted)) stop.abort(); });
+    let again: Item[] = [];
+    let failure: { reason?: unknown } | undefined;
+    try {
+      again = await this.together!(this.open, mine.map(({ key, item, stop: one }) => ({ item, merge: this.merges.get(key)!, signal: one.signal })), stop.signal);
+    } catch (reason) {
+      failure = { reason };
+    }
+    if (this.ended) return;
+    for (const { key, item, service, stop: one } of mine) {
+      if (this.running.get(key)?.stop !== one) continue;
+      this.running.delete(key);
+      if (failure) {
+        // Too much for one answer, perhaps. Trying again asks for one at a time.
+        if (!(failure.reason instanceof ApiError && failure.reason.reason)) this.alone.add(key);
+        this.failed(key, service, failure.reason);
+      } else if (again.includes(item)) {
+        this.alone.add(key);
+        this.set({ jobs: this.state.jobs.map((j) => (j.key === key ? { ...j, state: 'waiting' } : j)) });
+      } else this.set({ jobs: this.state.jobs.filter((j) => j.key !== key), done: this.state.done + 1 });
+    }
+    if (!failure && (this.rests.get(mine[0].service)?.until ?? 0) <= Date.now()) this.rests.delete(mine[0].service);
     this.next();
   }
 

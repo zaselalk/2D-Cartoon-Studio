@@ -4,7 +4,7 @@ import { type AiJob, type Art, type ElementOf, JOB_KINDS, type Project } from '.
 import { keepScripted } from '../document/storyboard';
 import type { OpenProject } from '../projectStore';
 import { sameModel } from './ChooseModel';
-import { artOf, needsOf, suggestedArt } from './needs';
+import { artOf, needsOf, suggestionFor } from './needs';
 import { useOffers } from './store';
 import { inDollars, suggest, unitCost } from './suggest';
 import type { AiState } from './types';
@@ -30,17 +30,18 @@ export function useArtPrices(project: Project, ai: AiState): ArtPrices {
   return { drawn: priceOf('drawn'), painted: priceOf('painted') };
 }
 
-export function ArtButtons({ open, thing, prices }: { open: OpenProject; thing: ElementOf<'thing'>; prices: ArtPrices }) {
+export function ArtButtons({ open, project, thing, prices }: { open: OpenProject; project: Project; thing: ElementOf<'thing'>; prices: ArtPrices }) {
+  const now = artOf(project, thing);
   const set = (art: Art) => open.update((p) => updateElement(keepScripted(p, thing.id), thing.id, 'thing', (e) => {
     const { art: _, ...rest } = e;
     // Agreeing with the suggestion is not a choice, so it can still follow a new description.
-    return suggestedArt(e).art === art ? rest : { ...rest, art };
+    return suggestionFor(p, e).art === art ? rest : { ...rest, art };
   }));
   return (
     <span className="buttons arts" role="group" aria-label={`How ${thing.name || 'this'} is made`}>
       {(Object.keys(ARTS) as Art[]).map((art) => (
         <button
-          key={art} type="button" className={artOf(thing) === art ? 'chosen' : ''} aria-pressed={artOf(thing) === art} onClick={() => set(art)}
+          key={art} type="button" className={now === art ? 'chosen' : ''} aria-pressed={now === art} onClick={() => set(art)}
           title={art === 'drawn' ? 'Made of simple shapes, which can be changed later in words' : 'A painting shows more detail, but has to be painted again to change it'}
         >
           {ARTS[art]}{prices[art] && <small>{prices[art]}</small>}

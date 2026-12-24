@@ -168,7 +168,7 @@ export function skillOf(job: AiJob, { level, offer }: Candidate): string {
 
 /** Whether the cartoon has any work for this job yet. */
 export const isNeeded = (job: AiJob, n: Needs): boolean => ({
-  researcher: !!n.real, writer: true, director: true, translator: n.languages.length > 1, voice: true, background: true, drawer: n.things > 0, illustrator: n.painted > 0,
+  researcher: !!n.real, writer: true, director: true, translator: n.languages.length > 1, voice: true, background: true, drawer: n.things + n.drawn > 0, illustrator: n.painted > 0,
 })[job];
 
 /** The best offer for a job, or in words why there is none. */

@@ -4,10 +4,12 @@
  * turns whatever fits these into a valid project.
  */
 import { z } from 'zod';
-import { drawingSchema, type DrawingReply, type RedrawingReply } from '../document/drawing.ts';
+import { drawingReply, drawingSchema, type DrawingReply, type RedrawingReply } from '../document/drawing.ts';
 import { PART_SLOTS, type PartReply, partSchema, type RepartReply } from '../document/parts.ts';
-import { ACTIONS, BACKGROUNDS, BUILDS, EFFECTS, EXPRESSIONS, HAIR_STYLES, PICTURE_MOTIONS, SHOTS, TELLINGS, TEXT_POSITIONS, TEXT_STYLES } from '../document/schema.ts';
+import { ACTIONS, BACKGROUNDS, BUILDS, EFFECTS, EXPRESSIONS, HAIR_STYLES, PICTURE_MOTIONS, PLACE_VIEWS, SHOTS, TELLINGS, TEXT_POSITIONS, TEXT_STYLES, THING_VIEWS } from '../document/schema.ts';
 
+/** Things drawn in one request. With more of them each gets less care. */
+export const MOST_AT_ONCE = 4;
 export const PLACES = ['off left', 'far left', 'left', 'center', 'right', 'far right', 'off right'] as const;
 export type Place = (typeof PLACES)[number];
 
@@ -16,6 +18,26 @@ const color = z.string().describe('Hex colour such as #e8543f');
 const facing = z.enum(['left', 'right']);
 
 const height = z.number().describe('How tall it looks compared with an adult, who is 1');
+
+const thingView = z.enum(THING_VIEWS);
+const why = z.string().describe('Why we see it, in a few words, such as "it is what the king is proud of"');
+const sight = {
+  landmark: z.string().nullable().describe('The one thing that makes this place what it is and must be recognised, such as "the huge flat-topped rock". Null if there is none'),
+  scale: z.string().nullable().describe('How large the place and its landmark are, compared with a person'),
+  view: z.enum(PLACE_VIEWS).describe('From where we see it: level, looking up from low down, from far away, from high up, or inside'),
+  light: z.string().describe('Time of day and light, in a few words'),
+};
+/** What all pictures have in common. */
+const guide = z.object({
+  setting: z.string().describe('Place and time, with what that means for buildings, plants and clothes'),
+  look: z.string().describe('Shapes, materials and patterns that come back everywhere'),
+  colors: z.array(z.object({ name: text.describe('What it is for, such as "rock" or "royal red"'), hex: color })).describe('Five to eight colours that everything is built from'),
+  light: z.string().describe('The usual light'),
+  avoid: z.string().describe('What would not belong, such as things from another time or country'),
+});
+const asked = z.array(z.object({
+  what: text.describe('In a few words of the idea itself'), shownBy: z.string().nullable().describe('Exactly the name of the character, item, place or piece that shows it. Null if nothing does'),
+})).describe('Everything the idea asks by name to see, also what you left out. Empty if it names nothing');
 
 /** Something to see besides the people. */
 const item = z.object({
@@ -26,6 +48,8 @@ const item = z.object({
   style: z.enum(TEXT_STYLES).nullable().describe('Only for text'),
   scenes: z.array(z.number()).describe('Numbers of the scenes it belongs in'),
   facts: z.array(z.number()).describe('Numbers of the facts it shows'),
+  view: thingView.nullable().describe('Only for a thing: from where it is easiest to recognise. The corner shows its front and one side'),
+  why,
 });
 
 export const factsReply = z.object({
@@ -55,15 +79,20 @@ export const scriptReply = z.object({
     shoes: color,
     glasses: z.boolean(),
     beard: z.boolean(),
+    clothes: z.string().nullable().describe('Only if a plain top does not say who they are: what they wear on the upper body, such as "open white doctor\'s coat over a blue shirt". Otherwise null'),
+    hat: z.string().nullable().describe('Only if it says who they are, such as "golden crown with red stones". Otherwise null'),
   })),
+  guide: guide.describe('What all pictures have in common'),
   items: z.array(item).describe('Things, pictures and text to show'),
   places: z.array(z.object({
     name: text,
     description: text.describe('What the place looks like, without people, for a background painter'),
     build: z.enum(['one picture', 'pieces']),
     why: z.string().describe('Why it is best made that way, in a few words'),
-    pieces: z.array(z.object({ name: text, description: text, height })).describe('Two to five things it would be built from'),
+    ...sight,
+    pieces: z.array(z.object({ name: text, description: text, height, view: thingView })).describe('Two to five things that could stand in it, never the landmark'),
   })),
+  asked,
   scenes: z.array(z.object({
     title: text,
     place: text.describe('A name from places'),
@@ -71,6 +100,14 @@ export const scriptReply = z.object({
       character: text.describe('A name from characters, or the name of the narrator'), text, facts: z.array(z.number()).describe('Numbers of the facts it uses'),
     })),
   })).min(1),
+});
+
+/** For a cartoon from before there were art guides. */
+export const guideReply = z.object({
+  guide,
+  places: z.array(z.object({ name: text.describe('A name from places'), ...sight })),
+  items: z.array(z.object({ name: text.describe('A name from items'), view: thingView, why })),
+  asked,
 });
 
 /** When something is in view, and how. */
@@ -177,10 +214,15 @@ export const sceneReply = z.object({
   })),
 });
 
+/** Several drawings in one answer. Each is checked on its own, so that one that fails does not cost the others. */
+export const drawingsReply = z.object({ drawings: z.array(drawingReply.extend({ name: text.describe('Exactly the name of the thing') })) });
+
 export const translationReply = z.object({ lines: z.array(z.object({ id: z.string(), text })) });
 
+export type DrawingsReply = z.infer<typeof drawingsReply>;
 export type FactsReply = z.infer<typeof factsReply>;
 export type ItemsReply = z.infer<typeof itemsReply>;
+export type GuideReply = z.infer<typeof guideReply>;
 export type AdditionsReply = z.infer<typeof additionsReply>;
 export type ScriptReply = z.infer<typeof scriptReply>;
 export type StoryboardReply = z.infer<typeof storyboardReply>;
@@ -189,15 +231,19 @@ export type TranslationReply = z.infer<typeof translationReply>;
 
 const short = z.string().max(2000);
 const shape = z.enum(['vertical', 'widescreen', 'square']);
-const plainPiece = z.object({ name: short, description: short, height: z.number() });
+const maybe = short.nullish();
+const plainPiece = z.object({ name: short, description: short, height: z.number(), view: thingView.nullish() });
 const plainItem = z.object({
   kind: z.enum(['thing', 'picture', 'text']), name: short, description: short, height: z.number().nullable(), style: z.string().nullable(), scenes: z.array(z.number()), facts: z.array(z.number()),
+  view: thingView.nullish(), why: maybe,
 });
 const plainScript = z.object({
   narrator: z.object({ name: short, about: short }).nullable(),
-  characters: z.array(z.object({ name: short, about: short })),
+  characters: z.array(z.object({ name: short, about: short, clothes: maybe, hat: maybe })),
   items: z.array(plainItem),
-  places: z.array(z.object({ name: short, description: short, build: z.enum(['one picture', 'pieces']), pieces: z.array(plainPiece) })),
+  places: z.array(z.object({
+    name: short, description: short, build: z.enum(['one picture', 'pieces']), landmark: maybe, scale: maybe, view: z.enum(PLACE_VIEWS).nullish(), light: maybe, pieces: z.array(plainPiece),
+  })),
   scenes: z.array(z.object({ title: short, place: short, lines: z.array(z.object({ character: short, text: short, facts: z.array(z.number()) })) })),
 });
 export type PlainScript = z.infer<typeof plainScript>;
@@ -209,11 +255,18 @@ export type Source = z.infer<typeof source>;
 export interface Findings { text: string; sources: Source[] }
 
 /** What the page sends for each kind of story work. */
-const drawn = z.object({ name: short, about: z.string().max(4000), style: short });
+const toDraw = z.object({
+  name: short, about: z.string().max(4000), view: thingView,
+  /** Where it is seen, and what else is there. */
+  where: maybe, beside: z.array(short).optional(), size: maybe, why: maybe,
+});
+const plainGuide = z.object({ setting: short, look: short, light: short, avoid: short, colors: z.array(z.object({ name: short, hex: z.string().max(20) })) });
+const together = { style: short, guide: plainGuide.optional() };
+const drawn = toDraw.extend(together);
 
 const worn = z.object({
   slot: z.enum(PART_SLOTS), /** What it should look like. */ words: z.string().trim().min(1, 'Say what it should look like.').max(2000),
-  character: z.object({ name: short, about: short }), style: short,
+  character: z.object({ name: short, about: short }), ...together,
 });
 
 const topic = z.string().trim().min(1, 'Describe your idea first.').max(5000);
@@ -230,8 +283,15 @@ export const storyInputs = {
     facts: z.array(short),
     /** The present script and what to change about it, when it is being rewritten. */
     current: plainScript.nullable(), note: short,
+    /** How it is drawn, and the art guide so far. */
+    style: short.optional(), guide: plainGuide.optional(),
   }),
   items: plainScript,
+  guide: z.object({
+    topic: z.string().max(5000), style: short, characters: z.array(z.object({ name: short, description: short })),
+    places: z.array(z.object({ name: short, description: short, pieces: z.array(short) })),
+    items: z.array(z.object({ kind: z.enum(['thing', 'picture']), name: short, description: short })), lines: z.array(short),
+  }),
   storyboard: plainScript.extend({ shape, note: short }),
   additions: z.object({
     shape, items: z.array(plainItem).min(1),
@@ -243,6 +303,8 @@ export const storyInputs = {
   }),
   translation: z.object({ from: short, to: short, lines: z.array(z.object({ id: short, character: short, text: short })).min(1) }),
   drawing: drawn,
+  /** Several at once, which costs less and lets them share their colours. */
+  drawings: z.object({ things: z.array(toDraw).min(1).max(MOST_AT_ONCE), ...together }),
   redrawing: drawn.extend({ change: z.string().trim().min(1, 'Say what to change.').max(2000), drawing: drawingSchema }),
   part: worn,
   repart: worn.extend({ change: z.string().trim().min(1, 'Say what to change.').max(2000), part: partSchema }),
@@ -259,7 +321,9 @@ export interface StoryReply {
   storyboard: StoryboardReply;
   scene: SceneReply;
   translation: TranslationReply;
+  guide: GuideReply;
   drawing: DrawingReply;
+  drawings: DrawingsReply;
   redrawing: RedrawingReply;
   part: PartReply;
   repart: RepartReply;

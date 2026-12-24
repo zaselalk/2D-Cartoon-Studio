@@ -74,6 +74,42 @@ export const aiChoiceSchema = z.object({
   voice: z.string().trim().min(1).max(200).optional(),
 });
 
+/** Older versions of a picture that are kept to go back to. */
+export const MOST_EARLIER = 5;
+/** From where a place is seen. Each of them leaves flat ground in front for characters to stand on. */
+export const PLACE_VIEWS = ['level', 'low', 'far', 'high', 'inside'] as const;
+export const THING_VIEWS = ['side', 'front', 'corner'] as const;
+export type PlaceView = (typeof PLACE_VIEWS)[number];
+export type ThingView = (typeof THING_VIEWS)[number];
+
+/** What all art of a cartoon has in common, so that it belongs together. How it is drawn is the project's `style`. */
+export const guideSchema = z.object({
+  /** Where and when it takes place. */
+  setting: z.string().max(500),
+  /** What gives it its own look: shapes, materials, patterns. */
+  look: z.string().max(500),
+  light: z.string().max(300),
+  avoid: z.string().max(500),
+  colors: z.array(z.object({ name: z.string().max(40), hex: color })).max(10),
+});
+export type Guide = z.infer<typeof guideSchema>;
+
+/** What makes a place recognisable. */
+const sight = {
+  /** The one thing that has to be seen there. It is always part of the painting. */
+  landmark: z.string().max(200).optional(),
+  scale: z.string().max(200).optional(),
+  view: z.enum(PLACE_VIEWS).optional(),
+  light: z.string().max(200).optional(),
+};
+const thingView = z.enum(THING_VIEWS).optional();
+/** Why something is shown, for whoever draws or paints it. */
+const why = z.string().max(300).optional();
+/** Clothes that say who someone is, in words, for AI to draw. */
+const wears = z.object({ hat: z.string().max(300), top: z.string().max(300) }).partial().optional();
+/** What something looked like before it was made again, the latest first. */
+const earlier = z.array(z.object({ assetId: id.optional(), drawing: drawingSchema.optional(), height: z.number().min(0.02).max(20).optional() })).max(MOST_EARLIER).optional();
+
 /** How far down a picture the floor is, as a fraction. */
 const ground = z.number().min(0.4).max(0.95);
 /** Height above the ground, in world units. */
@@ -115,6 +151,7 @@ const elementSchema = z.discriminatedUnion('kind', [
     ...elementBase, kind: z.literal('character'), look: lookSchema, voice,
     /** Drawn by AI. Each takes the place of what the look says about it. */
     parts: partsSchema.optional(),
+    wears,
   }),
   z.object({ ...elementBase, kind: z.literal('narrator'), voice }),
   z.object({
@@ -132,8 +169,9 @@ const elementSchema = z.discriminatedUnion('kind', [
     art: z.enum(['drawn', 'painted']).optional(),
     /** Why its cut-out may look wrong, until someone has looked at it. */
     rough: z.string().max(300).optional(),
+    view: thingView, why, earlier,
   }),
-  z.object({ ...elementBase, kind: z.literal('picture'), assetId: id.optional(), motion: z.enum(PICTURE_MOTIONS) }),
+  z.object({ ...elementBase, kind: z.literal('picture'), assetId: id.optional(), motion: z.enum(PICTURE_MOTIONS), why, earlier }),
   z.object({
     ...elementBase,
     kind: z.literal('text'),
@@ -151,6 +189,9 @@ const elementSchema = z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('color'), sky: color, ground: color }),
     ]),
     pieces: z.array(pieceSchema),
+    ...sight, earlier,
+    /** Why its painting may not do, until someone has looked at it. */
+    rough: z.string().max(300).optional(),
   }),
 ]);
 
@@ -302,6 +343,7 @@ const scriptItemSchema = z.object({
   /** Scenes of the script it belongs in. */
   scenes: z.array(id),
   facts: factIds,
+  view: thingView, why,
 });
 
 /** A place in the script, and what it would take to build it from things. */
@@ -313,7 +355,8 @@ const scriptPlaceSchema = z.object({
   way: z.enum(['picture', 'pieces']),
   /** Why that way was suggested. */
   why: z.string().max(300),
-  pieces: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(1000), height: z.number().min(0.02).max(20) })),
+  pieces: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(1000), height: z.number().min(0.02).max(20), view: thingView })),
+  ...sight,
 });
 
 /** What was said and by whom, before it is staged. Line and scene ids carry over to the finished scenes. */
@@ -324,7 +367,9 @@ const scriptSchema = z.object({
   /** Missing on scripts from before things were part of them. */
   items: z.array(scriptItemSchema).optional(),
   places: z.array(scriptPlaceSchema).optional(),
-  characters: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(500), look: lookSchema })),
+  characters: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(500), look: lookSchema, wears })),
+  /** What the idea asks to see, with what shows it in the script, if anything does. */
+  asked: z.array(z.object({ what: z.string().max(120), by: id.optional() })).max(20).optional(),
   scenes: z.array(z.object({
     id,
     title: z.string().max(200),
@@ -361,6 +406,7 @@ export const projectSchema = z.object({
   brief: z.string().max(5000),
   /** Shared description of the art style, used when pictures are generated. */
   style: z.string().max(2000),
+  guide: guideSchema.optional(),
   elements: z.array(elementSchema),
   scenes: z.array(sceneSchema).min(1),
   assets: z.array(assetSchema),

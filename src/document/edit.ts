@@ -6,6 +6,7 @@ import type { Drawing } from './drawing';
 import { type Part, type PartSlot, withPart } from './parts';
 import { layoutScene, lineVersion, type PlacedClip } from './layout';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS } from '../elements';
+import { MOST_EARLIER } from './schema';
 import type {
   AiChoice, Asset, Character, Clip, ClipOf, Element, ElementKind, ElementOf, Piece, Placed, Project, Scene,
 } from './schema';
@@ -292,7 +293,7 @@ export function updateElement<K extends ElementKind>(p: Project, id: string, kin
   // The script a cartoon was made from keeps up, as it does with rewritten lines.
   return {
     ...next,
-    story: { ...p.story!, script: { ...script, characters: script.characters.map((c) => (c.id === id ? { ...c, name: after.name, look: after.look } : c)) } },
+    story: { ...p.story!, script: { ...script, characters: script.characters.map((c) => (c.id === id ? { ...c, name: after.name, look: after.look, wears: after.wears } : c)) } },
   };
 }
 
@@ -302,12 +303,43 @@ export const describeElement = (p: Project, id: string, change: { name?: string;
   return element ? updateElement(p, id, element.kind, (e) => ({ ...e, ...change })) : p;
 };
 
+type Remade = ElementOf<'thing' | 'picture' | 'place'>;
+export type Version = NonNullable<Remade['earlier']>[number];
+/** What an element looks like now, if it has been made. */
+export function versionOf(e: Remade): Version | null {
+  if (e.kind === 'place') return e.base.kind === 'image' ? { assetId: e.base.assetId } : null;
+  if (e.assetId) return { assetId: e.assetId, ...(e.kind === 'thing' ? { height: e.height } : {}) };
+  return e.kind === 'thing' && e.drawing ? { drawing: e.drawing, height: e.height } : null;
+}
+const sameVersion = (a: Version, b: Version) => a.assetId === b.assetId && JSON.stringify(a.drawing) === JSON.stringify(b.drawing);
+/** Keeps what an element looks like now, before that changes. The oldest is forgotten when there are too many. */
+export function remembered<E extends Remade>(e: E): E {
+  const now = versionOf(e);
+  return now ? { ...e, earlier: [now, ...(e.earlier ?? []).filter((x) => !sameVersion(x, now))].slice(0, MOST_EARLIER) } : e;
+}
+
+/** Goes back to an earlier version. The one it had is kept in its place. */
+export function goBackTo(p: Project, id: string, version: Version): Project {
+  const element = findElement(p, id);
+  if (element?.kind !== 'thing' && element?.kind !== 'picture' && element?.kind !== 'place') return p;
+  return updateElement(p, id, element.kind, (now) => {
+    const { rough: _, ...e } = remembered(now) as Remade & { rough?: string };
+    const earlier = e.earlier?.filter((x) => !sameVersion(x, version));
+    const { assetId, drawing, height } = version;
+    if (e.kind === 'place') return assetId ? { ...e, earlier, base: { kind: 'image' as const, assetId, ground: e.base.kind === 'image' ? e.base.ground : 0.75 } } : now;
+    if (e.kind === 'picture') return assetId ? { ...e, earlier, assetId } : now;
+    const { assetId: __, ...thing } = e;
+    return { ...thing, earlier, ...(assetId ? { assetId } : {}), ...(drawing ? { drawing } : {}), ...(height ? { height } : {}) };
+  });
+}
+
 /**
  * Shows a drawing in place of whatever the thing had. A changed drawing keeps its
  * scale, so a car that gets a roof rack grows taller instead of shrinking to fit.
  */
 export const keepDrawing = (p: Project, id: string, drawing: Drawing, changed: boolean): Project =>
-  updateElement(p, id, 'thing', ({ assetId: _, rough: __, ...e }) => {
+  updateElement(p, id, 'thing', (now) => {
+    const { assetId: _, rough: __, ...e } = remembered(now);
     const grow = changed && e.drawing ? drawing.view.height / e.drawing.view.height : 1;
     return { ...e, drawing, height: +Math.min(20, Math.max(0.02, e.height * grow)).toFixed(4) };
   });
@@ -316,8 +348,14 @@ export const keepDrawing = (p: Project, id: string, drawing: Drawing, changed: b
 export const setPart = (p: Project, id: string, slot: PartSlot, part: Part | null): Project =>
   updateElement(p, id, 'character', ({ parts, ...e }) => {
     const next = withPart(parts, slot, part);
-    return next ? { ...e, parts: next } : e;
+    // Taken off means that it is not wanted, so it is not missing either.
+    const { [slot as 'hat']: _, ...wears } = e.wears ?? {};
+    return { ...e, ...(next ? { parts: next } : {}), ...(part || !e.wears ? {} : { wears: Object.keys(wears).length ? wears : undefined }) };
   });
+
+/** Says what a character should wear, for AI to draw. Without words, nothing special. */
+export const setWears = (p: Project, id: string, slot: 'hat' | 'top', words: string): Project =>
+  updateElement(p, id, 'character', (e) => ({ ...e, wears: { ...e.wears, [slot]: words.slice(0, 300) } }));
 
 /** Changes the words of a text in one language. */
 export const setWords = (p: Project, id: string, language: string, words: string): Project =>

@@ -9,17 +9,21 @@ import { CartoonCost } from '../ai/UsagePage';
 import { ArtButtons, useArtPrices } from '../ai/ArtButtons';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { choiceFor } from '../ai/choices';
-import { MakeButton, MakeList, MakeProblem, QueueBar, requestSummary, useMissing } from '../ai/Making';
+import { Earlier } from '../ai/Earlier';
+import { MakeAgain, MakeButton, MakeList, MakeProblem, QueueBar, requestSummary, useMissing } from '../ai/Making';
 import { usePriceOf } from '../ai/prices';
 import { make, useQueue } from '../ai/queue';
 import { assetSource, type Item, itemKey, jobOfItem, translate, translateTask } from '../ai/work';
-import { describeElement, setVoice } from '../document/edit';
-import type { Project } from '../document/schema';
+import { describeElement, setPart, setVoice, setWears, updateElement } from '../document/edit';
+import type { ElementOf, Project } from '../document/schema';
 import { DrawingView } from '../DrawingView';
-import { acceptArt, addLanguage, allLines, artToMake, isMade, linesToTranslate, linesToVoice, originalLanguage, type PlacedLine, placesOf, removeLanguage, showLanguage, wordsToTranslate } from '../document/takes';
+import { acceptArt, addLanguage, allLines, artToMake, backgroundPrompt, clothesOf, contextOf, isMade, linesToTranslate, linesToVoice, originalLanguage, picturePrompt, type PlacedLine, placesOf, removeLanguage, showLanguage, thingPrompt, wordsToTranslate } from '../document/takes';
+import { usePortraits } from '../editor/portraits';
 import { elementsOf, nameOf, speakersOf } from '../elements';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
+import { ArtGuide, SightFields, ThingViewChoice } from './ArtGuide';
+import { Lines as Words } from './parts';
 
 interface Props { open: OpenProject; project: Project; ai: AiState }
 
@@ -33,7 +37,7 @@ export function VoicesAndArt({ open, project, ai }: Props) {
   const openModels = useContext(OpenModels);
   const usd = usePriceOf(project, ai)(items);
   /** Some work may have no model yet, such as painting things in a cartoon from before that was possible. */
-  const { free, missing, undecided, parts } = requestSummary(project, ai, items);
+  const { free, missing, undecided, requests, parts } = requestSummary(project, ai, items);
   const [player] = useState(() => new Audio());
   useEffect(() => () => player.pause(), [player]);
 
@@ -48,7 +52,7 @@ export function VoicesAndArt({ open, project, ai }: Props) {
                   <Icon name="ai" />Make everything that is missing
                 </button>
                 <p className="note">
-                  Sends <b>{plural(items.length, 'request')}</b>: {parts.join(', ')}. {free ? 'Free.' : usd ? `Costs ${inDollars(usd)}.` : 'Your service may charge for each one.'}
+                  Sends <b>{plural(requests, 'request')}</b>: {parts.join(', ')}. {free ? 'Free.' : usd ? `Costs ${inDollars(usd)}.` : 'Your service may charge for each one.'}
                   {openModels && <> <button type="button" className="link" onClick={() => openModels()}>Change models</button></>}
                 </p>
               </div>
@@ -58,8 +62,10 @@ export function VoicesAndArt({ open, project, ai }: Props) {
       <Languages open={open} project={project} ai={ai} />
       <Cast open={open} project={project} ai={ai} />
       <Lines open={open} project={project} ai={ai} player={player} />
+      <ArtGuide open={open} project={project} ai={ai} />
       <Places open={open} project={project} ai={ai} />
       <ArtList open={open} project={project} ai={ai} />
+      <ClothesList open={open} project={project} ai={ai} />
       <QueueBar open={open} />
     </div>
   );
@@ -184,13 +190,6 @@ function Places({ open, project, ai }: Props) {
   return (
     <section>
       <h2>Backgrounds</h2>
-      <label className="f">
-        <span>Art style, the same for every place</span>
-        <textarea
-          rows={2} maxLength={2000} value={project.style}
-          onChange={(e) => { const style = e.target.value; open.update((p) => ({ ...p, style }), 'style'); }}
-        />
-      </label>
       <MakeList open={open} project={project} ai={ai} what="background" items={places.map(({ place }) => ({ kind: 'picture', placeId: place.id }))} />
       <ul className="places">
         {places.map(({ place, scenes, painted }) => {
@@ -210,8 +209,19 @@ function Places({ open, project, ai }: Props) {
                     open.update((p) => describeElement(p, place.id, { about: next }), `place-${place.id}`);
                   }}
                 />
+                <details className="seen-how">
+                  <summary>How it is seen{place.landmark && `: ${place.landmark}`}</summary>
+                  <SightFields value={place} name={place.name} onChange={(to, merge) => open.update((p) => updateElement(p, place.id, 'place', (e) => ({ ...e, ...to })), merge && `place-${place.id}-${merge}`)} />
+                  <Told>{backgroundPrompt(project, place)}</Told>
+                </details>
+                {place.rough && (
+                  <p className="rough">
+                    <b>Look at this one.</b> {place.rough} Say what sets this place apart and paint it again, or keep it. <button className="link" onClick={() => open.update((p) => acceptArt(p, place.id))}>It looks fine</button>
+                  </p>
+                )}
                 <MakeProblem open={open} project={project} item={item} />
-                <div className="buttons"><MakeButton open={open} project={project} item={item}>{painted ? 'Paint again' : 'Paint'}</MakeButton></div>
+                {painted ? <MakeAgain open={open} project={project} item={item} what="painting">Paint again</MakeAgain> : <div className="buttons"><MakeButton open={open} project={project} item={item}>Paint</MakeButton></div>}
+                <Earlier open={open} project={project} element={place} />
               </div>
             </li>
           );
@@ -240,7 +250,7 @@ function ArtList({ open, project, ai }: Props) {
   return (
     <section>
       <h2>Things and pictures</h2>
-      <p className="note">Each one is made once and used wherever it is seen. Paintings follow the art style above.</p>
+      <p className="note">Each one is made once and used wherever it is seen. Up to four drawings share one request.</p>
       <MakeList open={open} project={project} ai={ai} what={all.every((e) => e.kind === 'picture') ? 'picture' : all.every((e) => e.kind === 'thing') ? 'thing' : 'thing or picture'} items={all.map((e) => item(e.id))} />
       <ul className="places">
         {all.map((e) => {
@@ -258,6 +268,17 @@ function ArtList({ open, project, ai }: Props) {
                   rows={2} maxLength={1000} aria-label={`What ${name} looks like`} value={e.about ?? ''}
                   onChange={(event) => { const about = event.target.value; open.update((p) => describeElement(p, e.id, { about }), `element-${e.id}`); }}
                 />
+                <details className="seen-how">
+                  <summary>How it is seen</summary>
+                  <div className="sight">
+                    {e.kind === 'thing' && <ThingViewChoice value={e} onChange={(view) => open.update((p) => updateElement(p, e.id, 'thing', (x) => ({ ...x, view })))} />}
+                    <label className="f">
+                      <span>Why we see it</span>
+                      <Words label={`Why we see ${name}`} max={300} value={e.why ?? ''} placeholder="It is what the king is proud of" onChange={(why) => open.update((p) => updateElement(p, e.id, e.kind, (x) => ({ ...x, why })), `why-${e.id}`)} />
+                    </label>
+                  </div>
+                  {job === 'drawer' ? <Belongs project={project} element={e} /> : <Told>{e.kind === 'thing' ? thingPrompt(project, e) : picturePrompt(project, e)}</Told>}
+                </details>
                 {e.kind === 'thing' && e.rough && (
                   <p className="rough">
                     <b>Look at this one.</b> {e.rough} You can make it again, or keep it. <button className="link" onClick={() => open.update((p) => acceptArt(p, e.id))}>It looks fine</button>
@@ -265,8 +286,56 @@ function ArtList({ open, project, ai }: Props) {
                 )}
                 <MakeProblem open={open} project={project} item={item(e.id)} />
                 <div className="buttons">
-                  <MakeButton open={open} project={project} item={item(e.id)} disabled={blocked(e.id)} title={blocked(e.id) ? `Choose a model for ${JOBS[job].doing} first` : undefined}>{isMade(e) ? 'Make again' : 'Make'}</MakeButton>
-                  {e.kind === 'thing' && <ArtButtons open={open} thing={e} prices={prices} />}
+                  {isMade(e)
+                    ? <MakeAgain open={open} project={project} item={{ kind: 'element', elementId: e.id }} what={job === 'drawer' ? 'drawing' : 'painting'} disabled={blocked(e.id)} title={blocked(e.id) ? `Choose a model for ${JOBS[job].doing} first` : undefined}>Make again</MakeAgain>
+                    : <MakeButton open={open} project={project} item={item(e.id)} disabled={blocked(e.id)} title={blocked(e.id) ? `Choose a model for ${JOBS[job].doing} first` : undefined}>Make</MakeButton>}
+                  {e.kind === 'thing' && <ArtButtons open={open} project={project} thing={e} prices={prices} />}
+                </div>
+                <Earlier open={open} project={project} element={e} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** The whole request for a painting, for whoever wants to know why it came out the way it did. */
+const Told = ({ children }: { children: string }) => (
+  <details className="told"><summary>What the painter is told</summary><p dir="auto">{children}</p></details>
+);
+
+const Belongs = ({ project, element }: { project: Project; element: ElementOf<'thing' | 'picture'> }) => {
+  const { where, beside } = contextOf(project, element);
+  return where || beside.length > 0 ? <p className="note">The drawing artist gets the art guide, and knows that it is seen {where && `at ${where}`}{beside.length > 0 && ` beside ${beside.join(', ')}`}.</p> : null;
+};
+
+/** Hats and tops that say who someone is. */
+function ClothesList({ open, project, ai }: Props) {
+  const all = clothesOf(project);
+  const people = [...new Map(all.map((c) => [c.character.id, c.character])).values()];
+  const portraits = usePortraits(people.map((character) => ({ character, moment: 'standing' })));
+  if (all.length === 0) return null;
+  const blocked = needsModel(ai, project, 'drawer');
+  return (
+    <section>
+      <h2>Clothes</h2>
+      <p className="note">Drawn for each character. Until then they wear something plain in the same colour.</p>
+      <ul className="places">
+        {all.map(({ character: c, slot, words, made }) => {
+          const item: Item = { kind: 'clothes', elementId: c.id, slot };
+          const picture = portraits[people.indexOf(c)];
+          return (
+            <li key={`${c.id}/${slot}`}>
+              <span className="place-picture">{picture && <img src={picture} alt="" />}</span>
+              <div>
+                <b>{c.name || 'No name'}: {slot === 'hat' ? 'hat' : 'clothes'}</b>
+                <Words label={`What ${c.name || 'they'} should wear`} max={300} value={words} onChange={(next) => open.update((p) => setWears(p, c.id, slot, next), `wears-${c.id}-${slot}`)} />
+                <MakeProblem open={open} project={project} item={item} />
+                <div className="buttons">
+                  <MakeButton open={open} project={project} item={item} disabled={blocked || !words.trim()} title={blocked ? `Choose a model for ${JOBS.drawer.doing} first` : undefined}>{made ? 'Draw again' : 'Draw'}</MakeButton>
+                  <button onClick={() => open.update((p) => setPart(p, c.id, slot, null))}>{made ? 'Take it off' : 'Not needed'}</button>
                 </div>
               </div>
             </li>

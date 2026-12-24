@@ -123,14 +123,14 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
 function ToTimeline({ open, project, ai, onOpen }: StepProps & { onOpen: () => void }) {
   const missing = useMissing(open, project);
   const count = (kind: Item['kind']) => missing.filter((item) => item.kind === kind).length;
-  const parts = [[count('voice'), 'voice'], [count('picture'), 'background'], [count('element'), 'thing or picture']] as const;
+  const parts = [[count('voice'), 'voice'], [count('picture'), 'background'], [count('element'), 'thing or picture'], [count('clothes'), 'hat or top']] as const;
   const { missing: unknown, undecided } = requestSummary(project, ai, missing);
   const total = missing.length;
   return (
     <footer>
       {total > 0 && (
         <p className="still">
-          <b>{parts.filter(([n]) => n > 0).map(([n, what]) => (what === 'thing or picture' && n > 1 ? `${n} things or pictures` : plural(n, what))).join(', ').replace(/, (?=[^,]*$)/, ' and ')} {total === 1 ? 'is' : 'are'} still missing.</b>
+          <b>{parts.filter(([n]) => n > 0).map(([n, what]) => (what.includes(' or ') && n > 1 ? `${n} ${what.replace(' or ', 's or ')}s` : plural(n, what))).join(', ').replace(/, (?=[^,]*$)/, ' and ')} {total === 1 ? 'is' : 'are'} still missing.</b>
           <small>Lines without a voice are silent, and things not made yet show as labelled boxes.</small>
         </p>
       )}

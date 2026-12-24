@@ -18,9 +18,10 @@ const MODELS_FRESH_MS = 10 * 60_000;
 const runSchema = z.object({
   job: z.enum(AI_JOBS),
   choice: aiChoiceSchema,
-  input: z.string().trim().min(1).max(4000).optional(),
+  input: z.string().trim().min(1).max(12_000).optional(),
   aspectRatio: z.enum(['9:16', '16:9', '1:1']).optional(),
   reference: z.string().max(100).optional(),
+  redo: z.boolean().optional(),
   /** The thing is needed without a background. Models that cannot leave it out are asked to paint this colour there instead. */
   cutout: z.string().regex(/^#[0-9a-f]{6}$/).optional(),
 });
@@ -43,7 +44,7 @@ const add = (a: Price, b: Price): Price => {
 };
 
 /** What a request is for, as the record of usage tells it. */
-export interface Purpose { job: AiJob; project?: UsageEntry['project'] }
+export interface Purpose { job: AiJob; project?: UsageEntry['project']; /** Things asked for at once, when there are several. */ made?: number }
 
 /** Models like to wrap JSON in a code block or a sentence. */
 function jsonIn(text: string): unknown {
@@ -95,12 +96,12 @@ export class Ai {
 
   /** Sends one request that may cost something, and notes what it used even if nothing useful came back. */
   private async metered<T extends { used: Used }>(
-    { connection, info }: { connection: Connection; info?: ModelInfo }, model: string, { job, project }: Purpose, signal: AbortSignal, send: () => Promise<T>,
+    { connection, info }: { connection: Connection; info?: ModelInfo }, model: string, { job, project, made }: Purpose, signal: AbortSignal, send: () => Promise<T>,
   ): Promise<T & { price: Price }> {
     const note = async ({ usd, ...used }: Used, ended?: UsageEntry['ended']) => {
       const price = priceOf({ usd, ...used }, info);
       // The demo is not a service, so there is nothing to keep track of.
-      if (connection.provider !== 'demo') await this.usage.add({ at: new Date().toISOString(), job, service: connection.label, model, project, ...price, used, ended });
+      if (connection.provider !== 'demo') await this.usage.add({ at: new Date().toISOString(), job, service: connection.label, model, project, ...price, used, ended, ...(made && made > 1 ? { made } : {}) });
       return price;
     };
     try {
@@ -192,7 +193,7 @@ export class Ai {
 
     const kind = JOB_KINDS[job];
     if (job === 'drawer') {
-      const { value, ...price } = await this.structured(choice, { name: 'drawing', ...askDrawing({ name: 'Sample', about: input, style: STYLE }) }, purpose, signal);
+      const { value, ...price } = await this.structured(choice, { name: 'drawing', ...askDrawing({ name: 'Sample', about: input, view: 'side', style: STYLE }) }, purpose, signal);
       const made = newDrawing(value);
       if ('problems' in made) throw new Error('A drawing passed its checks and then failed them.');
       return { kind: 'drawing', drawing: made.drawing, ...price };
@@ -210,7 +211,7 @@ export class Ai {
         adapter.generateSpeech(connection, { model: choice.model, voice: choice.voice, text: input, info }, signal));
       return { kind, words, ...price, ...await store(type, audio) };
     }
-    const { reference, cutout } = parsed.data;
+    const { reference, redo, cutout } = parsed.data;
     const transparent = job === 'illustrator' && info?.transparent === true;
     const plain = cutout && !transparent
       ? `\n\nThe whole background is one flat, even colour, exactly ${cutout}: no ground, shadow, glow, gradient or frame. That colour appears nowhere in the thing itself. The thing is complete, with some of the background on every side.` : '';
@@ -222,7 +223,8 @@ export class Ai {
       info,
       transparent,
       ...(earlier ? {
-        prompt: `${wanted}\n\nThe attached picture is from the same cartoon. Match its drawing style, outlines and colours exactly, but paint only what is described above, not what is in that picture.`,
+        prompt: `${wanted}\n\n${redo ? 'The attached picture is the earlier try. Paint it again with what has to be different, and keep everything else about it as it is.'
+          : 'The attached picture is from the same cartoon. Match its drawing style, outlines and colours exactly, but paint only what is described above, not what is in that picture.'}`,
         references: [{ type: earlier.type, data: await readFile(earlier.path) }],
       } : { prompt: wanted }),
     };

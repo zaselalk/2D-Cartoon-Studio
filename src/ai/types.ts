@@ -132,6 +132,8 @@ export interface UsageEntry extends Price {
   used?: Omit<Used, 'usd'>;
   /** Did not give a usable answer, or was stopped, but may still have been charged. */
   ended?: 'failed' | 'cancelled';
+  /** How many drawings it asked for, when that was more than one. */
+  made?: number;
 }
 
 /** Why a service turns everything down for now, and not only the request at hand. */
@@ -156,6 +158,8 @@ export interface AiRunRequest {
   aspectRatio?: string;
   /** File of an earlier picture in the project whose style to match, for models that can. */
   reference?: string;
+  /** The earlier picture is a first try of this very one, to be changed as the input says. */
+  redo?: boolean;
   /** For a thing without a background: the plain colour to paint behind it, for models that cannot leave it out. */
   cutout?: string;
 }

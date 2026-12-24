@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { jobFor, type Maker, notAskedFor, Queue } from '../src/ai/queue';
+import { groupSize, jobFor, type Maker, notAskedFor, Queue } from '../src/ai/queue';
 import type { Item } from '../src/ai/work';
 import { ApiError } from '../src/api';
 import { addClip, addElement, addPiece, removeClip, setVoice, updateElement } from '../src/document/edit';
@@ -26,6 +26,16 @@ const voices = (p: Project): Item[] => allLines(p).map(({ scene, clip }) => ({ k
 const thing = (elementId: string): Item => ({ kind: 'element', elementId });
 const place = (placeId: string): Item => ({ kind: 'picture', placeId });
 const nameOf = (item: Item) => (item.kind === 'voice' ? item.clipId : item.kind === 'picture' ? item.placeId : item.elementId);
+type Drawn = { names: string[]; signals: AbortSignal[]; stop: AbortSignal; done: (again?: string[]) => void; fail: (error: unknown) => void };
+/** A queue that draws together, also finished by hand. */
+function grouping() {
+  const open = new OpenProject(cartoon(), false);
+  const [groups, single]: [Drawn[], { name: string; done: () => void }[]] = [[], []];
+  const queue = new Queue(open, (_, item) => new Promise((done) => { single.push({ name: nameOf(item), done }); }), (_, jobs, stop) => new Promise((done, fail) => {
+    groups.push({ names: jobs.map((j) => nameOf(j.item)), signals: jobs.map((j) => j.signal), stop, fail, done: (again = []) => done(jobs.map((j) => j.item).filter((i) => again.includes(nameOf(i)))) });
+  }));
+  return { open, queue, groups, single };
+}
 
 interface Call { name: string; item: Item; language: string; merge: string; signal: AbortSignal; done: () => void; fail: (error: unknown) => void }
 /** A queue whose work is finished by hand. */
@@ -257,5 +267,56 @@ describe('the queue', () => {
     const project = cartoon();
     stored.set(`studio-queue/${project.id}`, '[{"item":{"kind":"song"}}]');
     expect(setUp(project, true).queue.getState().left).toEqual([]);
+  });
+});
+
+describe('drawing together', () => {
+  it('splits evenly, never leaving one behind', () => {
+    expect([1, 2, 4, 5, 6, 8, 9].map(groupSize)).toEqual([1, 2, 4, 3, 3, 4, 3]);
+  });
+
+  it('asks for waiting drawings at once, and for a bad one again alone', async () => {
+    const { queue, groups, single } = grouping();
+    queue.add([thing('car'), thing('cat'), thing('cup'), thing('boat')]);
+    expect(groups.map((g) => g.names)).toEqual([['car', 'cat', 'cup']]);
+    expect(single.map((s) => s.name)).toEqual(['boat']);
+    groups[0].done(['cat']);
+    await settle();
+    expect(groups).toHaveLength(1);
+    expect(single.map((s) => s.name)).toEqual(['boat', 'cat']);
+    expect(queue.getState().done).toBe(2);
+    for (const s of single) s.done();
+    await settle();
+    expect(queue.getState().jobs).toEqual([]);
+  });
+
+  it('draws one with a wish on its own', () => {
+    const { queue, groups, single } = grouping();
+    queue.add([{ kind: 'element', elementId: 'car', wish: 'Make it red' }, thing('cat'), thing('cup')]);
+    expect(single.map((s) => s.name)).toEqual(['car']);
+    expect(groups.map((g) => g.names)).toEqual([['cat', 'cup']]);
+  });
+
+  it('stops the request only when nobody waits for it any more', async () => {
+    const { queue, groups } = grouping();
+    queue.add([thing('car'), thing('cat')]);
+    const [car, cat] = queue.getState().jobs.map((j) => j.key);
+    queue.cancel(car);
+    expect([groups[0].signals.map((s) => s.aborted), groups[0].stop.aborted]).toEqual([[true, false], false]);
+    queue.cancel(cat);
+    expect(groups[0].stop.aborted).toBe(true);
+    groups[0].fail(new DOMException('', 'AbortError'));
+    await settle();
+    expect(queue.getState().jobs).toEqual([]);
+  });
+
+  it('says for each what went wrong, and tries again one at a time', async () => {
+    const { queue, groups, single } = grouping();
+    queue.add([thing('car'), thing('cat')]);
+    groups[0].fail(new ApiError('Cut off.', 502));
+    await settle();
+    expect(queue.getState().jobs.map((j) => j.state)).toEqual(['failed', 'failed']);
+    queue.add([thing('car'), thing('cat')]);
+    expect([groups.length, single.map((s) => s.name)]).toEqual([1, ['car', 'cat']]);
   });
 });

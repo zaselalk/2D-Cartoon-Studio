@@ -6,12 +6,14 @@ import { thingsToMake } from '../ai/needs';
 import { findItems, writeScript } from '../ai/work';
 import { doubtful, givesAmount, isReal, unsupportedNumbers, usedFacts } from '../document/facts';
 import type { Fact, Project, Script, ScriptItem, ScriptPlace, Telling } from '../document/schema';
+import { addAsked, forgetAsked, leftOut } from '../document/guide';
 import { describePlace, lengthGap, scriptSeconds, setScenePlace, setScript, setStory, speakersIn, spokenLines } from '../document/storyboard';
 import { newId } from '../document/templates';
 import { Choice, Field } from '../editor/fields';
 import { TELLING_LABELS } from '../editor/labels';
 import { KINDS } from '../elements';
 import { Icon } from '../Icon';
+import { ArtGuide, SightFields, ThingViewChoice } from './ArtGuide';
 import { Source } from './Facts';
 import { Lines, plural, type StepProps } from './parts';
 
@@ -58,6 +60,7 @@ export function ScriptStep({ open, project, ai, script, onDone, onFacts }: StepP
         <p className="bad">{doubts === 1 ? 'One number has' : 'Some numbers have'} no source, because the script was written without facts. Look for the red notes. <button className="link" onClick={onFacts}>Find the facts first</button></p>
       )}
       {doubts > 0 && facts.length > 0 && <p className="bad">{plural(doubts, 'line')} {doubts === 1 ? 'has a number' : 'have numbers'} that the facts do not mention. Look for the red notes.</p>}
+      <LeftOut script={script} change={change} />
       <div className="three">
         <Choice
           label="How it is told" value={telling ?? ''} options={[...(telling ? [] : [['', 'Not said'] as [string, string]]), ...Object.entries(TELLING_LABELS)]}
@@ -82,6 +85,7 @@ export function ScriptStep({ open, project, ai, script, onDone, onFacts }: StepP
               <i className="face" style={{ background: `linear-gradient(${c.look.hairStyle === 'bald' ? c.look.skin : c.look.hair} 34%, ${c.look.skin} 0 70%, ${c.look.top} 0)` } as CSSProperties} />
               <input type="text" aria-label="Name" maxLength={80} value={c.name} onChange={(e) => edit({ name: e.target.value }, 'name')} />
               <Lines label={`About ${c.name}`} max={500} value={c.about} onChange={(about) => edit({ about }, 'about')} />
+              <Wears name={c.name} wears={c.wears ?? {}} onChange={(wears, merge) => edit({ wears }, merge)} />
             </li>
           );
         })}
@@ -161,6 +165,7 @@ export function ScriptStep({ open, project, ai, script, onDone, onFacts }: StepP
         </button>
       </div>
 
+      <ArtGuide open={open} project={project} ai={ai} />
       {script.places && <Places script={script} change={change} />}
       {script.items ? <Items open={open} project={project} ai={ai} script={script} items={script.items} facts={facts} change={change} />
         : <section className="script-items"><h2>Things, pictures and words on screen</h2><FindThings open={open} project={project} ai={ai} /></section>}
@@ -178,6 +183,54 @@ export function ScriptStep({ open, project, ai, script, onDone, onFacts }: StepP
         <button className="primary" disabled={!ready} onClick={onDone}>{staged ? 'Go on to the models' : 'Approve and choose models'}</button>
         <small>{staged ? 'To use a changed script, make the storyboard again there.' : 'The studio looks at what this script needs and suggests a model for each job. Free.'}</small>
       </footer>
+    </div>
+  );
+}
+
+/** What the idea asks to see and the script does not have. */
+function LeftOut({ script, change }: { script: Script; change: Change }) {
+  const missing = leftOut(script);
+  if (missing.length === 0) return null;
+  return (
+    <section className="missing">
+      <h2>You asked for {missing.length === 1 ? 'this, but it is' : 'these, but they are'} not in the script</h2>
+      <ul>
+        {missing.map((what) => (
+          <li key={what}>
+            <b>{what}</b>
+            <span className="buttons">
+              <button onClick={() => change((s) => addAsked(s, what, 'picture', newId()))} title={KIND_NOTES.picture}>Add as a picture</button>
+              <button onClick={() => change((s) => addAsked(s, what, 'thing', newId()))} title={KIND_NOTES.thing}>Add as a thing</button>
+              <button onClick={() => change((s) => forgetAsked(s, what))}>Not needed</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="note">To have it spoken about as well, ask the writer to change the script below.</p>
+    </section>
+  );
+}
+
+type Wearing = NonNullable<Script['characters'][number]['wears']>;
+const CLOTHES = { top: ['Special clothes', 'A white doctor’s coat over a blue shirt'], hat: ['Hat', 'A golden crown with red stones'] } as const;
+/** Clothes that say who someone is. Each is drawn for them, with one request. */
+function Wears({ name, wears, onChange }: { name: string; wears: Wearing; onChange: (wears: Wearing, merge: string) => void }) {
+  const slots = Object.keys(CLOTHES) as (keyof typeof CLOTHES)[];
+  return (
+    <div className="wears">
+      {slots.map((slot) => {
+        const [label, example] = CLOTHES[slot];
+        const { [slot]: words, ...rest } = wears;
+        return words === undefined
+          ? <button key={slot} className="quiet" title="Drawn by AI, with one request" onClick={() => onChange({ ...wears, [slot]: '' }, slot)}><Icon name="plus" />{label}</button>
+          : (
+            <span key={slot}>
+              <small>{label}</small>
+              <Lines label={`${label} of ${name}`} max={300} value={words} placeholder={example} onChange={(next) => onChange({ ...wears, [slot]: next }, slot)} />
+              <button className="quiet" aria-label={`No ${label.toLowerCase()}`} title="Remove" onClick={() => onChange(rest, `${slot}-off`)}><Icon name="close" /></button>
+            </span>
+          );
+      })}
     </div>
   );
 }
@@ -226,7 +279,7 @@ function Items({ open, project, ai, script, items, facts, change }: StepProps & 
   return (
     <section className="script-items">
       <h2>Things, pictures and words on screen</h2>
-      <p className="note">What we see besides people and places. Each thing and picture is made once, with one request, and can be used in every scene. Words cost nothing.</p>
+      <p className="note">What we see besides people and places. Each thing and picture is made once and can be used in every scene. Words cost nothing.</p>
       <ul>
         {items.map((x) => {
           const thing = waiting.find((t) => t.id === x.id);
@@ -256,7 +309,8 @@ function Items({ open, project, ai, script, items, facts, change }: StepProps & 
                     % of an adult
                   </label>
                 )}
-                {thing && <ArtButtons open={open} thing={thing} prices={prices} />}
+                {x.kind === 'thing' && <ThingViewChoice value={x} onChange={(view) => edit(x.id, { view })} />}
+                {thing && <ArtButtons open={open} project={project} thing={thing} prices={prices} />}
               </div>
               {(x.kind === 'text' || !!x.facts?.length) && <Behind project={project} facts={facts} ids={x.facts} text={x.kind === 'text' ? x.name : ''} />}
             </div>
@@ -296,10 +350,11 @@ function Places({ script, change }: { script: Script; change: Change }) {
             <li key={x.id}>
               <input type="text" aria-label="Name of the place" maxLength={80} value={x.name} onChange={(e) => edit(x.id, { name: e.target.value }, 'name')} />
               <Lines label={`What ${x.name} looks like`} max={1000} value={x.about} placeholder="What the place looks like, without people" onChange={(about) => edit(x.id, { about }, 'about')} />
+              <SightFields value={x} name={x.name} onChange={(to, merge) => edit(x.id, to, merge)} />
               <div className="ways" role="group" aria-label={`How ${x.name} is made`}>
-                <button className={x.way === 'picture' ? 'chosen' : ''} aria-pressed={x.way === 'picture'} onClick={() => edit(x.id, { way: 'picture' })}><b>One picture</b><small>1 request. Everything in it matches.</small></button>
+                <button className={x.way === 'picture' ? 'chosen' : ''} aria-pressed={x.way === 'picture'} onClick={() => edit(x.id, { way: 'picture' })}><b>One picture</b><small>1 picture to make. Everything in it matches.</small></button>
                 <button className={x.way === 'pieces' ? 'chosen' : ''} aria-pressed={x.way === 'pieces'} onClick={() => edit(x.id, { way: 'pieces' })}>
-                  <b>Built from elements</b><small>{plural(1 + more, 'request')}. Its pieces can move, pass in front and be used again.</small>
+                  <b>Built from elements</b><small>{plural(1 + more, 'picture')} to make. The pieces stand in front of the painting, and people can pass behind them.</small>
                 </button>
               </div>
               {x.why && <small className="note">The writer’s reason: {x.why}</small>}
