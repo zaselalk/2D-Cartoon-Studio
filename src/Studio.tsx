@@ -17,6 +17,7 @@ import { makeCommands, type Notice } from './editor/commands';
 import { Inspector } from './editor/Inspector';
 import { silenceNote } from './editor/labels';
 import { Preview } from './editor/Preview';
+import { ReadyDialog, useFindings } from './editor/Ready';
 import { SceneList } from './editor/SceneList';
 import { type Selection, validSelection } from './editor/selection';
 import { Timeline } from './editor/Timeline';
@@ -78,7 +79,10 @@ export function Studio({ open, onClose, onStory }: {
   /** Whether the models are open, and for which job if only one. */
   const [showModels, setShowModels] = useState<AiJob | boolean>(false);
   const [showVoices, setShowVoices] = useState(false);
+  /** Whether the last look before exporting is open. */
+  const [showReady, setShowReady] = useState(false);
   const { value: ai } = useAi();
+  const findings = useFindings(project, ai, showReady);
   const making = useTask(open, MAKE);
   const onError = useCallback((error: unknown) => setFailure(message(error)), []);
   const endEditing = useCallback(() => setEditing(null), []);
@@ -242,6 +246,7 @@ export function Studio({ open, onClose, onStory }: {
     setStatus({ kind: 'idle' });
   };
   const runExport = async () => {
+    setShowReady(false);
     player.pause();
     const stop = new AbortController();
     setStatus({ kind: 'exporting', fraction: 0, stop });
@@ -325,8 +330,11 @@ export function Studio({ open, onClose, onStory }: {
           })}
         </select>
         {status.kind === 'exporting' && <button className="quiet" onClick={() => status.stop.abort()}>Cancel</button>}
+        {findings.length > 0 && !busy && (
+          <button className="quiet to-check" onClick={() => setShowReady(true)} title={`${findings.length} ${findings.length === 1 ? 'thing' : 'things'} worth a look before you export`} aria-label={`${findings.length} to look at before exporting`}>{findings.length}</button>
+        )}
         <button
-          className="primary export" onClick={runExport} disabled={busy}
+          className="primary export" onClick={() => (findings.length > 0 ? setShowReady(true) : void runExport())} disabled={busy}
           style={{ '--done': status.kind === 'exporting' ? status.fraction : status.kind === 'checking' ? 1 : 0 } as CSSProperties}
         >
           {status.kind === 'exporting' ? `Exporting ${Math.round(status.fraction * 100)}%` : status.kind === 'checking' ? 'Checking…' : 'Export video'}
@@ -374,6 +382,18 @@ export function Studio({ open, onClose, onStory }: {
         </Dialog>
       )}
       {showModels && <ModelsDialog open={open} project={project} job={showModels === true ? undefined : showModels} onClose={() => setShowModels(false)} />}
+      {showReady && !showVoices && (
+        <ReadyDialog
+          findings={findings} onClose={() => setShowReady(false)} onExport={runExport} onVoices={() => setShowVoices(true)}
+          onFix={(fix) => open.update(fix.change)}
+          onGo={({ time, sceneId: scene, clipId, elementId }) => {
+            setShowReady(false);
+            player.pause();
+            player.seek(time);
+            setSelection(clipId !== undefined ? { kind: 'clip', sceneId: scene, clipId } : elementId !== undefined ? { kind: 'element', elementId } : { kind: 'scene', sceneId: scene });
+          }}
+        />
+      )}
       {showVoices && ai && (
         <Dialog title="Voices and art" onClose={() => setShowVoices(false)} wide><VoicesAndArt open={open} project={project} ai={ai} /></Dialog>
       )}

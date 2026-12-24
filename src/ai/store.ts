@@ -1,8 +1,9 @@
 /** The page's copy of the AI settings, shared by everything that shows them. */
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { listModels, loadAi } from '../api';
+import { listModels, loadAi, loadTypical, whenAiUsed } from '../api';
+import { AI_JOBS } from '../document/schema';
 import type { Offer } from './suggest';
-import type { AiKind, AiState, ConnectionInfo, ModelInfo } from './types';
+import type { AiKind, AiState, ConnectionInfo, ModelInfo, TypicalUse } from './types';
 
 interface Loaded<T> { value?: T; error?: string }
 const LOADING: Loaded<never> = {};
@@ -60,6 +61,18 @@ export function useModels(connection: string | undefined, kind: AiKind): Loaded<
   return state ?? LOADING;
 }
 
+/** What requests came to before. Without it, costs are guessed, so a failure to load it is no trouble. */
+let typical: TypicalUse | null = null;
+const readTypical = () => loadTypical().then((value) => { typical = value; tell(); }, () => {});
+function needTypical(): void {
+  if (typical) return;
+  typical = {};
+  void readTypical();
+  whenAiUsed(() => void readTypical());
+}
+const usualFor = (model: string): Offer['usual'] =>
+  Object.fromEntries(AI_JOBS.flatMap((job) => { const usd = typical?.[job]?.[model]; return usd === undefined ? [] : [[job, usd]]; }));
+
 export interface Offers { offers: Record<AiKind, Offer[]>; loading: boolean; errors: string[] }
 
 /** Everything the connected services offer, or only one kind of it, for choosing between them. */
@@ -67,10 +80,11 @@ export function useOffers(connections: ConnectionInfo[], only?: AiKind): Offers 
   // The number only says that something has arrived; the lists themselves are read below.
   const change = useSyncExternalStore(subscribe, () => changes);
   const real = connections.filter((c) => !c.builtIn);
+  useEffect(needTypical, []);
   useEffect(() => { for (const c of real) for (const kind of only ? [only] : KINDS) load(c.id, kind); });
   return useMemo(() => {
     const listed = real.flatMap((connection) => (only ? [only] : KINDS).map((kind) => ({ connection, kind, list: models.get(`${connection.id}/${kind}`) ?? LOADING })));
-    const of = (kind: AiKind) => listed.filter((x) => x.kind === kind).flatMap(({ connection, list }) => (list.value ?? []).map((model): Offer => ({ connection, model })));
+    const of = (kind: AiKind) => listed.filter((x) => x.kind === kind).flatMap(({ connection, list }) => (list.value ?? []).map((model): Offer => ({ connection, model, usual: usualFor(model.id) })));
     return {
       offers: { text: of('text'), speech: of('speech'), image: of('image') },
       loading: listed.some(({ list }) => !list.value && !list.error),

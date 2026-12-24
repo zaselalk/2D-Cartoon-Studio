@@ -4,6 +4,7 @@ import { changePieceHere, setWords } from '../document/edit';
 import type { Project, Scene } from '../document/schema';
 import { findElement } from '../elements';
 import type { Rect } from '../elements/world';
+import { Icon } from '../Icon';
 import { type Player, playingOf, usePlayer } from '../player';
 import type { Format } from '../project';
 import type { OpenProject } from '../projectStore';
@@ -95,7 +96,7 @@ export function Overlay(props: Props) {
   const piece = element?.kind === 'place' ? element.pieces.find((x) => x.id === target?.pieceId) : undefined;
   const thing = piece ? findElement(project, piece.elementId) : element;
   const actions = element ? quickActions({ open: props.open, project, scene, element, pieceId: target?.pieceId, commands }) : [];
-  const resizable = (piece || thing?.kind === 'thing') && actions.length > 0;
+  const resizable = (piece ? !piece.locked : thing?.kind === 'thing') && actions.length > 0;
   const hidden = piece && scene.placeId === element?.id && scene.pieces?.[piece.id]?.hidden;
   const absent = element && !seen && scene.placed.some((c) => c.elementId === element.id) ? element.name || 'It' : null;
 
@@ -104,7 +105,7 @@ export function Overlay(props: Props) {
       {hover && !dragging && <div className="outline hover" style={placeOf(hover)} />}
       {box && seen && (
         <div className={`outline${wholeFrame || thing?.kind === 'picture' ? ' whole' : ''}`} style={placeOf(seen)}>
-          {!editing && <span className={`tag${seen.y < TAG ? ' in' : ''}`}>{thing?.name || 'No name'}</span>}
+          {!editing && <span className={`tag${seen.y < TAG ? ' in' : ''}`}>{thing?.name || 'No name'}{piece?.locked && <Icon name="lock" />}</span>}
           {resizable && CORNERS.map((corner) => (
             <span
               key={corner} className={`handle ${corner}`} title="Drag to resize"

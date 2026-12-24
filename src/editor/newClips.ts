@@ -1,13 +1,13 @@
 import { positionAt } from '../document/edit';
 import type { Clip, ClipOf, Project, Scene } from '../document/schema';
 import { findElement } from '../elements';
-import { newId } from '../document/templates';
+import { NEW_LINE, newId } from '../document/templates';
 
 /** A sensible starting clip of each kind, at a time in the scene. */
 export function makeClip(type: Exclude<Clip['type'], 'sound'>, project: Project, scene: Scene, elementId: string, at: number): Clip {
   const base = { id: newId(), start: { at: Math.round(at * 1000) / 1000 } };
   switch (type) {
-    case 'dialogue': return { ...base, type, elementId, versions: { [project.activeLanguage]: { text: 'New line' } } };
+    case 'dialogue': return { ...base, type, elementId, versions: { [project.activeLanguage]: { text: NEW_LINE } } };
     case 'action': return { ...base, type, elementId, action: 'wave', duration: 1.5 };
     case 'expression': return { ...base, type, elementId, expression: 'happy', duration: 2 };
     case 'camera': return {

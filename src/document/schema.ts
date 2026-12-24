@@ -106,6 +106,8 @@ const pieceSchema = z.object({
   flip: z.boolean(),
   /** 0 is where the characters are. Up to 1 is far away and shifts less with the camera; below 0 is in front of them. */
   depth: z.number().min(-0.6).max(0.95),
+  /** Cannot be picked up in the picture, so that it stays put while others are moved. */
+  locked: z.literal(true).optional(),
 });
 
 const elementSchema = z.discriminatedUnion('kind', [
@@ -265,7 +267,7 @@ const sceneSchema = z.object({
   placeId: id,
   placed: z.array(placedSchema),
   /** What this scene changes about pieces of its place, by piece id. */
-  pieces: z.record(z.string(), z.object({ hidden: z.boolean().optional(), x: worldX.optional(), y: lift.optional() })).optional(),
+  pieces: z.record(z.string(), z.object({ hidden: z.boolean().optional(), x: worldX.optional(), y: lift.optional(), scale: scale.optional() })).optional(),
   clips: z.array(clipSchema),
   /** Seconds, or null to end shortly after the last clip. */
   duration: z.number().min(0.5).max(600).nullable(),

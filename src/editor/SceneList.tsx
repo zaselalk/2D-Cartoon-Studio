@@ -14,7 +14,7 @@ import type { Stage } from '../stage';
 import type { Commands } from './commands';
 import { allActions, isHere } from './elementActions';
 import { type Action, Menu, type OpenMenu, under } from './Menu';
-import type { Selection } from './selection';
+import { selectIn, type Selection } from './selection';
 
 const ADD_HINTS: Record<ElementKind, string> = {
   character: 'Someone who walks, acts and speaks',
@@ -176,12 +176,17 @@ function Elements({ list, away, open, project, sceneHere, selection, commands, s
       {list.map((element) => {
         const { id, kind } = element;
         const name = element.name || 'No name';
-        const chosen = selection.kind === 'element' && selection.elementId === id;
+        /** In the background, it is the piece there that can be moved. */
+        const target = away ? { kind: 'element' as const, elementId: id } : selectIn(project, sceneHere, id);
+        const pieceId = target.kind === 'element' ? target.pieceId : undefined;
+        const owner = pieceId !== undefined && project.elements.find((e) => e.id === sceneHere.placeId);
+        const selectedPiece = selection.kind === 'element' && owner && owner.kind === 'place' && selection.elementId === owner.id ? owner.pieces.find((x) => x.id === selection.pieceId) : undefined;
+        const chosen = selection.kind === 'element' && (selectedPiece ? selectedPiece.elementId === id : selection.elementId === id && selection.pieceId === undefined);
         const what = kind === 'place' && !away ? 'Background' : !away && kind === 'thing' && !isHere(sceneHere, element) ? 'In the background' : KINDS[kind].label;
-        const openMenu = (at: Pick<OpenMenu, 'x' | 'y'>) => setMenu({ label: name, actions: allActions({ open, project, scene: sceneHere, element, commands }), ...at });
+        const openMenu = (at: Pick<OpenMenu, 'x' | 'y'>) => setMenu({ label: name, actions: allActions({ open, project, scene: sceneHere, element: owner || element, pieceId, commands }), ...at });
         return (
           <li key={id} className={chosen ? 'selected' : ''} onContextMenu={(e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); }}>
-            <button className="element" aria-pressed={chosen} onClick={() => commands.select({ kind: 'element', elementId: id })}>
+            <button className="element" aria-pressed={chosen} onClick={() => { if (!selectedPiece || !chosen) commands.select(target); }}>
               <Badge element={element} project={project} />
               <span className="about"><b>{name}</b><small>{what}</small></span>
             </button>

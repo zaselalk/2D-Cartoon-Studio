@@ -1,6 +1,6 @@
 /** What can be done to the scene at the playhead. The buttons, menus and keys of the editor all go through these. */
 import {
-  addAsset, addClip, addElement, addToScene, duplicateThing, findScene, freeTime, removeElement, removeFromScene, removePiece, removeScene, scenesWith, setPlace, turnRound,
+  addAsset, addClip, addElement, addToScene, copyPiece, duplicateThing, findScene, freeTime, removeElement, removeFromScene, removePiece, removeScene, scenesWith, setPlace, turnRound,
   updateElement,
 } from '../document/edit';
 import { layoutProject, layoutScene, sceneAt } from '../document/layout';
@@ -11,7 +11,7 @@ import { evaluate } from '../evaluate';
 import type { Player } from '../player';
 import type { OpenProject } from '../projectStore';
 import { makeClip, withAction } from './newClips';
-import type { Selection } from './selection';
+import { selectIn, type Selection } from './selection';
 import { importImage } from './uploads';
 
 export type AddableType = Exclude<Clip['type'], 'sound'>;
@@ -131,6 +131,12 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
       open.update((p) => duplicateThing(p, sceneId, id, at, copy));
       if (findElement(project(), copy)) setSelection({ kind: 'element', elementId: copy });
     },
+    /** Another of the same thing in the background. */
+    copyPiece(placeId: string, pieceId: string) {
+      const copy = newId();
+      open.update((p) => copyPiece(p, placeId, pieceId, copy, findScene(p, here().sceneId)));
+      setSelection({ kind: 'element', elementId: placeId, pieceId: copy });
+    },
     turn(id: string) {
       const { sceneId, at } = here();
       const pose = evaluate(project(), player.getTime()).characters.find((c) => c.id === id);
@@ -150,7 +156,8 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
     },
     /** Opens the part of a thing's settings where AI draws it. Nothing is sent. */
     openDrawing(id: string) {
-      setSelection({ kind: 'element', elementId: id });
+      const scene = findScene(project(), here().sceneId);
+      setSelection(scene ? selectIn(project(), scene, id) : { kind: 'element', elementId: id });
       // Its settings are there after the next time the page is drawn.
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const part = document.querySelector('.inspector .drawing-settings');

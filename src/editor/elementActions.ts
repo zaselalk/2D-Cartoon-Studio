@@ -82,6 +82,18 @@ export function quickActions({ open, project, scene, element, pieceId, commands 
   }
 }
 
+/** The rest of what can be done with a piece of a background. */
+export function pieceActions({ open, element, pieceId, commands }: Pick<About, 'open' | 'element' | 'pieceId' | 'commands'>): Action[] {
+  const piece = element.kind === 'place' ? element.pieces.find((x) => x.id === pieceId) : undefined;
+  if (!piece) return [];
+  return [
+    { label: 'Add another copy', icon: 'copy', run: () => commands.copyPiece(element.id, piece.id) },
+    piece.locked
+      ? { label: 'Unlock, so it can be moved', icon: 'unlock', run: () => open.update((p) => updatePiece(p, element.id, piece.id, { locked: undefined })) }
+      : { label: 'Lock where it is', icon: 'lock', run: () => open.update((p) => updatePiece(p, element.id, piece.id, { locked: true })) },
+  ];
+}
+
 export function sceneActions({ open, project, scene, commands }: Pick<About, 'open' | 'project' | 'scene' | 'commands'>): Action[] {
   const index = project.scenes.indexOf(scene);
   const last = project.scenes.length - 1;
@@ -104,7 +116,10 @@ export function allActions(about: About): Action[] {
   const { project, scene, element, pieceId, commands } = about;
   const quick = quickActions(about);
   // A piece belongs to its background, so what follows would be about something else.
-  if (pieceId !== undefined && quick.length > 0) return quick;
+  if (pieceId !== undefined && quick.length > 0) {
+    const [remove] = quick.splice(-1);
+    return [...quick, ...pieceActions(about), remove];
+  }
   const { id, kind } = element;
   const used = scenesWith(project, id);
   const isBackground = project.scenes.some((s) => s.placeId === id);

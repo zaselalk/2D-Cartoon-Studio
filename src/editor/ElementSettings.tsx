@@ -1,5 +1,5 @@
 /** The settings of one element, and of how it is placed in the scene being worked on. */
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Asking, Who } from '../ai/Asking';
 import { WithModel } from '../ai/ChooseModel';
 import { artOf } from '../ai/needs';
@@ -7,9 +7,9 @@ import { useAi } from '../ai/store';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { assetSource, make, MAKE } from '../ai/work';
 import {
-  addAsset, addNewPiece, addPiece, describeElement, scenesWith, setWords, STAGE_RANGE, updateElement, updatePiece, updatePlaced,
+  addAsset, addNewPiece, addPiece, arrangePiece, describeElement, pieceIn, scenesWith, setPieceOwn, sharePiece, setWords, STAGE_RANGE, updateElement, updatePiece, updatePlaced,
 } from '../document/edit';
-import type { Asset, Element, ElementKind, ElementOf, Look, Placed, PlaceElement, Project, Scene, Speaker } from '../document/schema';
+import type { Asset, Element, ElementKind, ElementOf, Look, Piece, Placed, PlaceElement, Project, Scene, Speaker } from '../document/schema';
 import { acceptArt, usualGround } from '../document/takes';
 import { newId } from '../document/templates';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS, nameOf } from '../elements';
@@ -17,10 +17,10 @@ import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import type { Commands } from './commands';
 import { DrawingSettings } from './DrawingSettings';
-import { quickActions } from './elementActions';
+import { pieceActions, quickActions } from './elementActions';
 import { Choice, Color, Field, FileButton, Slider, Toggle } from './fields';
 import { BACKGROUND_LABELS, BUILD_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
-import { Panel, Section, Toolbar } from './Panel';
+import { Panel, Section } from './Panel';
 import type { Selection } from './selection';
 import { IMAGE_TYPES, importImage } from './uploads';
 import { WearSettings } from './WearSettings';
@@ -37,7 +37,7 @@ interface Props {
 type For<K extends ElementKind> = Props & { element: ElementOf<K> };
 
 /** One entry per kind. A new kind of element needs one here. */
-const PANELS: { [K in ElementKind]: (props: For<K> & { pieceId?: string }) => React.ReactNode } = {
+const PANELS: { [K in ElementKind]: (props: For<K>) => React.ReactNode } = {
   character: CharacterSettings,
   narrator: NarratorSettings,
   thing: ThingSettings,
@@ -47,15 +47,17 @@ const PANELS: { [K in ElementKind]: (props: For<K> & { pieceId?: string }) => Re
 };
 
 export function ElementSettings(props: Props & { element: Element; pieceId?: string }) {
-  const { open, project, element, scene, commands } = props;
+  const { open, project, element, scene, commands, pieceId } = props;
   const { id, kind, name } = element;
-  const Settings = PANELS[kind] as (p: Props & { element: Element; pieceId?: string }) => React.ReactNode;
+  const piece = kind === 'place' ? element.pieces.find((x) => x.id === pieceId) : undefined;
+  const thing = piece && findElement(project, piece.elementId);
+  if (kind === 'place' && piece && thing?.kind === 'thing') return <PieceSettings key={piece.id} {...props} element={thing} place={element} piece={piece} />;
+  const Settings = PANELS[kind] as (p: Props & { element: Element }) => React.ReactNode;
   const entry = scene.placed.find((c) => c.elementId === id);
   const used = scenesWith(project, id).length;
   const inUse = project.scenes.some((s) => s.placeId === id);
   const title = scene.title || 'this scene';
   return (
-    // What can be done to a piece is beside that piece, further down.
     <Panel title={KINDS[kind].label} icon={KINDS[kind].icon} actions={quickActions({ open, project, scene, element, commands })}>
       <Field label="Name">
         <input type="text" value={name} maxLength={80} onChange={(e) => { const next = e.target.value; open.update((p) => describeElement(p, id, { name: next }), `${id}-name`); }} />
@@ -74,6 +76,45 @@ export function ElementSettings(props: Props & { element: Element; pieceId?: str
         <div className="buttons">
           <button className="danger" disabled={inUse} onClick={() => commands.deleteEverywhere(id)}><Icon name="trash" />Delete everywhere</button>
         </div>
+      </footer>
+    </Panel>
+  );
+}
+
+/** A thing as part of a background: first where it is, then what it looks like. */
+function PieceSettings(props: For<'thing'> & { place: PlaceElement; piece: Piece }) {
+  const { open, project, element, scene, commands, onSelect, place, piece } = props;
+  const isHere = scene.placeId === place.id;
+  const { own, ...spot } = isHere ? pieceIn(scene, piece) : { ...piece, own: false };
+  const shared = project.scenes.filter((s) => s.placeId === place.id).length > 1;
+  const arrange = (to: { x?: number; y?: number; scale?: number }, merge: string) => open.update((p) => arrangePiece(p, place.id, scene.id, piece.id, to), `${scene.id}-${piece.id}-${merge}`);
+  const about = { open, project, scene, element: place, pieceId: piece.id, commands };
+  return (
+    <Panel title="Background piece" icon="thing" actions={quickActions(about)}>
+      <Field label="Name">
+        <input type="text" value={element.name} maxLength={80} onChange={(e) => { const next = e.target.value; open.update((p) => describeElement(p, element.id, { name: next }), `${element.id}-name`); }} />
+      </Field>
+      <Section id="here" title="Where it is">
+        <p className="note">Part of <button className="link" onClick={() => onSelect({ kind: 'element', elementId: place.id })}>{place.name || 'No name'}</button>. {piece.locked ? 'Locked, so it stays put in the picture.' : 'Drag it in the picture, or by a corner to resize it.'}</p>
+        {shared && isHere && (
+          <div className="scope" role="group" aria-label="Where changes to its position and size show">
+            <button className={own ? '' : 'chosen'} aria-pressed={!own} onClick={() => open.update((p) => setPieceOwn(p, scene, piece, false))} title="Moving it moves it in all of them">Every scene set here</button>
+            <button className={own ? 'chosen' : ''} aria-pressed={own} onClick={() => open.update((p) => setPieceOwn(p, scene, piece, true))} title="Moving it leaves the other scenes as they are">Only this scene</button>
+            {own && <button className="link" onClick={() => open.update((p) => sharePiece(p, scene, piece))}>Put it like this in every scene</button>}
+          </div>
+        )}
+        <Slider label="Position" value={spot.x} min={-200} max={2120} step={5} onChange={(x) => arrange({ x }, 'x')} />
+        <Slider label="Height above ground" value={spot.y} min={0} max={900} step={5} onChange={(y) => arrange({ y }, 'y')} />
+        <Slider label="Size" percent value={spot.scale} min={0.1} max={6} step={0.05} onChange={(scale) => arrange({ scale }, 'scale')} />
+        <Slider
+          label={piece.depth < 0 ? 'Distance: in front of the characters' : piece.depth > 0.6 ? 'Distance: far away' : 'Distance: behind the characters'} value={piece.depth} min={-0.6} max={0.95} step={0.05}
+          onChange={(depth) => open.update((p) => updatePiece(p, place.id, piece.id, { depth }), `${piece.id}-depth`)}
+        />
+        <div className="buttons">{pieceActions(about).map(({ label, icon, run }) => <button key={label} onClick={run}><Icon name={icon!} />{label}</button>)}</div>
+      </Section>
+      <ThingSettings {...props} />
+      <footer>
+        <div className="buttons"><button className="danger" onClick={() => commands.deleteEverywhere(element.id)}><Icon name="trash" />Delete everywhere</button></div>
       </footer>
     </Panel>
   );
@@ -268,13 +309,7 @@ function TextSettings({ open, project, element }: For<'text'>) {
   );
 }
 
-function PlaceSettings({ open, project, element, pieceId, scene, commands, onSelect, onError }: For<'place'> & { pieceId?: string }) {
-  const chosen = useRef<HTMLDetailsElement>(null);
-  // Only the settings scroll: on a phone they are below the picture that was just tapped.
-  useEffect(() => {
-    const panel = chosen.current?.closest('.inspector');
-    if (panel && chosen.current && panel.scrollHeight > panel.clientHeight) panel.scrollTop += chosen.current.getBoundingClientRect().top - panel.getBoundingClientRect().top - 60;
-  }, [pieceId]);
+function PlaceSettings({ open, project, element, scene, onSelect, onError }: For<'place'>) {
   const { id, base, pieces } = element;
   const pictures = project.assets.filter((a) => a.kind === 'image');
   const setBase = (next: PlaceElement['base'], merge?: string) => open.update((p) => updateElement(p, id, 'place', (e) => ({ ...e, base: next })), merge && `${id}-${merge}`);
@@ -316,26 +351,20 @@ function PlaceSettings({ open, project, element, pieceId, scene, commands, onSel
         )}
 
       </Section>
-      <Section id="pieces" title="Pieces" note={pieces.length ? String(pieces.length) : 'None'} needed={pieceId !== undefined}>
+      <Section id="pieces" title="Pieces" note={pieces.length ? String(pieces.length) : 'None'}>
         <p className="note">
           {pieces.length === 0 ? 'Add things such as rocks, trees or clouds to build this background up.'
-            : scene.placeId === id ? 'Drag them in the picture. Changes show in every scene set here.' : 'Go to a scene set here to drag them in the picture.'}
+            : scene.placeId === id ? 'Click one here or in the picture, then drag it.' : 'Go to a scene set here to drag them in the picture.'}
         </p>
-        {pieces.map((piece) => {
-          const change = (to: Partial<typeof piece>, merge?: string) => open.update((p) => updatePiece(p, id, piece.id, to), merge && `${piece.id}-${merge}`);
-          const name = nameOf(project, piece.elementId) || 'No name';
-          return (
-            <details key={piece.id} ref={piece.id === pieceId ? chosen : undefined} className="piece" open={piece.id === pieceId} onToggle={(e) => { if (e.currentTarget.open && piece.id !== pieceId) select(piece.id); }}>
-              <summary>{name}</summary>
-              <Toolbar label={`Change ${name}`} actions={quickActions({ open, project, scene, element, pieceId: piece.id, commands })} />
-              <Slider label="Position" value={piece.x} min={-200} max={2120} step={5} onChange={(x) => change({ x }, 'x')} />
-              <Slider label="Height above ground" value={piece.y} min={0} max={900} step={5} onChange={(y) => change({ y }, 'y')} />
-              <Slider label="Size" percent value={piece.scale} min={0.1} max={6} step={0.05} onChange={(scale) => change({ scale }, 'scale')} />
-              <Slider label={piece.depth < 0 ? 'Distance: in front of the characters' : piece.depth > 0.6 ? 'Distance: far away' : 'Distance: behind the characters'} value={piece.depth} min={-0.6} max={0.95} step={0.05} onChange={(depth) => change({ depth }, 'depth')} />
-              <div className="buttons"><button onClick={() => onSelect({ kind: 'element', elementId: piece.elementId })}>Change its drawing or picture</button></div>
-            </details>
-          );
-        })}
+        {pieces.length > 0 && (
+          <ul className="links">
+            {pieces.map((piece) => (
+              <li key={piece.id}>
+                <button onClick={() => select(piece.id)}><Icon name={piece.locked ? 'lock' : 'thing'} /><span>{nameOf(project, piece.elementId) || 'No name'}</span></button>
+              </li>
+            ))}
+          </ul>
+        )}
         {things.length > 0 && (
           <Choice
             label="Add a thing you have" value="" options={[['', 'Choose…'], ...things.map((e): [string, string] => [e.id, e.name || 'No name'])]}

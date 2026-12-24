@@ -1,5 +1,5 @@
 import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
-import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, UsageEntry } from './ai/types';
+import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, TypicalUse, UsageEntry } from './ai/types';
 import type { AiChoice, Asset, MouthShape, Project } from './document/schema';
 
 export interface ProjectSummary {
@@ -55,6 +55,8 @@ export const listModels = (id: string, kind: AiKind) => call<ModelInfo[]>(`/api/
 export const rememberWriter = (choice: AiChoice) => call<object>('/api/ai/last-writer', json('PUT', choice));
 /** Every AI request that may have cost something, or only those for one cartoon. */
 export const loadUsage = (projectId?: string) => call<UsageEntry[]>(`/api/ai/usage${projectId ? `?project=${projectId}` : ''}`);
+/** What requests like this one came to before. */
+export const loadTypical = () => call<TypicalUse>('/api/ai/typical');
 
 const onUsed = new Set<() => void>();
 /** Calls back after each AI request, whether or not it worked. Returns a function that stops it. */

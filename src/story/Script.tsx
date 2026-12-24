@@ -1,10 +1,12 @@
 import { type CSSProperties, useState } from 'react';
 import { Asking, Who } from '../ai/Asking';
+import { ArtButtons, useArtPrices } from '../ai/ArtButtons';
 import { languageName } from '../ai/languages';
+import { thingsToMake } from '../ai/needs';
 import { findItems, writeScript } from '../ai/work';
-import { doubtful, unsupportedNumbers, usedFacts } from '../document/facts';
-import type { Fact, Script, ScriptItem, ScriptPlace, Telling } from '../document/schema';
-import { describePlace, scriptSeconds, setScenePlace, setScript, setStory, speakersIn, spokenLines } from '../document/storyboard';
+import { doubtful, givesAmount, isReal, unsupportedNumbers, usedFacts } from '../document/facts';
+import type { Fact, Project, Script, ScriptItem, ScriptPlace, Telling } from '../document/schema';
+import { describePlace, lengthGap, scriptSeconds, setScenePlace, setScript, setStory, speakersIn, spokenLines } from '../document/storyboard';
 import { newId } from '../document/templates';
 import { Choice, Field } from '../editor/fields';
 import { TELLING_LABELS } from '../editor/labels';
@@ -16,7 +18,7 @@ import { Lines, plural, type StepProps } from './parts';
 type Change = (fn: (s: Script) => Script, merge?: string) => void;
 type ScriptScene = Script['scenes'][number];
 
-export function ScriptStep({ open, project, ai, script, onDone }: StepProps & { script: Script; onDone: () => void }) {
+export function ScriptStep({ open, project, ai, script, onDone, onFacts }: StepProps & { script: Script; onDone: () => void; onFacts: () => void }) {
   const [note, setNote] = useState('');
   const change: Change = (fn, merge) => open.update((p) => setScript(p, fn), merge);
   const changeScene = (id: string, fn: (s: ScriptScene) => ScriptScene, merge?: string) =>
@@ -26,14 +28,36 @@ export function ScriptStep({ open, project, ai, script, onDone }: StepProps & { 
   const speakers = speakersIn(script);
   const people = speakers.map((c): [string, string] => [c.id, c.name]);
   const facts = usedFacts(project);
-  const doubts = doubtful(script, facts);
+  const real = isReal(project);
+  const doubts = facts.length > 0 || real ? doubtful(script, facts) : 0;
+  const { seconds } = project.story!;
+  const gap = lengthGap(script, seconds);
+  const current = Math.round(scriptSeconds(script));
   const telling = project.story!.telling ?? script.telling;
   const rewrite = (wish: string) => writeScript(open, project.languages[0], wish);
   return (
     <div className="step narrow">
       <h1>Read the script</h1>
-      <p className="note">Change anything you like. About {Math.round(scriptSeconds(script))} seconds long, in {languageName(project.languages[0])}.</p>
-      {doubts > 0 && <p className="bad">{plural(doubts, 'line')} {doubts === 1 ? 'has a number' : 'have numbers'} that the facts do not mention. Look for the red notes.</p>}
+      <p className="note">Change anything you like. About {current} seconds long, in {languageName(project.languages[0])}.</p>
+      {gap && (
+        <Asking open={open} task="script" busy="Rewriting the script…">
+          <div className="buttons length">
+            <p><b>About {current} seconds, you asked for {seconds}.</b></p>
+            <button
+              onClick={() => void rewrite(gap === 'short'
+                ? `It is too short: it takes about ${current} seconds and should take about ${seconds}. Keep the lines that are there and add new ones that tell more of the story${facts.length ? ', using facts that are not used yet' : ''}.`
+                : `It is too long: it takes about ${current} seconds and should take about ${seconds}. Leave out what matters least and keep the rest as it is.`)}
+            >
+              <Icon name="ai" />Make it {gap === 'short' ? 'longer' : 'shorter'}
+            </button>
+            <small className="note">One request to the writer.</small>
+          </div>
+        </Asking>
+      )}
+      {doubts > 0 && facts.length === 0 && (
+        <p className="bad">{doubts === 1 ? 'One number has' : 'Some numbers have'} no source, because the script was written without facts. Look for the red notes. <button className="link" onClick={onFacts}>Find the facts first</button></p>
+      )}
+      {doubts > 0 && facts.length > 0 && <p className="bad">{plural(doubts, 'line')} {doubts === 1 ? 'has a number' : 'have numbers'} that the facts do not mention. Look for the red notes.</p>}
       <div className="three">
         <Choice
           label="How it is told" value={telling ?? ''} options={[...(telling ? [] : [['', 'Not said'] as [string, string]]), ...Object.entries(TELLING_LABELS)]}
@@ -109,7 +133,7 @@ export function ScriptStep({ open, project, ai, script, onDone }: StepProps & { 
                   >
                     <Icon name="close" />
                   </button>
-                  <Behind facts={facts} ids={line.facts} text={line.text} />
+                  <Behind project={project} facts={facts} ids={line.facts} text={line.text} />
                 </li>
               );
             })}
@@ -138,7 +162,7 @@ export function ScriptStep({ open, project, ai, script, onDone }: StepProps & { 
       </div>
 
       {script.places && <Places script={script} change={change} />}
-      {script.items ? <Items script={script} items={script.items} facts={facts} change={change} />
+      {script.items ? <Items open={open} project={project} ai={ai} script={script} items={script.items} facts={facts} change={change} />
         : <section className="script-items"><h2>Things, pictures and words on screen</h2><FindThings open={open} project={project} ai={ai} /></section>}
 
       <Asking open={open} task="script" busy="Rewriting the script…">
@@ -159,8 +183,12 @@ export function ScriptStep({ open, project, ai, script, onDone }: StepProps & { 
 }
 
 /** The facts a line rests on, and a warning when a number in it is in none of them. */
-function Behind({ facts, ids, text }: { facts: Fact[]; ids: string[] | undefined; text: string }) {
-  if (facts.length === 0) return null;
+function Behind({ project, facts, ids, text }: { project: Project; facts: Fact[]; ids: string[] | undefined; text: string }) {
+  if (facts.length === 0) {
+    // The user has said that it is made up.
+    if (project.story?.real === false || !givesAmount(text)) return null;
+    return <div className="behind"><small className={isReal(project) ? 'bad' : ''}>No source for this{isReal(project) ? '. Check the number, or change the words.' : ', which is fine if it is made up.'}</small></div>;
+  }
   const used = facts.filter((f) => ids?.includes(f.id));
   const doubts = unsupportedNumbers(text, ids, facts);
   if (used.length === 0 && doubts.length === 0) return null;
@@ -187,8 +215,10 @@ export function FindThings({ open, project, ai }: StepProps) {
 
 const KIND_NOTES = { thing: 'A thing in the scene', picture: 'A picture that fills the frame', text: 'Words on screen' } as const;
 
-function Items({ script, items, facts, change }: { script: Script; items: ScriptItem[]; facts: Fact[]; change: Change }) {
+function Items({ open, project, ai, script, items, facts, change }: StepProps & { script: Script; items: ScriptItem[]; facts: Fact[]; change: Change }) {
   const edit = (id: string, to: Partial<ScriptItem>, merge?: string) => change((s) => ({ ...s, items: s.items?.map((x) => (x.id === id ? { ...x, ...to } : x)) }), merge && `${id}-${merge}`);
+  const prices = useArtPrices(project, ai);
+  const waiting = thingsToMake(project);
   const add = (kind: ScriptItem['kind']) => change((s) => ({
     ...s,
     items: [...s.items ?? [], { id: newId(), kind, name: '', about: '', scenes: s.scenes.length === 1 ? [s.scenes[0].id] : [], ...(kind === 'thing' ? { height: 0.5 } : kind === 'text' ? { style: 'title' as const } : {}) }],
@@ -198,7 +228,9 @@ function Items({ script, items, facts, change }: { script: Script; items: Script
       <h2>Things, pictures and words on screen</h2>
       <p className="note">What we see besides people and places. Each thing and picture is made once, with one request, and can be used in every scene. Words cost nothing.</p>
       <ul>
-        {items.map((x) => (
+        {items.map((x) => {
+          const thing = waiting.find((t) => t.id === x.id);
+          return (
           <li key={x.id}>
             <span title={KIND_NOTES[x.kind]}><Icon name={KINDS[x.kind].icon} /></span>
             <div>
@@ -224,12 +256,14 @@ function Items({ script, items, facts, change }: { script: Script; items: Script
                     % of an adult
                   </label>
                 )}
+                {thing && <ArtButtons open={open} thing={thing} prices={prices} />}
               </div>
-              {(x.kind === 'text' || !!x.facts?.length) && <Behind facts={facts} ids={x.facts} text={x.kind === 'text' ? x.name : ''} />}
+              {(x.kind === 'text' || !!x.facts?.length) && <Behind project={project} facts={facts} ids={x.facts} text={x.kind === 'text' ? x.name : ''} />}
             </div>
             <button className="quiet" aria-label={`Delete ${x.name || 'this'}`} title="Delete" onClick={() => change((s) => ({ ...s, items: s.items?.filter((y) => y.id !== x.id) }))}><Icon name="close" /></button>
           </li>
-        ))}
+          );
+        })}
       </ul>
       <div className="buttons">
         {(['thing', 'picture', 'text'] as const).map((kind) => (

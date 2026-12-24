@@ -134,6 +134,11 @@ describe('suggestions', () => {
   it('estimates only what has a price', () => {
     expect(costOf('background', needs, model('x', { rates: { picture: 0.04 } }))).toBeCloseTo(0.08);
     expect(costOf('voice', { ...needs, languages: ['en', 'si'] }, model('x', { rates: { character: 0.0001 } }))).toBeCloseTo(0.072);
+    // What requests really came to counts more than the list, except for voices, which go by length.
+    expect(costOf('background', needs, model('x', { rates: { picture: 0.04 } }), 0.1)).toBeCloseTo(0.2);
+    expect(costOf('drawer', { ...needs, drawn: 3 }, model('x'), 0.08)).toBeCloseTo(0.24);
+    expect(costOf('voice', needs, model('x', { rates: { character: 0.0001 } }), 5)).toBeCloseTo(0.036);
+    expect(costOf('drawer', needs, model('x', { free: true }), 5)).toBe(0);
     expect(costOf('writer', needs, model('x', { rates: { input: 1 } }))).toBeNull();
     for (const job of AI_JOBS) expect(costOf(job, needs, model('x'))).toBeNull();
     expect(costOf('translator', needs, model('x', { rates: rate(1) }))).toBe(0);

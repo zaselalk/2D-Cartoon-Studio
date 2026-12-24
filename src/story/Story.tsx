@@ -86,7 +86,7 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
         />
       )}
       {ai && at === atStep('facts') && <FactsStep {...step} language={language} onDone={() => go('script')} />}
-      {ai && at === atStep('script') && story.script && <ScriptStep {...step} script={story.script} onDone={() => {
+      {ai && at === atStep('script') && story.script && <ScriptStep {...step} script={story.script} onFacts={() => go('facts')} onDone={() => {
         if (story.step === 'script') open.update((p) => setStory(p, { step: 'models' }));
         go('models');
       }} />}

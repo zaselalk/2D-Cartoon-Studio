@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApi } from '../server/index';
 import { demo } from '../server/providers/demo';
+import { typicalUse } from '../server/usage';
 import { googleAiStudio } from '../server/providers/google';
 import { wavFromPcm } from '../server/providers/media';
 import { openAiCompatible } from '../server/providers/openaiCompatible';
@@ -53,6 +54,18 @@ describe('adding up', () => {
   });
   it('shows small amounts as more than nothing', () => {
     expect([0, 0.00002, 0.0012, 0.25, 3].map(exactDollars)).toEqual(['$0.00', '$0.00002', '$0.0012', '$0.25', '$3.00']);
+  });
+});
+
+describe('what a request usually costs', () => {
+  it('is the middle of at least three that worked', () => {
+    const drawing = (usd: number | null, more: Partial<UsageEntry> = {}) => entry({ job: 'drawer', usd, ...more });
+    expect(typicalUse([drawing(1), drawing(2)]).drawer).toEqual({});
+    expect(typicalUse([drawing(1), drawing(9), drawing(2), drawing(null), drawing(50, { ended: 'failed' })]).drawer).toEqual({ m: 2 });
+    expect(typicalUse([1, 2, 3, 40].map((usd) => drawing(usd))).drawer).toEqual({ m: 2.5 });
+    expect(typicalUse([2, 2, 2].map((usd) => entry({ job: 'background', usd, used: { pictures: 2 } }))).background).toEqual({ m: 1 });
+    // A long line costs more than a short one, so the price of one says nothing.
+    expect(typicalUse([entry(), entry(), entry()])).toEqual({});
   });
 });
 

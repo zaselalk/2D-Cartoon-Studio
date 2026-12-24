@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addClip, addElement, addPiece, addScene, changePieceHere, movePiece, positionAt, removeElement, removePiece, setPosition, trimClip, updateElement, updatePiece, updateScene,
+  addClip, addElement, addPiece, addScene, arrangePiece, changePieceHere, copyPiece, positionAt, removeElement, removePiece, setPieceOwn, setPosition, sharePiece, trimClip, updateElement, updatePiece, updateScene,
 } from '../src/document/edit';
+import { selectIn } from '../src/editor/selection';
 import { layoutProject } from '../src/document/layout';
 import { isOutdated, migrate } from '../src/document/migrate';
 import { type Clip, type Project, projectSchema, SHAPE_KEYS } from '../src/document/schema';
@@ -145,7 +146,7 @@ describe('places built from things', () => {
     evaluate(p, layoutProject(p).scenes[scene].start + 1).elements.filter((e): e is ThingPose => e.kind === 'thing' && e.piece);
 
   it('draws far pieces first and changes them in every scene', () => {
-    const p = valid(movePiece(built(), 'hill', 'far', { x: 500, y: 60 }));
+    const p = valid(arrangePiece(built(), 'hill', s0, 'far', { x: 500, y: 60 }));
     for (const scene of [0, 1]) expect(pieces(p, scene)).toMatchObject([{ id: 'far', layer: 'far', x: 500, y: 890 - 60 - 48 }, { id: 'near', layer: 'near', y: 890 + 52 }]);
   });
 
@@ -156,6 +157,38 @@ describe('places built from things', () => {
     expect(addScene(p, s0).scenes[1].pieces).toEqual(p.scenes[0].pieces);
     p = changePieceHere(changePieceHere(p, s0, 'far', null), s0, 'near', null);
     expect('pieces' in p.scenes[0]).toBe(false);
+  });
+
+  it('can be moved in every scene or only in one', () => {
+    const at = (p: Project, scene: number) => { const { x, height } = pieces(p, scene).find((e) => e.id === 'far')!; return [x, height]; };
+    const start = arrangePiece(built(), 'hill', s0, 'far', { x: 500 });
+    const piece = (p: Project) => elementsOf(p, 'place').at(-1)!.pieces[0];
+    let p = setPieceOwn(start, start.scenes[0], piece(start), true);
+    expect(at(p, 0)).toEqual(at(start, 0));
+    p = valid(arrangePiece(p, 'hill', s0, 'far', { x: 700, scale: 2 }));
+    expect([at(p, 0)[0], at(p, 1)[0], at(p, 0)[1] / at(p, 1)[1]]).toEqual([700, 500, 2]);
+    // Back to how the others have it, or the others like this one.
+    expect(at(setPieceOwn(p, p.scenes[0], piece(p), false), 0)).toEqual(at(p, 1));
+    const shared = valid(sharePiece(p, p.scenes[0], piece(p)));
+    expect(at(shared, 1)).toEqual(at(p, 0));
+    expect('pieces' in shared.scenes[0]).toBe(false);
+  });
+
+  it('can be there twice, and locked', () => {
+    const p = valid(copyPiece(updatePiece(built(), 'hill', 'far', { locked: true }), 'hill', 'far', 'twin'));
+    const [far, twin] = elementsOf(p, 'place').at(-1)!.pieces;
+    expect([twin.id, twin.elementId, twin.locked]).toEqual(['twin', far.elementId, undefined]);
+    expect(Math.abs(twin.x - far.x)).toBeGreaterThan(50);
+    expect(copyPiece(p, 'hill', 'nothing')).toBe(p);
+    // Beside where it is seen, also when this scene has it somewhere else.
+    const moved = changePieceHere(built(), s0, 'far', { y: 200, scale: 2 });
+    expect(elementsOf(valid(copyPiece(moved, 'hill', 'far', 'twin', moved.scenes[0])), 'place').at(-1)!.pieces[1]).toMatchObject({ id: 'twin', y: 200, scale: 2 });
+  });
+
+  it('is what a click on a background thing selects', () => {
+    const p = built();
+    expect(selectIn(p, { ...p.scenes[1], placed: [] }, 'rock')).toEqual({ kind: 'element', elementId: 'hill', pieceId: 'far' });
+    expect(selectIn(p, p.scenes[0], 'rock')).toEqual({ kind: 'element', elementId: 'rock' });
   });
 
   it('forgets pieces that are gone, and keeps a place that is in use', () => {

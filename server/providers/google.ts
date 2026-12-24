@@ -72,6 +72,7 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
     const studio = new Set(STUDIO_VOICES.map((v) => v.id));
     const describe = (v: any): VoiceInfo => ({
       id: v.id, name: v.display_name || v.id, note: [v.gender, v.accent, v.language_code, v.persona].flat().filter(Boolean).join(', '),
+      ...(typeof [v.language_code].flat()[0] === 'string' ? { language: [v.language_code].flat()[0] } : {}),
     });
     const usable = listed.filter((v) => typeof v?.id === 'string' && !studio.has(v.id));
     return [

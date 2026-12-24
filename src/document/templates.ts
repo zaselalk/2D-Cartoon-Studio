@@ -46,6 +46,8 @@ export interface NewProjectOptions {
 }
 
 export const UNTITLED = 'Untitled cartoon';
+/** What a line says until its words are written. */
+export const NEW_LINE = 'New line';
 
 function emptyProject(options: NewProjectOptions): Project {
   const street = makePlace('street');

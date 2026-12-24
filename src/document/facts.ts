@@ -4,9 +4,18 @@ import type { Fact, Project, Script } from './schema';
 import { newId } from './templates';
 
 const REAL = /\b(histor(y|ic|ical)|true story|real[- ]life|documentary|biograph(y|ical)|facts? about|explain(s|ed|ing)?|how (do|does|did) |who (was|were|invented|built)|why (do|does|did) |ancient|century|centuries|empires?|civili[sz]ations?|world war|discovery of|invention of|science of|\d{1,4} ?(bc|bce|ad|ce))\b/i;
+/** Advice and knowledge people may act on, which is where a wrong number does the most harm. */
+const MATTERS = new RegExp(`\\b(${[
+  'advice', 'tips (for|on|about)', 'benefits? of', 'dangers? of', 'risks? of', '(good|bad) for (you|your|us|our)', 'how to',
+  'health(y|care)?', 'medic(al|ine|ines|ation)', 'diseases?', 'illness(es)?', 'symptoms?', 'diabetes', 'cholesterol', 'blood pressure', 'cancer', 'vaccin\\w+', 'mental health',
+  'nutrition(al)?', 'calories', 'vitamins?', 'diets?', 'too much (sugar|salt|fat|coffee|alcohol|screen time)', 'food (safety|poisoning)',
+  'physics', 'chemistry', 'biology', 'climate', 'global warming', 'solar system', 'gravity', 'photosynthesis', 'dinosaurs?', 'evolution',
+  'invest(ing|ments?)', 'inflation', 'tax(es)?', 'mortgages?', 'loans?', 'interest rates?', 'sav(e|ing) money', 'stock market',
+  'laws', '(the|new|by|traffic|labou?r) law', 'legal(ly)?', 'illegal(ly)?', 'constitution', 'human rights',
+].join('|')})\\b`, 'i');
 
 /** Whether an idea sounds as if it is about something real. Only a guess, which the user can change. */
-export const soundsReal = (idea: string): boolean => REAL.test(`${idea} `);
+export const soundsReal = (idea: string): boolean => REAL.test(`${idea} `) || MATTERS.test(idea);
 
 export const isReal = (p: Project): boolean => !!p.story && (p.story.real ?? soundsReal(p.brief));
 
@@ -38,7 +47,14 @@ export function unsupportedNumbers(text: string, factIds: string[] | undefined, 
   return [...new Set(numbersIn(text))].filter((n) => !known.has(n));
 }
 
-/** Lines and words on screen whose numbers cannot be traced to a fact. */
-export const doubtful = (script: Script, facts: Fact[]): number => (facts.length === 0 ? 0 : [
+const AMOUNT = /\d|\b(ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|[mb]illions?|percent|per cent)\b/i;
+/** Whether some words give an amount, in digits or spelled out. Small ones, as in "one day", claim nothing. */
+export const givesAmount = (text: string): boolean => AMOUNT.test(text.normalize('NFKC'));
+
+/** Whatever is said or shown in words. */
+const wordsIn = (script: Script): { text: string; facts?: string[] }[] => [
   ...script.scenes.flatMap((s) => s.lines), ...(script.items ?? []).filter((x) => x.kind === 'text').map((x) => ({ text: x.name, facts: x.facts })),
-].filter((x) => unsupportedNumbers(x.text, x.facts, facts).length > 0).length);
+];
+/** Lines and words on screen whose numbers cannot be traced to a fact. Without any facts, all that give an amount. */
+export const doubtful = (script: Script, facts: Fact[]): number =>
+  wordsIn(script).filter((x) => (facts.length === 0 ? givesAmount(x.text) : unsupportedNumbers(x.text, x.facts, facts).length > 0)).length;

@@ -390,7 +390,7 @@ describe('Google AI Studio', () => {
     const [current, older] = await models('speech');
     expect(current.voices).toHaveLength(32);
     expect(current.voices[0]).toEqual({ id: 'voice_1', name: 'Ogre', note: 'Your own voice' });
-    expect(current.voices.at(-1)).toEqual({ id: 'lib-1', name: 'Nora', note: 'female, en-GB' });
+    expect(current.voices.at(-1)).toEqual({ id: 'lib-1', name: 'Nora', note: 'female, en-GB', language: 'en-GB' });
     expect(older.voices).toHaveLength(30);
   });
 

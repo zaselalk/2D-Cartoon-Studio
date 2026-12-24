@@ -52,7 +52,7 @@ export interface Rates {
 /** Published test results. `thinking` is out of 100 (Artificial Analysis); the others are Elo ratings (Design Arena). */
 export interface Scores { thinking?: number; svg?: number; picture?: number; voice?: number }
 
-export interface VoiceInfo { id: string; name?: string; note?: string }
+export interface VoiceInfo { id: string; name?: string; note?: string; /** The one it is made for, as a code such as "en-GB". Missing when it suits any, or when that is not known. */ language?: string }
 
 export interface ModelInfo {
   id: string;
@@ -133,6 +133,9 @@ export interface UsageEntry extends Price {
   /** Did not give a usable answer, or was stopped, but may still have been charged. */
   ended?: 'failed' | 'cancelled';
 }
+
+/** What one request usually came to, in dollars, by job and then by model. Only for those asked often enough to tell. */
+export type TypicalUse = Record<string, Record<string, number>>;
 
 /** The outcome of one request. */
 export type AiResult = Price & (

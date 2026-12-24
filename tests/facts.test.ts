@@ -4,7 +4,7 @@ import { demoThing } from '../server/providers/demoPictures';
 import type { AdditionsReply, FactsReply, ItemsReply, ScriptReply, StoryboardReply } from '../src/ai/replies';
 import { needsOf } from '../src/ai/needs';
 import { missingItems } from '../src/ai/work';
-import { doubtful, factsFrom, isReal, numbersIn, soundsReal, unsupportedNumbers, usedFacts } from '../src/document/facts';
+import { doubtful, factsFrom, givesAmount, isReal, numbersIn, soundsReal, unsupportedNumbers, usedFacts } from '../src/document/facts';
 import { trimClip } from '../src/document/edit';
 import { layoutProject } from '../src/document/layout';
 import { type Project, projectSchema } from '../src/document/schema';
@@ -44,8 +44,17 @@ describe('facts', () => {
   it('are only suggested for ideas about something real', () => {
     expect(['The history of Sigiriya', 'How do volcanoes work?', 'Kashyapa, king in 477 CE'].map(soundsReal)).toEqual([true, true, true]);
     expect(soundsReal('A girl builds a robot that can only tell the truth')).toBe(false);
+    expect(['A doctor at a hospital advice about sugar', 'Too much salt', 'Is butter good for you?', 'Inflation for kids', 'The new law on scooters', 'Why gravity pulls'].every(soundsReal)).toBe(true);
+    expect(['My mother-in-law and the robot', 'A lawn mower falls in love', 'Two friends share a cake'].some(soundsReal)).toBe(false);
     const p = asked();
     expect([isReal(p), isReal(setStory(p, { real: false }))]).toEqual([true, false]);
+  });
+
+  it('are missed where a number is claimed without any', () => {
+    expect(['10 spoons', 'It holds ten whole spoonfuls.', 'Half a million people'].every(givesAmount)).toBe(true);
+    expect(['One day, two friends met.', 'Someone often listens.'].some(givesAmount)).toBe(false);
+    const { script } = scripted(asked()).story!;
+    expect(doubtful(script!, [])).toBeGreaterThan(0);
   });
 
   it('keep their source, and say when there is none', () => {

@@ -473,13 +473,57 @@ export function addNewPiece(p: Project, placeId: string, change: Partial<Element
 export const updatePiece = (p: Project, placeId: string, pieceId: string, change: Partial<Piece>): Project =>
   updateElement(p, placeId, 'place', (e) => ({ ...e, pieces: e.pieces.map((x) => (x.id === pieceId ? { ...x, ...change } : x)) }));
 
+/** Another of the same thing in the same place, beside where the first is in a scene. */
+export function copyPiece(p: Project, placeId: string, pieceId: string, id = newId(), scene?: Scene): Project {
+  return updateElement(p, placeId, 'place', (e) => {
+    const original = e.pieces.find((x) => x.id === pieceId);
+    if (!original) return e;
+    const { locked: _, ...rest } = original;
+    const { own: __, ...spot } = scene?.placeId === placeId ? pieceIn(scene, original) : { ...original, own: false };
+    const piece = { ...rest, x: spot.x, y: spot.y, scale: spot.scale };
+    const [min, max] = STAGE_RANGE[p.shape];
+    const step = Math.max(60, Math.min(halfWidth(p, findElement(p, piece.elementId), piece.scale) * 2.1, (max - min) / 2)) * (piece.x > (min + max) / 2 ? -1 : 1);
+    return { ...e, pieces: e.pieces.toSpliced(e.pieces.findIndex((x) => x.id === pieceId) + 1, 0, { ...piece, id, x: within(piece.x + step, WORLD.x) }) };
+  });
+}
+
 export function removePiece(p: Project, placeId: string, pieceId: string): Project {
   const next = updateElement(p, placeId, 'place', (e) => ({ ...e, pieces: e.pieces.filter((x) => x.id !== pieceId) }));
   return next.scenes.filter((s) => s.pieces?.[pieceId]).reduce((x, s) => changePieceHere(x, s.id, pieceId, null), next);
 }
 
-export const movePiece = (p: Project, placeId: string, pieceId: string, to: Position): Project =>
-  updatePiece(p, placeId, pieceId, { x: within(to.x, WORLD.x), y: within(to.y, WORLD.y) });
+/** Where a piece is and how large, in one scene, and whether that scene has it that way for itself. */
+export function pieceIn(scene: Scene, piece: Piece): Position & { scale: number; own: boolean } {
+  const here = scene.pieces?.[piece.id];
+  return { x: here?.x ?? piece.x, y: here?.y ?? piece.y, scale: here?.scale ?? piece.scale, own: here?.x !== undefined || here?.y !== undefined || here?.scale !== undefined };
+}
+
+/** Moves or resizes a piece: in every scene set in the place, or only in this one if it already goes its own way here. */
+export function arrangePiece(p: Project, placeId: string, sceneId: string, pieceId: string, to: Partial<Position & { scale: number }>): Project {
+  const scene = findScene(p, sceneId);
+  const place = findElement(p, placeId);
+  const piece = place?.kind === 'place' ? place.pieces.find((x) => x.id === pieceId) : undefined;
+  if (!piece) return p;
+  const change = {
+    ...(to.x === undefined ? {} : { x: within(to.x, WORLD.x) }), ...(to.y === undefined ? {} : { y: within(to.y, WORLD.y) }), ...(to.scale === undefined ? {} : { scale: clampScale(to.scale) }),
+  };
+  return scene?.placeId === placeId && pieceIn(scene, piece).own ? changePieceHere(p, sceneId, pieceId, change) : updatePiece(p, placeId, pieceId, change);
+}
+
+/** Lets a piece go its own way in one scene from where it is now, or puts it back as it is in the others. */
+export function setPieceOwn(p: Project, scene: Scene, piece: Piece, own: boolean): Project {
+  const { own: before, ...now } = pieceIn(scene, piece);
+  if (before === own) return p;
+  if (own) return changePieceHere(p, scene.id, piece.id, now);
+  const back = changePieceHere(p, scene.id, piece.id, null);
+  return scene.pieces?.[piece.id]?.hidden ? changePieceHere(back, scene.id, piece.id, { hidden: true }) : back;
+}
+
+/** Makes how a piece is in one scene count for every scene set in the place. */
+export function sharePiece(p: Project, scene: Scene, piece: Piece): Project {
+  const { x, y, scale } = pieceIn(scene, piece);
+  return setPieceOwn(updatePiece(p, scene.placeId, piece.id, { x, y, scale }), scene, piece, false);
+}
 
 /** Gives a scene another background. What it changed about the old one's pieces no longer means anything. */
 export const setPlace = (p: Project, sceneId: string, placeId: string): Project =>

@@ -5,7 +5,7 @@ import { useAi } from '../ai/store';
 import { useTask } from '../ai/tasks';
 import { changeScene, make, MAKE, sceneTask } from '../ai/work';
 import {
-  addAsset, anchorClip, canFollow, changePieceHere, findClip, findScene, isTakeStale, moveClip, patchClip, positionAt, setLineText, setPlace, STAGE_RANGE, trimClip, updateScene,
+  addAsset, anchorClip, canFollow, changePieceHere, findClip, findScene, isTakeStale, moveClip, patchClip, pieceIn, positionAt, setLineText, setPlace, STAGE_RANGE, trimClip, updateScene,
 } from '../document/edit';
 import { layoutProject, layoutScene } from '../document/layout';
 import { type Asset, type ClipOf, MOUTH_SHAPES, type PlaceElement, type Project, type Scene } from '../document/schema';
@@ -354,7 +354,7 @@ function PiecesHere({ open, project, scene, place }: { open: OpenProject; projec
       <p className="note">These changes show in this scene only.</p>
       {place.pieces.map((piece) => {
         const here = scene.pieces?.[piece.id];
-        const moved = here?.x !== undefined || here?.y !== undefined;
+        const moved = pieceIn(scene, piece).own;
         const change = (to: NonNullable<typeof here>, merge?: string) =>
           open.update((p) => changePieceHere(p, scene.id, piece.id, to), merge && `${scene.id}-${piece.id}-${merge}`);
         return (

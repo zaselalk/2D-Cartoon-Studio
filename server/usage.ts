@@ -5,7 +5,7 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import type { UsageEntry } from '../src/ai/types.ts';
+import type { TypicalUse, UsageEntry } from '../src/ai/types.ts';
 
 const amount = z.number().min(0).optional();
 const entrySchema = z.object({
@@ -15,6 +15,30 @@ const entrySchema = z.object({
   used: z.object({ input: amount, output: amount, thinking: amount, cached: amount, pictures: amount, seconds: amount, characters: amount }).optional(),
   ended: z.enum(['failed', 'cancelled']).optional(),
 });
+
+/** Fewer requests than this say little about the next one. */
+const ENOUGH = 3;
+
+/**
+ * The middle price of earlier requests, which one unusual answer does not change the way it would
+ * an average. Voices are left out: what they cost depends on how long the line is.
+ */
+export function typicalUse(entries: UsageEntry[]): TypicalUse {
+  const prices = new Map<string, Map<string, number[]>>();
+  for (const { job, model, usd, used, ended } of entries) {
+    if (usd === null || ended || job === 'voice') continue;
+    const models = prices.get(job) ?? new Map<string, number[]>();
+    prices.set(job, models.set(model, [...models.get(model) ?? [], usd / Math.max(1, used?.pictures ?? 1)]));
+  }
+  const middle = (all: number[]) => {
+    const sorted = all.toSorted((a, b) => a - b);
+    const half = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
+  };
+  return Object.fromEntries([...prices].map(([job, models]) => [
+    job, Object.fromEntries([...models].filter(([, all]) => all.length >= ENOUGH).map(([model, all]) => [model, middle(all)])),
+  ]));
+}
 
 export class UsageLog {
   private readonly folder: string;

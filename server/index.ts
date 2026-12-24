@@ -13,7 +13,7 @@ import { ProjectStore } from './projects.ts';
 import { defaultProviders } from './providers/index.ts';
 import { SettingsStore } from './settings.ts';
 import { runStory } from './story.ts';
-import { UsageLog } from './usage.ts';
+import { typicalUse, UsageLog } from './usage.ts';
 
 const JSON_LIMIT = 20e6;
 const ASSET_LIMIT = 100e6;
@@ -91,6 +91,8 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
         return settings.rememberWriter(await readJson(req));
       case 'GET usage':
         return listUsage(query.get('project'));
+      case 'GET typical':
+        return typicalUse(await listUsage(null));
       case 'POST story': {
         const id = query.get('project');
         // Throwaway cartoons are not on disk. They may use AI too, but have no name to note.

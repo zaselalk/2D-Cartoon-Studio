@@ -11,7 +11,12 @@ import type { ConnectionInfo, ModelInfo, Scores } from './types';
 export const AIMS = { value: 'Good value', quality: 'Best quality', cost: 'Lowest cost' } as const;
 export type Aim = keyof typeof AIMS;
 
-export interface Offer { connection: ConnectionInfo; model: ModelInfo }
+export interface Offer {
+  connection: ConnectionInfo;
+  model: ModelInfo;
+  /** What one request for a job came to before, in dollars. */
+  usual?: Partial<Record<AiJob, number>>;
+}
 export interface Suggestion {
   choice: AiChoice;
   /** Reasons for it, and things to be aware of. */
@@ -91,6 +96,8 @@ export function fitOf(job: AiJob, needs: Needs, m: ModelInfo, today = Date.now()
 
 /** Tokens a model may spend thinking before it answers. Real use varies a lot, so costs are only ever "about". */
 const THINKING = 3000;
+/** Planning where everything goes takes more of it than writing does, and drawing with numbers most of all. */
+const HARDER: Partial<Record<AiJob, number>> = { director: 4000, drawer: 8000 };
 
 /** Text read and written for one whole cartoon, in tokens. */
 function textFor(job: AiJob, n: Needs): { requests: number; read: number; written: number } | null {
@@ -102,16 +109,18 @@ function textFor(job: AiJob, n: Needs): { requests: number; read: number; writte
     case 'director': return { requests: 1, read: 2500 + words, written: 400 * n.scenes + 150 * n.lines };
     // Scripts such as Sinhala and Tamil take several tokens a word.
     case 'translator': return { requests: n.languages.length - 1, read: 500 + words * 2, written: words * 4 };
-    case 'drawer': return { requests: n.drawn, read: 500, written: 2500 };
+    case 'drawer': return { requests: n.drawn, read: 1200, written: 2500 };
     default: return null;
   }
 }
 
-export function costOf(job: AiJob, n: Needs, m: ModelInfo): number | null {
+/** `usual` is what one request came to before, which tells more than any list of prices. */
+export function costOf(job: AiJob, n: Needs, m: ModelInfo, usual?: number): number | null {
   if (m.free) return 0;
   const r = m.rates ?? {};
   const text = textFor(job, n);
-  if (text) return r.input === undefined || r.output === undefined ? null : text.requests * (text.read * r.input + (text.written + THINKING) * r.output);
+  if (usual !== undefined && job !== 'voice') return usual * (text ? text.requests : job === 'background' ? n.places : n.painted);
+  if (text) return r.input === undefined || r.output === undefined ? null : text.requests * (text.read * r.input + (text.written + (HARDER[job] ?? THINKING)) * r.output);
   if (job === 'voice') {
     const each = r.second !== undefined ? n.spoken * r.second + (n.letters / 4) * (r.input ?? 0) : r.character !== undefined ? n.letters * r.character : null;
     return each === null ? null : each * n.languages.length;
@@ -119,9 +128,9 @@ export function costOf(job: AiJob, n: Needs, m: ModelInfo): number | null {
   return r.picture === undefined ? null : r.picture * (job === 'background' ? n.places : n.painted);
 }
 /** The same for one of whatever is needed, so that models can be compared when nothing is needed yet. */
-const unitCost = (job: AiJob, n: Needs, m: ModelInfo) => costOf(job, {
+export const unitCost = (job: AiJob, n: Needs, { model, usual }: Offer) => costOf(job, {
   ...n, languages: [n.languages[0], n.languages[1] ?? 'en'], letters: Math.max(400, n.letters), spoken: Math.max(30, n.spoken), real: true, places: 1, painted: 1, drawn: 1,
-}, m);
+}, model, usual?.[job]);
 
 // --- Ranking -----------------------------------------------------------------
 
@@ -138,7 +147,7 @@ const LEVELS: Candidate['level'][] = ['best', 'fair', 'unrated', 'weak'];
 /** Every real model for a job, the most promising first. Those that cannot do it come last, with the reason. */
 export function rank(job: AiJob, needs: Needs, offers: Offer[]): Candidate[] {
   const { key, near, enough } = MEASURES[job];
-  const judged = offers.filter((o) => !o.connection.builtIn).map((offer) => ({ offer, usd: unitCost(job, needs, offer.model), ...fitOf(job, needs, offer.model) }));
+  const judged = offers.filter((o) => !o.connection.builtIn).map((offer) => ({ offer, usd: unitCost(job, needs, offer), ...fitOf(job, needs, offer.model) }));
   const scoreOf = (x: { offer: Offer }) => x.offer.model.scores?.[key];
   const best = Math.max(...judged.filter((x) => x.cannot.length === 0).map((x) => scoreOf(x) ?? -Infinity));
   return judged.map(({ offer, usd, cannot, beware }): Candidate => {
@@ -167,7 +176,7 @@ export function suggest(job: AiJob, needs: Needs, offers: Offer[], aim: Aim): Su
   const real = offers.filter((o) => !o.connection.builtIn);
   const kind = { text: 'write text', speech: 'speak', image: 'make pictures' }[JOB_KINDS[job]];
   if (real.length === 0) return `None of your services lists a model that can ${kind}.`;
-  const judged = real.map((offer) => ({ offer, fit: fitOf(job, needs, offer.model), cost: unitCost(job, needs, offer.model) }));
+  const judged = real.map((offer) => ({ offer, fit: fitOf(job, needs, offer.model), cost: unitCost(job, needs, offer) }));
   const able = judged.filter((x) => x.fit.cannot.length === 0);
   if (able.length === 0) {
     const reasons = [...new Set(judged.flatMap((x) => x.fit.cannot))];
@@ -200,13 +209,13 @@ export function suggest(job: AiJob, needs: Needs, offers: Offer[], aim: Aim): Su
     why.push('The cheapest one that can do the job');
     beware.push('Not rated: no test results are known, so try it first.');
   }
-  const { connection, model } = pick.offer;
+  const { connection, model, usual } = pick.offer;
   const voice = job === 'voice' ? model.voices?.[0]?.id : undefined;
   return {
     choice: { connection: connection.id, model: model.id, ...(voice ? { voice } : {}) },
     why: [...why, ...pick.fit.good],
     beware: [...beware, ...pick.fit.beware],
-    usd: costOf(job, needs, model),
+    usd: costOf(job, needs, model, usual?.[job]),
     free: !!model.free,
   };
 }

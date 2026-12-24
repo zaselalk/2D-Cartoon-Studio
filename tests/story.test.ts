@@ -7,13 +7,14 @@ import { setLineText, updateElement, updateScene } from '../src/document/edit';
 import { elementsOf, findElement } from '../src/elements';
 import { layoutProject } from '../src/document/layout';
 import { type ClipOf, type Project, projectSchema } from '../src/document/schema';
-import { applyScene, applyScript, applyStoryboard, describeScene, plainScript, setScript } from '../src/document/storyboard';
+import { applyScene, applyScript, applyStoryboard, describeScene, lengthGap, plainScript, scriptSeconds, setScript } from '../src/document/storyboard';
 import {
   addLanguage, allLines, applyTranslation, editMouth, linesToTranslate, linesToVoice, moveMouth, placesOf, referencePicture, removeLanguage, setPainting, setTake,
   shapeAt, showLanguage, splitMouth,
 } from '../src/document/takes';
 import { starterProject, storyProject } from '../src/document/templates';
-import { evaluate } from '../src/evaluate';
+import { evaluate, wideWidth } from '../src/evaluate';
+import type { ThingPose } from '../src/elements/thing';
 
 const OPTIONS = { name: 'Untitled cartoon', shape: 'vertical', resolution: 1080 } as const;
 const SCRIPT = demoStory('script', { topic: 'A robot', facts: [] }) as ScriptReply;
@@ -86,6 +87,28 @@ describe('storyboard', () => {
     const start = evaluate(p, 0);
     expect(start.camera.x).toBeCloseTo(960, 0);
     expect(evaluate(p, 2.5).characters[0].x).toBeGreaterThan(660);
+  });
+
+  it('keeps things whole in the picture, however far to the side they go', () => {
+    for (const shape of ['vertical', 'widescreen', 'square'] as const) {
+      const item = { id: 'bowl', kind: 'thing' as const, name: 'Bowl', about: 'White', height: 0.3, scenes: [] };
+      const start = setScript(scripted({ ...storyProject({ ...OPTIONS, shape }) }), (s) => ({ ...s, items: [item] }));
+      const p = usable(staged(start, ({ scenes: [s] }) => {
+        s.cast = [{ character: 'Pip', place: 'far left', facing: 'right' }];
+        s.actions = [];
+        s.shows = [{ item: item.name, line: 1, delay: 0, until: null, enter: 'none', exit: 'none', place: 'far right', facing: null, lift: null, size: 2, front: null, position: null, motion: null }];
+        s.moves = [];
+      }));
+      const { camera, elements } = evaluate(p, 0);
+      const thing = elements.find((e) => e.kind === 'thing' && e.elementId === item.id) as ThingPose;
+      expect(thing.x + thing.width / 2, shape).toBeLessThanOrEqual(camera.x + wideWidth(shape) / 2 + 1);
+    }
+  });
+
+  it('knows a script that came out too short', () => {
+    const { script } = scripted().story!;
+    const seconds = scriptSeconds(script!);
+    expect([seconds * 1.5, seconds, seconds / 1.5].map((s) => lengthGap(script!, s))).toEqual(['short', null, 'long']);
   });
 
   it('survives directions that make little sense', () => {

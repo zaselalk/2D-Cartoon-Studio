@@ -1,5 +1,5 @@
 import { type CSSProperties, memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { changePieceHere, clampScale, findClip, movePiece, positionAt, scaleAt, setPosition, setScale, updatePiece } from '../document/edit';
+import { arrangePiece, clampScale, findClip, pieceIn, positionAt, scaleAt, setPosition, setScale } from '../document/edit';
 import { layoutProject, sceneAt } from '../document/layout';
 import type { Project } from '../document/schema';
 import { newId } from '../document/templates';
@@ -60,8 +60,6 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
   const sceneId = usePlayer(player, () => sceneAt(layoutProject(open.getState().project), player.getTime()).scene.id);
   const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
   const target: Target | undefined = targetOf(project, selection);
-  /** The pieces of a background can be reached while it is selected. */
-  const arrangedPlace = target?.elementId === sceneHere.placeId ? sceneHere.placeId : undefined;
   /** The view as it was when a drag began, so the picture does not slide under the pointer. */
   const heldCamera = useRef<CameraPose | undefined>(undefined);
 
@@ -111,7 +109,7 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
   // What was under the pointer may be gone or somewhere else after a change.
   useEffect(() => setHovered(undefined), [project]);
 
-  /** What is under the pointer, front-most first. Pieces of a background only count while it is being arranged. */
+  /** What is under the pointer: what is selected, so that it can be moved from behind something else, or else whatever is in front. */
   const hit = (e: { clientX: number; clientY: number }) => {
     const box = holder.current!.getBoundingClientRect();
     const perPixel = format.viewWidth / box.width;
@@ -119,7 +117,10 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     const { scene, camera, elements } = evaluate(open.getState().project, player.getTime());
     const x = camera.x + (view.x - format.viewWidth / 2) / camera.zoom;
     const y = camera.y + (view.y - format.viewHeight / 2) / camera.zoom;
-    const arranging = arrangedPlace === scene.placeId;
+    const place = findElement(open.getState().project, scene.placeId);
+    const chosen = target?.elementId === scene.placeId ? target.pieceId : undefined;
+    // A locked piece lets clicks through, unless it was selected in the list.
+    const isLocked = (id: string) => id !== chosen && place?.kind === 'place' && !!place.pieces.find((piece) => piece.id === id)?.locked;
     const contains = (pose: Pose): boolean => {
       if ('alpha' in pose && pose.alpha <= 0) return false;
       switch (pose.kind) {
@@ -128,20 +129,20 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
           return Math.abs(x - pose.x) < 75 * pose.scale && y < feet + 10 && y > feet - 510 * pose.scale;
         }
         case 'thing': {
-          return pose.piece === arranging && Math.abs(x - pose.x - depthShift(pose.depth, camera)) < pose.width / 2 && y < pose.y && y > pose.y - pose.height;
+          return !(pose.piece && isLocked(pose.id)) && Math.abs(x - pose.x - depthShift(pose.depth, camera)) < pose.width / 2 && y < pose.y && y > pose.y - pose.height;
         }
         case 'picture': return true;
         case 'text': return !!stage?.wordsContain(pose.id, view.x, view.y);
       }
     };
     const layered = elements.toSorted((a, b) => LAYERS.indexOf(a.layer) - LAYERS.indexOf(b.layer));
-    // While arranging, pieces can be reached even behind someone.
-    const pose = (arranging ? layered.findLast((p) => p.kind === 'thing' && p.piece && contains(p)) : undefined) ?? layered.findLast(contains);
-    return { pose, camera, scene, worldPerPixel: perPixel / camera.zoom };
+    const front = layered.findLast(contains);
+    const pose = (chosen === undefined ? undefined : layered.find((p) => p.id === chosen && contains(p))) ?? front;
+    return { pose, front, camera, scene, worldPerPixel: perPixel / camera.zoom };
   };
 
   /** Follows the pointer until it is let go, with the view held still, as one undo step. */
-  const drag = (e: ReactPointerEvent<HTMLElement>, camera: CameraPose, change: (move: PointerEvent, key: string) => void) => {
+  const drag = (e: ReactPointerEvent<HTMLElement>, camera: CameraPose, change: (move: PointerEvent, key: string) => void, onClick?: () => void) => {
     const element = e.currentTarget;
     const { clientX, clientY } = e;
     const key = `drag:${newId()}`;
@@ -152,11 +153,14 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
       heldCamera.current = camera;
       change(move, key);
     };
-    const stop = () => {
+    const stop = (end: PointerEvent) => {
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerup', stop);
       element.removeEventListener('pointercancel', stop);
-      if (!heldCamera.current) return;
+      if (!heldCamera.current) {
+        if (end.type === 'pointerup') onClick?.();
+        return;
+      }
       heldCamera.current = undefined;
       setDragging(false);
       stage?.render(player.getTime());
@@ -176,12 +180,12 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     const { elementId, pieceId } = target;
     const place = findElement(before, elementId);
     const piece = place?.kind === 'place' ? place.pieces.find((x) => x.id === pieceId) : undefined;
-    const from = piece?.scale ?? scaleAt(before, scene.id, elementId, time);
+    const from = (piece && pieceIn(scene, piece).scale) ?? scaleAt(before, scene.id, elementId, time);
     const reach = (at: { clientX: number; clientY: number }) => Math.hypot(at.clientX - foot.x, at.clientY - foot.y);
     const first = Math.max(12, reach(e));
     drag(e, evaluate(before, player.getTime()).camera, (move, key) => {
       const scale = clampScale((from * reach(move)) / first);
-      open.update(() => (piece ? updatePiece(before, elementId, piece.id, { scale }) : setScale(before, scene.id, elementId, time, scale)), key);
+      open.update(() => (piece ? arrangePiece(before, elementId, scene.id, piece.id, { scale }) : setScale(before, scene.id, elementId, time, scale)), key);
     });
   };
 
@@ -191,16 +195,24 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     player.pause();
     const before = open.getState().project;
     const { scene, start } = sceneAt(layoutProject(before), player.getTime());
-    const { pose, camera, worldPerPixel } = hit(e);
+    const { pose, front, camera, worldPerPixel } = hit(e);
     if (!pose) return onSelect({ kind: 'scene', sceneId: scene.id });
-    const piece = pose.kind === 'thing' && pose.piece ? pose.id : undefined;
-    onSelect({ kind: 'element', elementId: piece === undefined ? pose.id : scene.placeId, pieceId: piece });
+    const pieceOf = (at: Pose) => (at.kind === 'thing' && at.piece ? at.id : undefined);
+    const selectPose = (at: Pose) => onSelect({ kind: 'element', elementId: pieceOf(at) === undefined ? at.id : scene.placeId, pieceId: pieceOf(at) });
+    const piece = pieceOf(pose);
+    selectPose(pose);
+    // Dragging moves what is selected; a plain click still reaches what stands in front of it.
+    const onClick = () => { if (front && front.id !== pose.id) selectPose(front); };
     if (pose.kind !== 'character' && pose.kind !== 'thing') return;
+    // The first press only selects a piece, so that a background is not pulled apart by accident.
+    if (piece !== undefined && target?.pieceId !== piece) return;
+    const place = findElement(before, scene.placeId);
+    const isLocked = place?.kind === 'place' && !!place.pieces.find((x) => x.id === piece)?.locked;
+    if (isLocked) return onClick();
 
     const time = player.getTime() - start;
     const from = piece !== undefined && pose.kind === 'thing' ? { x: pose.x, y: GROUND - pose.y - groundRise(pose.depth) }
       : positionAt(before, scene.id, pose.id, time) ?? { x: pose.x, y: 0 };
-    const movedHere = piece !== undefined && scene.pieces?.[piece]?.x !== undefined;
     const { clientX, clientY } = e;
     drag(e, camera, (move, key) => {
       const [dx, dy] = [move.clientX - clientX, move.clientY - clientY];
@@ -211,16 +223,17 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
       open.update(() => {
         if (pose.kind === 'character') return setPosition(before, scene.id, pose.id, time, { x });
         if (piece === undefined) return setPosition(before, scene.id, pose.id, time, { x, y });
-        return movedHere ? changePieceHere(before, scene.id, piece, { x, y }) : movePiece(before, scene.placeId, piece, { x, y });
+        return arrangePiece(before, scene.placeId, scene.id, piece, { x, y });
       }, key);
-    });
+    }, onClick);
   };
 
   /** Shows what a click would select. */
   const point = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.buttons) return;
     const pose = player.isPlaying() ? undefined : hit(e).pose;
-    e.currentTarget.style.cursor = pose?.kind === 'character' || pose?.kind === 'thing' ? 'grab' : '';
+    const waits = pose?.kind === 'thing' && pose.piece && target?.pieceId !== pose.id;
+    e.currentTarget.style.cursor = waits ? 'pointer' : pose?.kind === 'character' || pose?.kind === 'thing' ? 'grab' : '';
     setHovered(e.pointerType === 'mouse' && pose?.kind !== 'picture' ? pose?.id : undefined);
   };
 

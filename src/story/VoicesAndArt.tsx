@@ -7,12 +7,12 @@ import { speaks } from '../ai/suggest';
 import { useTask } from '../ai/tasks';
 import type { AiState } from '../ai/types';
 import { CartoonCost } from '../ai/UsagePage';
+import { ArtButtons, useArtPrices } from '../ai/ArtButtons';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { choiceFor } from '../ai/choices';
 import { assetSource, choiceForItem, type Item, jobOfItem, make, MAKE, missingItems, translate, translateTask } from '../ai/work';
-import { artOf, suggestedArt } from '../ai/needs';
-import { describeElement, setVoice, updateElement } from '../document/edit';
-import type { AiJob, Art, ElementOf, Project } from '../document/schema';
+import { describeElement, setVoice } from '../document/edit';
+import type { AiJob, Project } from '../document/schema';
 import { DrawingView } from '../DrawingView';
 import { acceptArt, addLanguage, allLines, artToMake, isMade, linesToTranslate, linesToVoice, originalLanguage, placesOf, removeLanguage, showLanguage, wordsToTranslate } from '../document/takes';
 import { elementsOf, nameOf, speakersOf } from '../elements';
@@ -234,9 +234,10 @@ function Places({ open, project, making }: Omit<Props, 'ai'> & { making: boolean
                 {place.base.kind === 'image' ? <img src={assetSource(project, place.base.assetId)} alt="" /> : <small>Ready-made background for now</small>}
               </span>
               <div>
-                <b>{scenes.map((s) => s.title).join(', ')}</b>
+                <b>{place.name || 'No name'}</b>
+                <small>Seen in: {scenes.map((s) => s.title || 'No title').join(', ')}</small>
                 <textarea
-                  rows={3} maxLength={1000} aria-label="What this place looks like" value={place.about ?? ''}
+                  rows={3} maxLength={1000} aria-label={`What ${place.name || 'this place'} looks like`} value={place.about ?? ''}
                   onChange={(e) => {
                     const next = e.target.value;
                     open.update((p) => describeElement(p, place.id, { about: next }), `place-${place.id}`);
@@ -263,11 +264,10 @@ function Places({ open, project, making }: Omit<Props, 'ai'> & { making: boolean
   );
 }
 
-const ARTS: Record<Art, string> = { drawn: 'Draw with shapes', painted: 'Paint' };
-
 /** Things and full-screen pictures, each made once however often it is seen. */
 function ArtList({ open, project, ai, making }: Props & { making: boolean }) {
   const all = artToMake(project);
+  const prices = useArtPrices(project, ai);
   if (all.length === 0) return null;
   const item = (elementId: string): Item => ({ kind: 'element', elementId });
   const blocked = (elementId: string) => needsModel(ai, project, jobOfItem(project, item(elementId)));
@@ -299,7 +299,7 @@ function ArtList({ open, project, ai, making }: Props & { making: boolean }) {
                 )}
                 <div className="buttons">
                   <button disabled={making || blocked(e.id)} onClick={() => void make(open, [item(e.id)])} title={blocked(e.id) ? `Choose a model for ${JOBS[job].doing} first` : 'One request'}>{isMade(e) ? 'Make again' : 'Make'}</button>
-                  {e.kind === 'thing' && <ArtChoice open={open} thing={e} />}
+                  {e.kind === 'thing' && <ArtButtons open={open} thing={e} prices={prices} />}
                 </div>
               </div>
             </li>
@@ -307,19 +307,5 @@ function ArtList({ open, project, ai, making }: Props & { making: boolean }) {
         })}
       </ul>
     </section>
-  );
-}
-
-function ArtChoice({ open, thing }: { open: OpenProject; thing: ElementOf<'thing'> }) {
-  return (
-    <select
-      aria-label={`How ${thing.name || 'this'} is made`} value={artOf(thing)}
-      onChange={(event) => {
-        const art = event.target.value as Art;
-        open.update((p) => updateElement(p, thing.id, 'thing', ({ art: _, ...e }) => (suggestedArt(e).art === art ? e : { ...e, art })));
-      }}
-    >
-      {(Object.keys(ARTS) as Art[]).map((art) => <option key={art} value={art}>{ARTS[art]}</option>)}
-    </select>
   );
 }

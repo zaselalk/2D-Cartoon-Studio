@@ -41,6 +41,12 @@ const ZOOM: Record<Format['shape'], Record<Shot, number>> = {
 const FACE_HEIGHT = 428;
 /** How much of the frame a thing fills when the camera looks at it. */
 const THING_FILLS = { medium: 0.6, close: 0.85 };
+/** How much of the world a wide shot shows from side to side. */
+export const wideWidth = (shape: Format['shape']) => formatOf({ shape, resolution: 1080 }).viewWidth / ZOOM[shape].wide;
+/** The narrowest painting is this much wider than a wide shot. */
+const SPARE = 1.15;
+/** How far a wide shot can move to the side whatever the background. */
+export const wideReach = (shape: Format['shape']) => (wideWidth(shape) * (SPARE - 1)) / 2;
 const WIDE_Y: Record<Format['shape'], number> = { vertical: 650, widescreen: 540, square: 650 };
 
 /**
@@ -60,7 +66,7 @@ export function backgroundRect(project: Project, scene: Scene): Rect {
   const height = Math.max(
     (GROUND - top) / background.ground,
     (top + viewH - GROUND) / (1 - background.ground),
-    (viewW * 1.15) / ratio,
+    (viewW * SPARE) / ratio,
   );
   const width = height * ratio;
   return { x: WORLD_CENTER.x - width / 2, y: GROUND - background.ground * height, width, height };

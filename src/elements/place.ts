@@ -16,7 +16,7 @@ export function piecePoses(project: Project, scene: Scene): ThingPose[] {
     if (change?.hidden || element?.kind !== 'thing') return [];
     return [thingAt(project, element, {
       id: piece.id, piece: true, layer: piece.depth < 0 ? 'near' : 'far', depth: piece.depth,
-      x: change?.x ?? piece.x, lift: (change?.y ?? piece.y) + groundRise(piece.depth), scale: piece.scale, facing: piece.flip ? -1 : 1,
+      x: change?.x ?? piece.x, lift: (change?.y ?? piece.y) + groundRise(piece.depth), scale: change?.scale ?? piece.scale, facing: piece.flip ? -1 : 1,
     })];
   });
 }

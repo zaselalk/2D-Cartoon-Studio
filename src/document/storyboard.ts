@@ -3,6 +3,7 @@ import type { AdditionsReply, ItemsReply, Move, Place, PlainScript, SceneReply, 
 import { elementsOf, findElement, isSpeaker, KINDS } from '../elements';
 import { shapeOf } from '../elements/thing';
 import { PERSON } from '../elements/world';
+import { wideReach, wideWidth } from '../evaluate';
 import { canFollow, STAGE_RANGE } from './edit';
 import { usedFacts } from './facts';
 import { clipDuration, estimateSpeech, layoutScene } from './layout';
@@ -163,6 +164,12 @@ export const spokenLines = (scene: Script['scenes'][number]) => scene.lines.filt
 export const scriptSeconds = (script: Script) =>
   script.scenes.reduce((sum, s) => sum + 1 + spokenLines(s).reduce((t, l) => t + estimateSpeech(l.text) + 0.4, 0), 0);
 
+/** Whether a script came out much shorter or longer than asked for. */
+export function lengthGap(script: Script, seconds: number): 'short' | 'long' | null {
+  const ratio = scriptSeconds(script) / seconds;
+  return ratio < 0.8 ? 'short' : ratio > 1.2 ? 'long' : null;
+}
+
 /** The things a script needs a picture of: its own, and the pieces of places that are built from them. */
 export function thingsIn(script: Script): { id: string; name: string; about: string; height: number }[] {
   const things = [
@@ -235,16 +242,28 @@ const startWith = (lines: Lines, n: number, delay: number): Clip['start'] => {
   return line ? { at, line: line.id } : { at };
 };
 
+/** What can be seen from side to side in a wide shot, which follows the people unless it is held in one place. */
+function inView(shape: Project['shape'], people: Placed[], held?: number): [number, number] {
+  const xs = people.map((c) => c.x);
+  const middle = held ?? (shape === 'widescreen' || xs.length === 0 ? MIDDLE : (Math.min(...xs) + Math.max(...xs)) / 2);
+  // Once a background is painted, the picture may have to stay closer to its middle.
+  const closer = clamp(middle, MIDDLE - wideReach(shape), MIDDLE + wideReach(shape));
+  const half = wideWidth(shape) / 2;
+  return [Math.max(middle, closer) - half, Math.min(middle, closer) + half];
+}
+
 /** Where things, pictures and words are in a scene, and the clips that bring them in, move them and take them away. */
-function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find: (name: string) => Element | undefined): { placed: Placed[]; clips: Clip[]; changed: Element[] } {
+function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find: (name: string) => Element | undefined, [from, to]: [number, number]): { placed: Placed[]; clips: Clip[]; changed: Element[] } {
   const placed: Placed[] = [];
   const clips: Clip[] = [];
   const changed = new Map<string, Element>();
-  /** Something wide has to wait further out to be out of view. */
+  /** Something wide has to wait further out to be out of view, and stand further in to be seen whole. */
   const spot = (e: ElementOf<'thing'>, place: Place, size: number) => {
     const x = placeToX(p.shape, place);
-    const half = isOff(place) ? (e.height * PERSON * size * Math.max(e.assetId || e.drawing ? 0 : 2, shapeOf(p, e))) / 2 : 0;
-    return Math.round(clamp(place === 'off left' ? x - half : x + half, -600, 2600));
+    // How wide it turns out is not known before it is made.
+    const half = (e.height * PERSON * size * Math.max(e.assetId || e.drawing ? 0 : isOff(place) ? 2 : 1, shapeOf(p, e))) / 2;
+    const at = place === 'off left' ? x - half : place === 'off right' ? x + half : half * 2 > to - from ? (from + to) / 2 : clamp(x, from + half, to - half);
+    return Math.round(clamp(at, -600, 2600));
   };
   const seat = (e: Element, show?: Show) => {
     if (placed.some((c) => c.elementId === e.id)) return;
@@ -272,14 +291,14 @@ function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find
     if (start.line === undefined && start.at === 0 && show.enter === 'none' && until.line === undefined && show.exit === 'none') continue;
     clips.push({ id: newId(), type: 'show', elementId: e.id, start, duration: 3, enter: show.enter, exit: show.exit, until });
   }
-  for (const { item, line, delay, seconds, to, lift, size } of moves) {
+  for (const { item, line, delay, seconds, to: place, lift, size } of moves) {
     const e = find(item);
-    if (e?.kind !== 'thing' || (to === null && lift === null && size === null)) continue;
+    if (e?.kind !== 'thing' || (place === null && lift === null && size === null)) continue;
     seat(e);
     const toScale = size === null ? undefined : round(clamp(size, 0.05, Math.max(1, TALLEST / e.height)));
     clips.push({
       id: newId(), type: 'move', elementId: e.id, start: startWith(lines, line, delay), duration: round(clamp(seconds, 0.2, 30)),
-      ...(to === null ? {} : { toX: spot(e, to, toScale ?? 1) }), ...(lift === null ? {} : { toY: Math.round(clamp(lift, 0, 3) * PERSON) }), ...(toScale === undefined ? {} : { toScale }),
+      ...(place === null ? {} : { toX: spot(e, place, toScale ?? placed.find((c) => c.elementId === e.id)?.scale ?? 1) }), ...(lift === null ? {} : { toY: Math.round(clamp(lift, 0, 3) * PERSON) }), ...(toScale === undefined ? {} : { toScale }),
     });
   }
   return { placed, clips, changed: [...changed.values()] };
@@ -357,11 +376,12 @@ function stageScene(
   for (const { elementId } of lines) {
     if (isCharacter(elementId) && !cast.some((c) => c.elementId === elementId)) cast.push({ elementId, x: placeToX(p.shape, 'center'), facing: 'left' });
   }
-  const items = stageItems(p, lines, reply.shows, reply.moves, itemOf);
   const present = (id: string | undefined): id is string => cast.some((c) => c.elementId === id);
   const usesWings = reply.cast.some((c) => isOff(c.place)) || reply.actions.some((a) => a.action === 'walkTo' && isOff(a.to));
   /** With someone waiting out of view, a shot of everyone would swing over to look for them. */
   const wide = usesWings ? { x: MIDDLE } : {};
+  const people = spreadOut(p.shape, cast);
+  const items = stageItems(p, lines, reply.shows, reply.moves, itemOf, inView(p.shape, people, wide.x));
 
   const clips: Clip[] = [];
   clips.push({ id: newId(), type: 'camera', shot: 'wide', ...wide, start: { at: 0 }, duration: 1.5, ease: 0 });
@@ -418,7 +438,7 @@ function stageScene(
   clips.push(...items.clips);
 
   const others = before && addedByHand(p, before, new Set(made.map((e) => e.id)));
-  const placed = [...spreadOut(p.shape, cast), ...items.placed, ...others?.placed ?? []];
+  const placed = [...people, ...items.placed, ...others?.placed ?? []];
   return {
     changed: items.changed,
     scene: {
@@ -534,7 +554,9 @@ export function applyAdditions(p: Project, items: ScriptItem[], reply: Additions
   const seen = new Set<string>();
   const scenes = p.scenes.map((scene, i): Scene => {
     const mine = <T extends { scene: number }>(all: T[]) => all.filter((x) => Math.round(x.scene) === i + 1);
-    const { placed, clips, changed } = stageItems(p, linesOf(p, scene), mine(reply.shows), mine(reply.moves), itemOf);
+    const first = scene.clips.find((c): c is ClipOf<'camera'> => c.type === 'camera' && c.shot === 'wide');
+    const people = scene.placed.filter((c) => findElement(p, c.elementId)?.kind === 'character');
+    const { placed, clips, changed } = stageItems(p, linesOf(p, scene), mine(reply.shows), mine(reply.moves), itemOf, inView(p.shape, people, first?.x));
     if (placed.length === 0) return scene;
     placed.forEach((c) => seen.add(c.elementId));
     made = made.map((e) => changed.find((x) => x.id === e.id) ?? e);

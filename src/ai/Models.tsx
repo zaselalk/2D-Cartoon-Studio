@@ -2,14 +2,13 @@
 import { type ReactNode, useContext, useState } from 'react';
 import { rememberWriter } from '../api';
 import { Dialog } from '../Dialog';
-import { updateElement } from '../document/edit';
-import { AI_JOBS, type AiChoice, type AiJob, type Art, type ElementOf, JOB_KINDS, type Project } from '../document/schema';
-import { keepScripted } from '../document/storyboard';
+import { AI_JOBS, type AiChoice, type AiJob, JOB_KINDS, type Project } from '../document/schema';
 import { speakersOf } from '../elements';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import { AiSettings } from './AiSettings';
 import { chooseModels, choiceFor, demoChoice } from './choices';
+import { ArtButtons, ARTS, useArtPrices } from './ArtButtons';
 import { ChooseModel, describeChoice, JOBS, OpenModels, sameModel as same, setModel } from './ChooseModel';
 import { Combobox } from './Combobox';
 import { languageName } from './languages';
@@ -94,7 +93,7 @@ export function Models({ open, project, ai, onServices }: { open: OpenProject; p
         </details>
       )}
       {picking && <ChooseModel open={open} project={project} ai={ai} job={picking} onClose={() => setPicking(null)} onServices={onServices} />}
-      <Things open={open} project={project} />
+      <Things open={open} project={project} ai={ai} />
       <div className="buttons"><button onClick={onServices}>AI services and keys</button></div>
     </div>
   );
@@ -175,16 +174,10 @@ function VoiceBox({ choice, offers, onChange }: { choice: AiChoice; offers: Offe
   );
 }
 
-const ARTS: Record<Art, string> = { drawn: 'Draw', painted: 'Paint' };
-
 /** For each thing without a picture, whether AI should draw it with shapes or paint it. */
-function Things({ open, project }: { open: OpenProject; project: Project }) {
+function Things({ open, project, ai }: { open: OpenProject; project: Project; ai: AiState }) {
   const things = thingsToMake(project);
-  const set = (thing: ElementOf<'thing'>, art: Art) => open.update((p) => updateElement(keepScripted(p, thing.id), thing.id, 'thing', (e) => {
-    const { art: _, ...rest } = e;
-    // Agreeing with the suggestion is not a choice, so it can still follow a new description.
-    return suggestedArt(e).art === art ? rest : { ...rest, art };
-  }));
+  const prices = useArtPrices(project, ai);
   return (
     <section className="things">
       <h2>How things are made</h2>
@@ -197,11 +190,7 @@ function Things({ open, project }: { open: OpenProject; project: Project }) {
               return (
                 <li key={thing.id}>
                   <span className="about"><b>{thing.name || 'No name'}</b><small>Suggested: {ARTS[usual].toLowerCase()}, because {why}.</small></span>
-                  <span className="buttons" role="group" aria-label={`How ${thing.name || 'this'} is made`}>
-                    {(Object.keys(ARTS) as Art[]).map((art) => (
-                      <button key={art} className={artOf(thing) === art ? 'chosen' : ''} aria-pressed={artOf(thing) === art} onClick={() => set(thing, art)}>{ARTS[art]}</button>
-                    ))}
-                  </span>
+                  <ArtButtons open={open} thing={thing} prices={prices} />
                 </li>
               );
             })}
