@@ -37,3 +37,10 @@ export const depthShift = (depth: number, camera: CameraPose) => (camera.x - WOR
 
 /** How much higher in the picture the ground is where something far away stands. Below 0 for what is nearer than the characters. */
 export const groundRise = (depth: number) => depth * (depth > 0 ? 60 : 130);
+
+/** How far from their usual line people can stand: nearer to us below 0, farther away above it. */
+export const PEOPLE_DEPTH = [-0.4, 0.8] as const;
+/** How large someone looks at a depth, compared with someone at the usual line. */
+export const depthSize = (depth: number) => 1 - depth * (depth > 0 ? 0.6 : 0.9);
+/** How far it is to walk from depth 0 to depth 1. */
+export const DEPTH_LENGTH = 700;

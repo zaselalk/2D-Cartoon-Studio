@@ -6,11 +6,11 @@ import { type Action, Menu, type OpenMenu, under } from './Menu';
 
 /** Actions as icon buttons. Those that lead to choices open a menu. */
 export function ActionButtons({ actions, onMenu }: { actions: Action[]; onMenu: (menu: OpenMenu) => void }) {
-  return actions.map(({ label, icon, run, choices, file, danger, disabled }) => {
+  return actions.map(({ label, icon, run, choices, file, danger, disabled, on }) => {
     if (file) return <FileButton key={label} accept={file.accept} onFile={file.onFile} title={label}><Icon name={icon!} /></FileButton>;
     return (
       <button
-        key={label} className={danger ? 'danger' : ''} title={label} aria-label={label} disabled={disabled} aria-haspopup={choices ? 'menu' : undefined}
+        key={label} className={danger ? 'danger' : ''} title={label} aria-label={label} disabled={disabled} aria-haspopup={choices ? 'menu' : undefined} aria-pressed={on}
         onClick={(e) => (choices ? onMenu({ label, actions: choices, ...under(e.currentTarget) }) : run?.())}
       >
         <Icon name={icon!} />

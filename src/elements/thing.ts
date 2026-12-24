@@ -48,10 +48,9 @@ export function thingAt(project: Project, element: ElementOf<'thing'>, { lift, s
   };
 }
 
-function thingPose(element: ElementOf<'thing'>, { project, placed, clips, t, duration }: PoseContext): ThingPose {
-  // Even out of view it has a place, which the camera may already be moving to.
-  const { alpha, pop, slide } = shownAt(clips, t, duration) ?? { alpha: 0, pop: 1, slide: 0 };
-  let { x, y = 0, scale = 1 } = placed;
+/** Where moves have brought something by a moment. */
+export function glide<S extends { x: number; y: number; scale: number }>(from: S, clips: PlacedClip[], t: number): S {
+  let { x, y, scale } = from;
   const moves = clips.filter((c): c is PlacedClip<ClipOf<'move'>> => c.clip.type === 'move' && c.start <= t);
   moves.forEach(({ clip, start, end }, i) => {
     // A new move takes over from one that is still going.
@@ -60,6 +59,13 @@ function thingPose(element: ElementOf<'thing'>, { project, placed, clips, t, dur
     y = lerp(y, clip.toY ?? y, k);
     scale = lerp(scale, clip.toScale ?? scale, k);
   });
+  return { ...from, x, y, scale };
+}
+
+function thingPose(element: ElementOf<'thing'>, { project, placed, clips, t, duration }: PoseContext): ThingPose {
+  // Even out of view it has a place, which the camera may already be moving to.
+  const { alpha, pop, slide } = shownAt(clips, t, duration) ?? { alpha: 0, pop: 1, slide: 0 };
+  const { x, y, scale } = glide({ x: placed.x, y: placed.y ?? 0, scale: placed.scale ?? 1 }, clips, t);
   return {
     ...thingAt(project, element, {
       id: element.id, piece: false, layer: placed.layer === 'front' ? 'front' : 'behind', depth: 0, x, lift: y, scale, facing: placed.facing === 'left' ? -1 : 1,

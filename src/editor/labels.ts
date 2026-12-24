@@ -32,6 +32,9 @@ export const MOTION_LABELS = {
   still: 'Stays still', zoomIn: 'Zooms in slowly', zoomOut: 'Zooms out slowly', panLeft: 'Glides left', panRight: 'Glides right',
 } as const;
 
+/** How far away someone stands, for the name of the slider that changes it. */
+export const distanceLabel = (depth: number) => `Distance: ${depth === 0 ? 'as usual' : depth < 0 ? 'nearer to us' : depth < 0.5 ? 'farther away' : 'far away'}`;
+
 export function clipLabel(project: Project, clip: Clip): string {
   switch (clip.type) {
     case 'dialogue': return lineVersion(clip, project.activeLanguage).text || 'Empty line';

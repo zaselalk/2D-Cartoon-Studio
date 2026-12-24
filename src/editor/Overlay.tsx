@@ -66,6 +66,9 @@ interface Props {
   commands: Commands;
   onMenu: (menu: OpenMenu) => void;
   /** Starts resizing what is selected. `foot` is the middle of its lower edge, which stays put, in page pixels. */
+  /** Whether dragging someone up lifts them off the ground, instead of sending them farther away. */
+  raising: boolean;
+  onRaising: (raising: boolean) => void;
   onResize: (e: ReactPointerEvent<HTMLElement>, foot: { x: number; y: number }) => void;
 }
 
@@ -96,6 +99,10 @@ export function Overlay(props: Props) {
   const piece = element?.kind === 'place' ? element.pieces.find((x) => x.id === target?.pieceId) : undefined;
   const thing = piece ? findElement(project, piece.elementId) : element;
   const actions = element ? quickActions({ open: props.open, project, scene, element, pieceId: target?.pieceId, commands }) : [];
+  if (element?.kind === 'character' && actions.length > 0) {
+    const { raising } = props;
+    actions.splice(-1, 0, { label: raising ? 'Dragging up lifts them. Change to farther away' : 'Dragging up sends them farther away. Change to lifting', icon: raising ? 'raise' : 'farther', on: raising, run: () => props.onRaising(!raising) });
+  }
   const resizable = (piece ? !piece.locked : thing?.kind === 'thing') && actions.length > 0;
   const hidden = piece && scene.placeId === element?.id && scene.pieces?.[piece.id]?.hidden;
   const absent = element && !seen && scene.placed.some((c) => c.elementId === element.id) ? element.name || 'It' : null;
@@ -138,14 +145,17 @@ export function Overlay(props: Props) {
 }
 
 function Bar({ actions, seen, size, name, onMenu }: { actions: Action[]; seen: Rect; size: { width: number; height: number }; name: string; onMenu: (menu: OpenMenu) => void }) {
-  const width = actions.length * BUTTON + 8;
+  // A narrow picture has them in rows.
+  const inRow = Math.max(1, Math.min(actions.length, Math.floor((size.width - 16) / BUTTON)));
+  const width = inRow * BUTTON + 8;
+  const height = BAR + (Math.ceil(actions.length / inRow) - 1) * BUTTON;
   const left = Math.max(4, Math.min(seen.x + seen.width / 2 - width / 2, size.width - width - 4));
-  const above = seen.y - TAG - BAR - 2;
+  const above = seen.y - TAG - height - 2;
   const below = seen.y + seen.height + GAP;
   // Below it is mostly ground. Above it there may be faces, and over it only when it fills the picture from top to bottom.
-  const top = below + BAR <= size.height - 4 ? below : above >= 4 ? above : size.height - BAR - GAP;
+  const top = below + height <= size.height - 4 ? below : above >= 4 ? above : size.height - height - GAP;
   return (
-    <div className="element-bar" role="toolbar" aria-label={`Change ${name || 'this'}`} style={{ left, top }} onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+    <div className="element-bar" role="toolbar" aria-label={`Change ${name || 'this'}`} style={{ left, top, width, height }} onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <ActionButtons actions={actions} onMenu={onMenu} />
     </div>
   );

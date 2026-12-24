@@ -10,7 +10,8 @@ import { cutOut, type Pixels, plainColorFor } from '../elements/cutout';
 import { looksAlike, TINY } from '../elements/likeness';
 import type { AiChoice, AiJob, Asset, ElementOf, Project, ScriptItem } from '../document/schema';
 import {
-  applyAdditions, applyItems, applyScene, applyScript, applyShowing, applyStoryboard, describeForAdditions, describeForShowing, describeScene, hostOf, labelsOf, plainScript, setStory,
+  applyAdditions, applyItems, applyScene, applyScript, applyShowing, applyStoryboard, describeForAdditions, describeForShowing, describeScene, hostOf, isPieceOnly, labelsOf, plainScript,
+  setStory,
 } from '../document/storyboard';
 import {
   applyTranslation, artToMake, backgroundPrompt, clothesOf, clothesToDraw, contextOf, isMade, linesToTranslate, linesToVoice, originalLanguage, paintingNear, picturePrompt, placesOf, setArt,
@@ -109,7 +110,7 @@ export const changeScene = (open: OpenProject, sceneId: string, instruction: str
   const choice = choiceFor(p, 'director');
   const { value } = await askStory(p.id, 'scene', choice, {
     shape: p.shape, language: languageName(p.activeLanguage), instruction,
-    elements: [...labelsOf(p)].map(([id, name]) => ({ name, kind: findElement(p, id)!.kind })), scene: describeScene(p, scene),
+    elements: [...labelsOf(p)].map(([id, name]) => ({ name, kind: isPieceOnly(p, scene, id) ? 'thing, part of the background' : findElement(p, id)!.kind })), scene: describeScene(p, scene),
   }, signal);
   if (!findScene(now(open), sceneId)) throw new Error('That scene was deleted while AI was working on it.');
   apply(open, signal, (x) => applyScene(x, sceneId, value));

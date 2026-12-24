@@ -5,13 +5,14 @@ import { useAi } from '../ai/store';
 import { MakeButton, MakeProblem } from '../ai/Making';
 import { changeScene, type Item, sceneTask } from '../ai/work';
 import {
-  addAsset, anchorClip, canFollow, changePieceHere, findClip, findScene, isTakeStale, moveClip, patchClip, pieceIn, positionAt, setLineText, setPlace, STAGE_RANGE, trimClip, updateScene,
+  addAsset, anchorClip, canFollow, changePieceHere, findClip, findScene, isTakeStale, moveClip, patchClip, pieceAt, pieceIn, positionAt, setLineText, setPlace, STAGE_RANGE, trimClip, updateScene,
 } from '../document/edit';
 import { layoutProject, layoutScene } from '../document/layout';
 import { type Asset, type ClipOf, MOUTH_SHAPES, type PlaceElement, type Project, type Scene } from '../document/schema';
 import { editMouth, mouthIndex, shapeAt, splitMouth } from '../document/takes';
 import { abilitiesOf, elementsOf, findElement, isStaged, KINDS, nameOf } from '../elements';
 import { placeOf } from '../elements/place';
+import { PEOPLE_DEPTH } from '../elements/world';
 import { Icon } from '../Icon';
 import { type Player, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
@@ -19,7 +20,7 @@ import type { Commands } from './commands';
 import { sceneActions } from './elementActions';
 import { ElementSettings } from './ElementSettings';
 import { Choice, Field, FileButton, NumberField, Slider, Toggle } from './fields';
-import { ACTION_LABELS, CAPTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, FACING_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
+import { ACTION_LABELS, CAPTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, distanceLabel, FACING_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
 import { withAction } from './newClips';
 import { Panel, Section } from './Panel';
 import type { Selection } from './selection';
@@ -76,7 +77,12 @@ function ClipSettings({ open, project, player, scene, clipId, freshLine, onDelet
         { label: 'Delete (Delete key)', icon: 'trash', danger: true, run: onDeleteClip },
       ]}
     >
-      {'elementId' in clip && (
+      {clip.type === 'move' && clip.pieceId !== undefined ? (
+        <Choice
+          label="What" value={clip.pieceId} options={(placeOf(project, scene)?.pieces ?? []).map((x): [string, string] => [x.id, nameOf(project, x.elementId) || 'No name'])}
+          onChange={(pieceId) => open.update((p) => patchClip(p, scene.id, clipId, 'move', { pieceId }))}
+        />
+      ) : 'elementId' in clip && (
         <Choice
           label={clip.type === 'show' || clip.type === 'move' ? 'What' : 'Who'} value={clip.elementId}
           options={project.elements
@@ -225,14 +231,20 @@ function ActionSettings({ open, project, scene, clip, start }: {
   const [min, max] = STAGE_RANGE[project.shape];
   const patch = (change: Partial<ClipOf<'action'>>, merge?: string) =>
     open.update((p) => patchClip(p, scene.id, clip.id, 'action', change), merge);
+  const { x, y, depth = 0 } = positionAt(project, scene.id, clip.elementId, start - 0.001) ?? { x: 960, y: 0 };
   return (
     <>
       <Choice
         label="Action" value={clip.action} options={ACTION_LABELS}
-        onChange={(action) => patch(withAction(clip, action, positionAt(project, scene.id, clip.elementId, start - 0.001)?.x ?? 960))}
+        onChange={(action) => patch(withAction(clip, action, x))}
       />
       {clip.action === 'walkTo' && (
-        <Slider label="Walks to" value={clip.toX ?? 960} min={min} max={max} step={5} onChange={(toX) => patch({ toX }, `${clip.id}-x`)} />
+        <>
+          <Slider label="Walks to" value={clip.toX ?? x} min={min} max={max} step={5} onChange={(toX) => patch({ toX }, `${clip.id}-x`)} />
+          <Slider label={distanceLabel(clip.toDepth ?? depth)} value={clip.toDepth ?? depth} min={PEOPLE_DEPTH[0]} max={PEOPLE_DEPTH[1]} step={0.05} onChange={(toDepth) => patch({ toDepth }, `${clip.id}-depth`)} />
+          <Slider label="Height above the ground" value={clip.toY ?? y} min={0} max={900} step={5} onChange={(toY) => patch({ toY }, `${clip.id}-y`)} />
+          <p className="note">With another height they go up or down on the way, as on stairs.</p>
+        </>
       )}
       {clip.action === 'turn' && (
         <Choice label="Turns to face" value={clip.facing ?? 'left'} options={FACING_LABELS} onChange={(facing) => patch({ facing })} />
@@ -242,16 +254,17 @@ function ActionSettings({ open, project, scene, clip, start }: {
 }
 
 function MoveSettings({ open, project, scene, clip, start }: { open: OpenProject; project: Project; scene: Scene; clip: ClipOf<'move'>; start: number }) {
-  const before = positionAt(project, scene.id, clip.elementId, start - 0.001) ?? { x: 960, y: 0 };
-  const size = scene.placed.find((c) => c.elementId === clip.elementId)?.scale ?? 1;
+  const piece = clip.pieceId === undefined ? undefined : placeOf(project, scene)?.pieces.find((x) => x.id === clip.pieceId);
+  const before = piece ? pieceAt(project, scene, piece, start - 0.001)
+    : { ...positionAt(project, scene.id, clip.elementId, start - 0.001) ?? { x: 960, y: 0 }, scale: scene.placed.find((c) => c.elementId === clip.elementId)?.scale ?? 1 };
   const patch = (change: Partial<ClipOf<'move'>>, merge: string) =>
     open.update((p) => patchClip(p, scene.id, clip.id, 'move', change), `${clip.id}-${merge}`);
   return (
     <>
       <Slider label="Moves to" value={clip.toX ?? before.x} min={-200} max={2120} step={5} onChange={(toX) => patch({ toX }, 'x')} />
       <Slider label="Height above the ground" value={clip.toY ?? before.y} min={0} max={900} step={5} onChange={(toY) => patch({ toY }, 'y')} />
-      <Slider label="Size" percent value={clip.toScale ?? size} min={0.1} max={4} step={0.05} onChange={(toScale) => patch({ toScale }, 'scale')} />
-      <p className="note">You can also move the playhead into this clip and drag it in the picture.</p>
+      <Slider label="Size" percent value={clip.toScale ?? before.scale} min={0.1} max={4} step={0.05} onChange={(toScale) => patch({ toScale }, 'scale')} />
+      <p className="note">You can also move the playhead into this clip and drag it in the picture.{piece && ' It moves in this scene only.'}</p>
     </>
   );
 }

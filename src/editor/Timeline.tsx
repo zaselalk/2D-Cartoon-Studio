@@ -10,7 +10,7 @@ import { type Player, timeOf, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
 import { CAPTION_LABELS, clipLabel, MOUTH_LABELS } from './labels';
 import { type Item, type Row, rowsOf } from './rows';
-import type { Selection } from './selection';
+import { pieceSelected, type Selection } from './selection';
 import { Unvoiced } from './Unvoiced';
 
 const LANE = 26;
@@ -54,7 +54,7 @@ interface Props {
   sceneId: string;
   onSelect: (selection: Selection) => void;
   /** Adds a clip at a time in a scene. */
-  onAdd: (type: AddableType, elementId: string | undefined, sceneId: string, at: number) => void;
+  onAdd: (type: AddableType, elementId: string | undefined, sceneId: string, at: number, pieceId?: string) => void;
   /** Shown at the left of the bar above the tracks. */
   tools: ReactNode;
 }
@@ -63,7 +63,8 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
   const layout = layoutProject(project);
   /** Elements whose empty rows are shown too. */
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  const rows = useMemo(() => rowsOf(project, unfolded), [project, unfolded]);
+  const pieceId = pieceSelected(project, project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0], selection)?.id;
+  const rows = useMemo(() => rowsOf(project, unfolded, pieceId), [project, unfolded, pieceId]);
   const fold = (id: string) => setUnfolded((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -136,7 +137,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     const top = rows[0].getBoundingClientRect().top - view.top - 24;
     const bottom = rows[rows.length - 1].getBoundingClientRect().bottom - view.top - el.clientHeight;
     if (top < 0 || bottom > 0) el.scrollTop += top < 0 ? top : Math.min(top, bottom);
-  }, [chosen]);
+  }, [chosen, pieceId]);
 
   const timeAt = (clientX: number) => (clientX - content.current!.getBoundingClientRect().left) / zoom;
 
@@ -215,16 +216,17 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     element.addEventListener('lostpointercapture', () => element.removeEventListener('pointermove', onMove), { once: true });
   };
 
-  const addHere = (e: ReactMouseEvent, { type, elementId }: Row) => {
+  const addHere = (e: ReactMouseEvent, { type, elementId, pieceId: piece }: Row) => {
     if (e.target !== e.currentTarget || type === 'sound') return;
     const time = Math.min(timeAt(e.clientX), layout.duration - 1 / FPS);
     const placed = layout.scenes.findLast((x) => x.start <= time) ?? layout.scenes[0];
-    onAdd(type, elementId, placed.scene.id, toFrame(Math.max(0, time - placed.start)));
+    if (piece !== undefined && placed.scene.placeId !== elementId) return;
+    onAdd(type, elementId, placed.scene.id, toFrame(Math.max(0, time - placed.start)), piece);
   };
 
   const step = [0.5, 1, 2, 5, 10, 30, 60].find((s) => s * zoom >= 48) ?? 60;
   const width = layout.duration * zoom;
-  const rowClass = (row: Row) => `row${row.name === undefined ? '' : ' first'}${chosen !== undefined && row.elementId === chosen ? ' chosen' : ''}`;
+  const rowClass = (row: Row) => `row${row.name === undefined ? '' : ' first'}${chosen !== undefined && row.elementId === chosen && row.pieceId === (selection.kind === 'element' ? selection.pieceId : undefined) ? ' chosen' : ''}`;
   const captioned = !!project.captions && project.captions !== 'off';
   const empty = project.scenes.every((x) => x.clips.length === 0);
   return (
@@ -254,7 +256,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
                 </button>
               )}
               {row.name !== undefined && row.elementId !== undefined && (
-                <button className="quiet" title={`Settings of ${row.name || 'this element'}`} onClick={() => onSelect({ kind: 'element', elementId: row.elementId! })}>
+                <button className="quiet" title={`Settings of ${row.name || 'this element'}`} onClick={() => onSelect({ kind: 'element', elementId: row.elementId!, pieceId: row.pieceId })}>
                   {row.name || 'No name'}
                 </button>
               )}

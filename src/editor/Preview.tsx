@@ -1,11 +1,11 @@
 import { type CSSProperties, memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { arrangePiece, clampScale, findClip, pieceIn, positionAt, scaleAt, setPosition, setScale } from '../document/edit';
+import { clampDepth, clampScale, findClip, pieceAt, positionAt, scaleAt, setPieceAt, setPosition, setScale } from '../document/edit';
 import { layoutProject, sceneAt } from '../document/layout';
 import type { Project } from '../document/schema';
 import { newId } from '../document/templates';
 import { findElement } from '../elements';
 import { LAYERS, type Pose } from '../elements/types';
-import { type CameraPose, depthShift, GROUND, groundRise } from '../elements/world';
+import { type CameraPose, depthShift, GROUND } from '../elements/world';
 import { evaluate } from '../evaluate';
 import { Icon } from '../Icon';
 import { type Player, playingOf, timeOf, usePlayer } from '../player';
@@ -44,8 +44,13 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 function targetOf(project: Project, selection: Selection | undefined): Target | undefined {
   if (selection?.kind === 'element') return selection;
   const clip = selection?.kind === 'clip' ? findClip(project, selection.sceneId, selection.clipId) : undefined;
-  return clip && 'elementId' in clip ? { elementId: clip.elementId } : undefined;
+  return clip && 'elementId' in clip ? { elementId: clip.elementId, ...(clip.type === 'move' && clip.pieceId !== undefined ? { pieceId: clip.pieceId } : {}) } : undefined;
 }
+
+/** How far up someone is dragged, in the world, to go from depth 0 to depth 1. */
+const DRAG_DEPTH = 320;
+/** Up to here a drag goes to the side only, so that people do not drift away by accident. */
+const LEVEL = 26;
 
 export const Preview = memo(function Preview({ open, project, player, onSelect, selection, commands, editing = null, onEditingEnd, onProblem, onVoices, quiet }: Props) {
   const { shape, resolution } = project;
@@ -56,6 +61,7 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
   const [drawn] = useState(() => new Drawn());
   const [hovered, setHovered] = useState<string>();
   const [dragging, setDragging] = useState(false);
+  const [raising, setRaising] = useState(false);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const sceneId = usePlayer(player, () => sceneAt(layoutProject(open.getState().project), player.getTime()).scene.id);
   const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
@@ -125,8 +131,8 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
       if ('alpha' in pose && pose.alpha <= 0) return false;
       switch (pose.kind) {
         case 'character': {
-          const feet = GROUND - pose.air;
-          return Math.abs(x - pose.x) < 75 * pose.scale && y < feet + 10 && y > feet - 510 * pose.scale;
+          const feet = GROUND - (pose.base ?? 0) - pose.air;
+          return Math.abs(x - pose.x - depthShift(pose.depth ?? 0, camera)) < 75 * pose.scale && y < feet + 10 && y > feet - 510 * pose.scale;
         }
         case 'thing': {
           return !(pose.piece && isLocked(pose.id)) && Math.abs(x - pose.x - depthShift(pose.depth, camera)) < pose.width / 2 && y < pose.y && y > pose.y - pose.height;
@@ -180,12 +186,12 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     const { elementId, pieceId } = target;
     const place = findElement(before, elementId);
     const piece = place?.kind === 'place' ? place.pieces.find((x) => x.id === pieceId) : undefined;
-    const from = (piece && pieceIn(scene, piece).scale) ?? scaleAt(before, scene.id, elementId, time);
+    const from = (piece && pieceAt(before, scene, piece, time).scale) ?? scaleAt(before, scene.id, elementId, time);
     const reach = (at: { clientX: number; clientY: number }) => Math.hypot(at.clientX - foot.x, at.clientY - foot.y);
     const first = Math.max(12, reach(e));
     drag(e, evaluate(before, player.getTime()).camera, (move, key) => {
       const scale = clampScale((from * reach(move)) / first);
-      open.update(() => (piece ? arrangePiece(before, elementId, scene.id, piece.id, { scale }) : setScale(before, scene.id, elementId, time, scale)), key);
+      open.update(() => (piece ? setPieceAt(before, scene.id, piece.id, time, { scale }) : setScale(before, scene.id, elementId, time, scale)), key);
     });
   };
 
@@ -207,11 +213,11 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     // The first press only selects a piece, so that a background is not pulled apart by accident.
     if (piece !== undefined && target?.pieceId !== piece) return;
     const place = findElement(before, scene.placeId);
-    const isLocked = place?.kind === 'place' && !!place.pieces.find((x) => x.id === piece)?.locked;
-    if (isLocked) return onClick();
+    const part = place?.kind === 'place' ? place.pieces.find((x) => x.id === piece) : undefined;
+    if (part?.locked) return onClick();
 
     const time = player.getTime() - start;
-    const from = piece !== undefined && pose.kind === 'thing' ? { x: pose.x, y: GROUND - pose.y - groundRise(pose.depth) }
+    const from = part ? pieceAt(before, scene, part, time)
       : positionAt(before, scene.id, pose.id, time) ?? { x: pose.x, y: 0 };
     const { clientX, clientY } = e;
     drag(e, camera, (move, key) => {
@@ -221,9 +227,12 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
       // Close to the ground means on the ground.
       const y = Math.abs(lifted) < 14 ? 0 : lifted;
       open.update(() => {
-        if (pose.kind === 'character') return setPosition(before, scene.id, pose.id, time, { x });
-        if (piece === undefined) return setPosition(before, scene.id, pose.id, time, { x, y });
-        return arrangePiece(before, scene.placeId, scene.id, piece, { x, y });
+        if (piece !== undefined) return setPieceAt(before, scene.id, piece, time, { x, y });
+        if (pose.kind === 'thing' || raising) return setPosition(before, scene.id, pose.id, time, { x, y });
+        const up = -dy * worldPerPixel;
+        if (Math.abs(up) <= LEVEL) return setPosition(before, scene.id, pose.id, time, { x });
+        const depth = clampDepth(((from as { depth?: number }).depth ?? 0) + (up - Math.sign(up) * LEVEL) / DRAG_DEPTH);
+        return setPosition(before, scene.id, pose.id, time, { x, depth: Math.abs(depth) < 0.05 ? 0 : depth });
       }, key);
     }, onClick);
   };
@@ -269,7 +278,7 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
         {commands && stage && holder.current && (
           <Overlay
             open={open} project={project} scene={sceneHere} player={player} stage={stage} drawn={drawn} format={format} holder={holder.current}
-            target={target} hovered={hovered} dragging={dragging} editing={editing} onEditingEnd={() => onEditingEnd?.()} commands={commands} onMenu={setMenu} onResize={resize}
+            target={target} hovered={hovered} dragging={dragging} raising={raising} onRaising={setRaising} editing={editing} onEditingEnd={() => onEditingEnd?.()} commands={commands} onMenu={setMenu} onResize={resize}
           />
         )}
         {safeArea && shape === 'vertical' && <div className="safe-area" />}

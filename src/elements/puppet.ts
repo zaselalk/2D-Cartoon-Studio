@@ -5,7 +5,7 @@ import { BODY, BODY_WIDTH, BROW_Y, EAR, EYE_Y, EYES, FACE, LIMB_WIDTH, LOWER_ARM
 import { HIP_HEIGHT, HIP_SPREAD, SHIN, THIGH, type ArmPose, type CharacterPose, type LegPose } from './character';
 import { FrontView } from './front';
 import { buildPart, drawMouth, hairUnder, type Limb, makeLimb, OUTLINE, setLimb, shade } from './limbs';
-import { GROUND } from './world';
+import { type CameraPose, depthShift, GROUND } from './world';
 
 const setLeg = (limb: Limb, p: LegPose) => setLimb(limb, p.thigh, p.shin, p.foot);
 const setArm = (limb: Limb, p: ArmPose) => setLimb(limb, p.upper, p.fore);
@@ -117,8 +117,8 @@ export class Puppet {
     this.root.addChild(this.shadow, this.hips);
   }
 
-  apply(p: CharacterPose): void {
-    this.root.x = p.x;
+  apply(p: CharacterPose, camera: CameraPose): void {
+    this.root.position.set(p.x + (p.depth ? depthShift(p.depth, camera) : 0), GROUND - (p.base ?? 0));
     this.root.scale.set(p.scale * (p.front ? 1 : p.facing), p.scale);
     this.shadow.scale.set(1 / (1 + p.air / 250));
     if (p.front && !this.front) this.root.addChild((this.front = new FrontView(this.look, this.parts)).root);

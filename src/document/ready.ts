@@ -6,7 +6,7 @@ import { findElement, isSpeaker, nameOf } from '../elements';
 import { canFaceUs } from '../elements/character';
 import type { ThingPose } from '../elements/thing';
 import { GROUND } from '../elements/world';
-import { evaluate, type ScenePose } from '../evaluate';
+import { evaluate, FACE_HEIGHT, type ScenePose, seenAt } from '../evaluate';
 import { formatOf } from '../project';
 import { removeClip, setPosition } from './edit';
 import { layoutProject, type PlacedClip } from './layout';
@@ -95,7 +95,10 @@ function outOfView(p: Project): Finding[] {
         const speaker = pose.characters.find((c) => c.id === clip.elementId);
         // Looking at someone who listens is a choice.
         const looksElsewhere = camera?.clip.target !== undefined && camera.clip.target !== clip.elementId;
-        if (speaker && !looksElsewhere && (speaker.x < view.left || speaker.x > view.right)) note(clip.id, time);
+        const x = speaker && seenAt(speaker, pose.camera.x);
+        // The middle of the face of someone who stands high up.
+        const face = speaker?.base ? GROUND - speaker.base - FACE_HEIGHT * speaker.scale : undefined;
+        if (x !== undefined && !looksElsewhere && (x < view.left || x > view.right || (face !== undefined && (face < view.top || face > view.bottom)))) note(clip.id, time);
       }
       // Closer shots cut things off as a matter of course.
       if (camera && (camera.clip.shot !== 'wide' || time < camera.start + camera.clip.ease)) continue;

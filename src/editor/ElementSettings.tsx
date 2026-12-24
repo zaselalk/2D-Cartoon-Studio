@@ -15,13 +15,14 @@ import type { Asset, Element, ElementKind, ElementOf, Look, Piece, Placed, Place
 import { acceptArt, usualGround } from '../document/takes';
 import { newId } from '../document/templates';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS, nameOf } from '../elements';
+import { PEOPLE_DEPTH } from '../elements/world';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import type { Commands } from './commands';
 import { DrawingSettings } from './DrawingSettings';
 import { pieceActions, quickActions } from './elementActions';
 import { Choice, Color, Field, FileButton, Slider, Toggle } from './fields';
-import { BACKGROUND_LABELS, BUILD_LABELS, FACING_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
+import { BACKGROUND_LABELS, BUILD_LABELS, distanceLabel, FACING_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
 import { Panel, Section } from './Panel';
 import type { Selection } from './selection';
 import { IMAGE_TYPES, importImage } from './uploads';
@@ -133,6 +134,8 @@ function PlacedSettings({ open, project, scene, entry, kind }: { open: OpenProje
     return (
       <>
         <Slider label="Starts at" value={entry.x} min={min} max={max} step={5} onChange={(x) => patch({ x }, 'x')} />
+        <Slider label={distanceLabel(entry.depth ?? 0)} value={entry.depth ?? 0} min={PEOPLE_DEPTH[0]} max={PEOPLE_DEPTH[1]} step={0.05} onChange={(depth) => patch({ depth }, 'depth')} />
+        <Slider label="Height above the ground" value={entry.y ?? 0} min={0} max={900} step={5} onChange={(y) => patch({ y }, 'y')} />
         <Choice label="Faces" value={entry.facing} options={FACING_LABELS} onChange={(facing) => patch({ facing }, 'facing')} />
         {looksAtUs && <Fronts open={open} project={project} element={element} />}
       </>

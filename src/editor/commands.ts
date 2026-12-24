@@ -58,14 +58,14 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
   };
 
   /** Adds a clip at a time, or at the first moment after it when its track is free. */
-  const insert = (type: AddableType, elementId: string | undefined, sceneId: string, at: number, finish: (clip: Clip) => Clip = (c) => c) => {
+  const insert = (type: AddableType, elementId: string | undefined, sceneId: string, at: number, finish: (clip: Clip) => Clip = (c) => c, pieceId?: string) => {
     const before = project();
     const scene = findScene(before, sceneId);
     if (!scene) return;
-    const free = freeTime(before, sceneId, { type, elementId: type === 'camera' ? undefined : elementId }, at);
+    const free = freeTime(before, sceneId, { type, elementId: type === 'camera' ? undefined : elementId, pieceId }, at);
     // In a scene of fixed length there may be no free time left that would be seen.
     const limit = scene.duration === null ? Infinity : Math.max(0, scene.duration - 0.5);
-    const clip = finish(makeClip(type, before, scene, elementId ?? '', free <= limit ? free : Math.min(at, limit)));
+    const clip = finish(makeClip(type, before, scene, elementId ?? '', free <= limit ? free : Math.min(at, limit), pieceId));
     open.update((p) => addClip(type !== 'camera' && elementId ? addToScene(p, sceneId, elementId) : p, sceneId, clip));
     showClip(sceneId, clip.id);
     onFreshLine(type === 'dialogue' ? clip.id : null);
@@ -83,7 +83,7 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
 
   return {
     here,
-    insert,
+    insert: (type: AddableType, elementId: string | undefined, sceneId: string, at: number, pieceId?: string) => insert(type, elementId, sceneId, at, undefined, pieceId),
     showClip,
     select,
 
@@ -97,6 +97,12 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
       const { characters } = evaluate(project(), player.getTime());
       const x = characters.find((c) => c.id === elementId)?.x ?? 960;
       insert('action', elementId, sceneId, at, (clip) => (clip.type === 'action' ? { ...clip, ...withAction(clip, action, x) } : clip));
+    },
+    /** Moves a piece of the background from the playhead on, in this scene only. */
+    movePiece(pieceId: string) {
+      const { sceneId, at } = here();
+      const placeId = findScene(project(), sceneId)?.placeId;
+      if (placeId !== undefined) insert('move', placeId, sceneId, at, undefined, pieceId);
     },
     feel(elementId: string, expression: ClipOf<'expression'>['expression']) {
       const { sceneId, at } = here();

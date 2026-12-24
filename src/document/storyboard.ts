@@ -1,10 +1,11 @@
 /** Turns what AI answers into project content, forgiving whatever a model gets slightly wrong. */
-import type { AdditionsReply, ItemsReply, Move, Place, PlainScript, SceneReply, ScriptReply, Show, ShowingReply, StoryboardReply, StoryInput } from '../ai/replies';
+import type { AdditionsReply, DISTANCES, ItemsReply, Move, Place, PlainScript, SceneReply, ScriptReply, Show, ShowingReply, StoryboardReply, StoryInput } from '../ai/replies';
 import { elementsOf, findElement, isSpeaker, KINDS } from '../elements';
+import { placeOf as placeIn } from '../elements/place';
 import { shapeOf } from '../elements/thing';
-import { PERSON } from '../elements/world';
+import { DEPTH_LENGTH, PERSON } from '../elements/world';
 import { wideReach, wideWidth } from '../evaluate';
-import { canFollow, STAGE_RANGE } from './edit';
+import { canFollow, clampDepth, STAGE_RANGE } from './edit';
 import { usedFacts } from './facts';
 import { askedFrom, guideFrom, sightFrom, withoutLandmark } from './guide';
 import { clipDuration, estimateSpeech, layoutScene, type PlacedClip } from './layout';
@@ -278,7 +279,7 @@ function inView(shape: Project['shape'], people: Placed[], held?: number): [numb
 }
 
 /** Where things, pictures and words are in a scene, and the clips that bring them in, move them and take them away. */
-function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find: (name: string) => Element | undefined, [from, to]: [number, number]): { placed: Placed[]; clips: Clip[]; changed: Element[] } {
+function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find: (name: string) => Element | undefined, [from, to]: [number, number], place: PlaceElement | undefined): { placed: Placed[]; clips: Clip[]; changed: Element[] } {
   const placed: Placed[] = [];
   const clips: Clip[] = [];
   const changed = new Map<string, Element>();
@@ -316,20 +317,25 @@ function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find
     if (start.line === undefined && start.at === 0 && show.enter === 'none' && until.line === undefined && show.exit === 'none') continue;
     clips.push({ id: newId(), type: 'show', elementId: e.id, start, duration: 3, enter: show.enter, exit: show.exit, until });
   }
-  for (const { item, line, delay, seconds, to: place, lift, size } of moves) {
+  for (const { item, line, delay, seconds, to: goal, lift, size } of moves) {
     const e = find(item);
-    if (e?.kind !== 'thing' || (place === null && lift === null && size === null)) continue;
-    seat(e);
+    if (e?.kind !== 'thing' || (goal === null && lift === null && size === null)) continue;
+    // What stands in the background moves there.
+    const piece = placed.some((c) => c.elementId === e.id) ? undefined : place?.pieces.find((x) => x.elementId === e.id);
+    if (!piece) seat(e);
     const toScale = size === null ? undefined : round(clamp(size, 0.05, Math.max(1, TALLEST / e.height)));
     clips.push({
-      id: newId(), type: 'move', elementId: e.id, start: startWith(lines, line, delay), duration: round(clamp(seconds, 0.2, 30)),
-      ...(place === null ? {} : { toX: spot(e, place, toScale ?? placed.find((c) => c.elementId === e.id)?.scale ?? 1) }), ...(lift === null ? {} : { toY: Math.round(clamp(lift, 0, 3) * PERSON) }), ...(toScale === undefined ? {} : { toScale }),
+      id: newId(), type: 'move', ...(piece ? { elementId: place!.id, pieceId: piece.id } : { elementId: e.id }), start: startWith(lines, line, delay), duration: round(clamp(seconds, 0.2, 30)),
+      ...(goal === null ? {} : { toX: spot(e, goal, toScale ?? piece?.scale ?? placed.find((c) => c.elementId === e.id)?.scale ?? 1) }), ...(lift === null ? {} : { toY: Math.round(clamp(lift, 0, 3) * PERSON) }), ...(toScale === undefined ? {} : { toScale }),
     });
   }
   return { placed, clips, changed: [...changed.values()] };
 }
 
 const DEPTHS = { far: 0.7, behind: 0.25, near: -0.35 };
+/** The same for people, a little off from the pieces, so that it is clear who covers what. */
+const PEOPLE_AT: Record<(typeof DISTANCES)[number], number> = { near: -0.2, usual: 0, farther: 0.3, far: 0.65 };
+const heightOf = (lift: number) => Math.round(clamp(lift, 0, 3) * PERSON);
 
 /** Puts the pieces of a place where the director wants them. Those that were forgotten are spread out behind the people. */
 function piecesOf(p: Project, place: ScriptPlace, before: PlaceElement | undefined, reply: StoryboardReply, scenes: number[], isScripted: (id: string) => boolean): Piece[] {
@@ -384,18 +390,21 @@ export const keepScripted = (p: Project, id: string): Project => {
 const hasArt = (e: Element) => (e.kind === 'thing' && !!(e.assetId || e.drawing)) || (e.kind === 'picture' && !!e.assetId);
 
 function stageScene(
-  p: Project, script: Script, written: Script['scenes'][number], reply: StoryboardReply['scenes'][number], first: boolean, placeId: string, made: Element[],
+  p: Project, script: Script, written: Script['scenes'][number], reply: StoryboardReply['scenes'][number], first: boolean, place: PlaceElement, made: Element[],
 ): { scene: Scene; changed: Element[] } {
   const idOf = (name: string | null) => (name === null ? undefined : script.characters.find((c) => same(c.name, name))?.id);
   const itemOf = (name: string) => made.find((e) => (e.kind === 'thing' || e.kind === 'picture' || e.kind === 'text') && (same(e.name, name) || (e.kind === 'text' && same(e.versions[p.languages[0]]?.text ?? '', name))));
   const isCharacter = (id: string) => script.characters.some((c) => c.id === id);
   const before = p.scenes.find((s) => s.id === written.id);
   const lines = spokenLines(written);
+  const placeId = place.id;
 
   const cast: Placed[] = [];
-  for (const { character, place, facing } of reply.cast) {
+  for (const { character, place: at, facing, distance, lift } of reply.cast) {
     const characterId = idOf(character);
-    if (characterId && !cast.some((c) => c.elementId === characterId)) cast.push({ elementId: characterId, x: placeToX(p.shape, place), facing });
+    if (!characterId || cast.some((c) => c.elementId === characterId)) continue;
+    const depth = PEOPLE_AT[distance ?? 'usual'];
+    cast.push({ elementId: characterId, x: placeToX(p.shape, at), facing, ...(lift ? { y: heightOf(lift) } : {}), ...(depth ? { depth } : {}) });
   }
   // Whoever speaks has to be there, whether or not the director thought of them. A narrator never is.
   for (const { elementId } of lines) {
@@ -406,7 +415,7 @@ function stageScene(
   /** With someone waiting out of view, a shot of everyone would swing over to look for them. */
   const wide = usesWings ? { x: MIDDLE } : {};
   const people = spreadOut(p.shape, cast);
-  const items = stageItems(p, lines, reply.shows, reply.moves, itemOf, inView(p.shape, people, wide.x));
+  const items = stageItems(p, lines, reply.shows, reply.moves, itemOf, inView(p.shape, people, wide.x), place);
 
   const clips: Clip[] = [];
   clips.push({ id: newId(), type: 'camera', shot: 'wide', ...wide, start: { at: 0 }, duration: 1.5, ease: 0 });
@@ -442,19 +451,24 @@ function stageScene(
     }
   });
 
-  const standing = new Map(cast.map((c) => [c.elementId, c.x]));
-  for (const { character, action, line, delay, seconds, to, facing } of reply.actions) {
+  const standing = new Map(cast.map((c) => [c.elementId, { x: c.x, y: c.y ?? 0, depth: c.depth ?? 0 }]));
+  for (const { character, action, line, delay, seconds, to, facing, distance, lift } of reply.actions) {
     const characterId = idOf(character);
-    if (!present(characterId) || (action === 'walkTo' && !to) || (action === 'turn' && !facing)) continue;
+    if (!present(characterId) || (action === 'walkTo' && !to && !distance && lift === null) || (action === 'turn' && !facing)) continue;
     let duration = clamp(seconds, 0.4, 12);
-    const toX = action === 'walkTo' ? placeToX(p.shape, to!) : undefined;
-    if (toX !== undefined) {
-      duration = Math.max(duration, Math.abs(toX - standing.get(characterId)!) / UNITS_PER_SECOND);
-      standing.set(characterId, toX);
+    let goal: { toX?: number; toY?: number; toDepth?: number } = {};
+    if (action === 'walkTo') {
+      const from = standing.get(characterId)!;
+      const there = { x: to ? placeToX(p.shape, to) : from.x, y: lift === null ? from.y : heightOf(lift), depth: distance ? PEOPLE_AT[distance] : from.depth };
+      const away = there.depth === from.depth ? 0 : (there.depth - from.depth) * DEPTH_LENGTH;
+      // Stairs take longer.
+      duration = Math.max(duration, (Math.hypot(there.x - from.x, away) + Math.abs(there.y - from.y)) / UNITS_PER_SECOND);
+      standing.set(characterId, there);
+      goal = { ...(to ? { toX: there.x } : {}), ...(there.y === from.y ? {} : { toY: there.y }), ...(away ? { toDepth: there.depth } : {}) };
     }
     clips.push({
       id: newId(), type: 'action', elementId: characterId, action, start: startWith(lines, line, delay), duration: round(duration),
-      ...(toX === undefined ? {} : { toX }), ...(action === 'turn' ? { facing: facing! } : {}),
+      ...goal, ...(action === 'turn' ? { facing: facing! } : {}),
     });
   }
   for (const { character, expression, line, delay, seconds } of reply.reactions) {
@@ -465,7 +479,7 @@ function stageScene(
   }
   clips.push(...items.clips);
 
-  const others = before && addedByHand(p, before, new Set(made.map((e) => e.id)));
+  const others = before && addedByHand(p, before, new Set(made.map((e) => e.id)), place);
   const placed = [...people, ...items.placed, ...others?.placed ?? []];
   return {
     changed: items.changed,
@@ -477,12 +491,17 @@ function stageScene(
 }
 
 /** Things, pictures and words the user put in a scene. The script does not know them, so directions for it must not lose them. */
-function addedByHand(p: Project, scene: Scene, inScript: ReadonlySet<string>): { placed: Placed[]; clips: Clip[] } {
+function addedByHand(p: Project, scene: Scene, inScript: ReadonlySet<string>, place: PlaceElement): { placed: Placed[]; clips: Clip[] } {
   const isOther = (id: string) => {
     const element = findElement(p, id);
     return !!element && element.kind !== 'character' && !isSpeaker(element) && !element.scripted && !inScript.has(id);
   };
-  return { placed: scene.placed.filter((c) => isOther(c.elementId)), clips: scene.clips.filter((c) => 'elementId' in c && isOther(c.elementId)) };
+  const isKept = (c: Clip) => {
+    if (c.type !== 'move' || c.pieceId === undefined) return 'elementId' in c && isOther(c.elementId);
+    const piece = c.elementId === place.id && place.pieces.find((x) => x.id === c.pieceId);
+    return !!piece && isOther(piece.elementId);
+  };
+  return { placed: scene.placed.filter((c) => isOther(c.elementId)), clips: scene.clips.filter(isKept) };
 }
 
 /** Clips that stay as they are when the rest of a scene is rewritten. Those tied to a line that is gone keep their time. */
@@ -533,7 +552,7 @@ export function applyStoryboard(p: Project, reply: StoryboardReply): Project {
       }
       places.set(key, place);
     }
-    const staged = stageScene(p, script, written, directions, i === 0, place.id, made);
+    const staged = stageScene(p, script, written, directions, i === 0, place, made);
     changed.push(...staged.changed);
     return [staged.scene];
   });
@@ -593,13 +612,13 @@ function addToScenes(p: Project, elements: Element[], reply: Pick<AdditionsReply
     const mine = <T extends { scene: number }>(all: T[]) => all.filter((x) => Math.round(x.scene) === i + 1);
     const first = scene.clips.find((c): c is ClipOf<'camera'> => c.type === 'camera' && c.shot === 'wide');
     const people = scene.placed.filter((c) => findElement(p, c.elementId)?.kind === 'character');
-    const { placed, clips, changed } = stageItems(p, linesOf(p, scene), mine(reply.shows).filter((x) => !always(scene, itemOf(x.item)?.id)), mine(reply.moves), itemOf, inView(p.shape, people, first?.x));
-    if (placed.length === 0) return scene;
+    const { placed, clips, changed } = stageItems(p, linesOf(p, scene), mine(reply.shows).filter((x) => !always(scene, itemOf(x.item)?.id)), mine(reply.moves), itemOf, inView(p.shape, people, first?.x), placeIn(p, scene));
+    if (placed.length === 0 && clips.length === 0) return scene;
     placed.forEach((c) => seen.add(c.elementId));
     made = made.map((e) => changed.find((x) => x.id === e.id) ?? e);
     return { ...scene, placed: [...scene.placed, ...placed.filter((c) => !scene.placed.some((x) => x.elementId === c.elementId))], clips: [...scene.clips, ...clips] };
   });
-  if (seen.size === 0) return p;
+  if (scenes.every((s, i) => s === p.scenes[i])) return p;
   const added = made.filter((e) => seen.has(e.id));
   return { ...p, scenes, elements: [...p.elements.map((e) => added.find((x) => x.id === e.id) ?? e), ...added.filter((e) => !findElement(p, e.id))] };
 }
@@ -621,7 +640,7 @@ export function bareLines(p: Project): ClipOf<'dialogue'>[] {
       const said = (line.versions[p.activeLanguage]?.text ?? '').trim().toLowerCase();
       if (!said || said === NEW_LINE.toLowerCase()) return false;
       const during = clips.filter((c) => c.start < end - 0.2 && c.end > start + 0.2);
-      const happens = during.some(({ clip }) => (clip.type === 'action' && !SMALL.has(clip.action)) || clip.type === 'show' || clip.type === 'move'
+      const happens = during.some(({ clip }) => (clip.type === 'action' && !SMALL.has(clip.action)) || clip.type === 'show' || (clip.type === 'move' && clip.pieceId === undefined)
         || (clip.type === 'camera' && findElement(p, clip.target)?.kind === 'thing'));
       if (happens) return false;
       // What stands there all the time shows a line that speaks of it.
@@ -671,6 +690,10 @@ export function applyShowing(p: Project, reply: ShowingReply): Project {
 
 // --- One scene ---------------------------------------------------------------
 
+/** Whether something is only seen as part of a scene's background. */
+export const isPieceOnly = (p: Project, scene: Scene, id: string): boolean =>
+  !scene.placed.some((c) => c.elementId === id) && !!placeIn(p, scene)?.pieces.some((x) => x.elementId === id);
+
 /** A name for everything a scene can hold, by which AI knows it. No two are the same. */
 export function labelsOf(p: Project): Map<string, string> {
   const labels = new Map<string, string>();
@@ -692,15 +715,16 @@ export function describeScene(p: Project, scene: Scene): SceneReply {
   const labels = labelsOf(p);
   const name = (id: string | undefined) => labels.get(id ?? '') ?? null;
   const blank = {
-    character: null, text: null, action: null, toX: null, toY: null, toSize: null, enter: null, exit: null, until: null, facing: null, expression: null, shot: null, ease: null,
+    character: null, text: null, action: null, toX: null, toY: null, toDepth: null, toSize: null, enter: null, exit: null, until: null, facing: null, expression: null, shot: null, ease: null,
   };
+  const pieces = placeIn(p, scene)?.pieces ?? [];
   const isPerson = (id: string) => findElement(p, id)?.kind === 'character';
   return {
     title: scene.title || 'Scene',
     transition: scene.transition,
     cast: scene.placed.flatMap((c) => {
       const character = name(c.elementId);
-      return character === null || !isPerson(c.elementId) ? [] : [{ character, x: c.x, facing: c.facing }];
+      return character === null || !isPerson(c.elementId) ? [] : [{ character, x: c.x, facing: c.facing, y: c.y ?? 0, depth: c.depth ?? 0 }];
     }),
     items: scene.placed.flatMap((c) => {
       const item = name(c.elementId);
@@ -712,10 +736,10 @@ export function describeScene(p: Project, scene: Scene): SceneReply {
       const { at, line, edge } = clip.start;
       const base = { ...blank, id: clip.id, at, anchor: line ?? null, edge: line === undefined ? null : edge ?? 'start' as const };
       if (clip.type === 'camera') return [{ ...base, type: clip.type, character: name(clip.target), duration: clip.duration, shot: clip.shot, ease: clip.ease }];
-      const about = { ...base, character: name(clip.elementId) };
+      const about = { ...base, character: name(clip.type === 'move' && clip.pieceId !== undefined ? pieces.find((x) => x.id === clip.pieceId)?.elementId : clip.elementId) };
       switch (clip.type) {
         case 'dialogue': return [{ ...about, type: clip.type, duration: null, text: clip.versions[p.activeLanguage]?.text ?? '' }];
-        case 'action': return [{ ...about, type: clip.type, duration: clip.duration, action: clip.action, toX: clip.toX ?? null, facing: clip.facing ?? null }];
+        case 'action': return [{ ...about, type: clip.type, duration: clip.duration, action: clip.action, toX: clip.toX ?? null, toY: clip.toY ?? null, toDepth: clip.toDepth ?? null, facing: clip.facing ?? null }];
         case 'expression': return [{ ...about, type: clip.type, duration: clip.duration, expression: clip.expression }];
         case 'show': return [{ ...about, type: clip.type, duration: clip.duration, enter: clip.enter, exit: clip.exit, until: clip.until ? clip.until.line ?? 'end' : null }];
         default: return [{ ...about, type: clip.type, duration: clip.duration, toX: clip.toX ?? null, toY: clip.toY ?? null, toSize: clip.toScale ?? null }];
@@ -737,6 +761,8 @@ export function applyScene(p: Project, sceneId: string, reply: SceneReply): Proj
   for (const { id, type } of reply.clips) if (!ids.has(id)) ids.set(id, old.get(id)?.type === type ? id : newId());
   const used = new Set<string>();
   const x = (v: number) => Math.round(clamp(v, -600, 2600));
+  const height = (v: number) => Math.round(clamp(v, -1500, 3000));
+  const pieces = placeIn(p, scene)?.pieces ?? [];
 
   const make = (clip: SceneReply['clips'][number], base: { id: string; start: Clip['start'] }, before: Clip | undefined): Clip | null => {
     const element = elementOf(clip.character);
@@ -759,10 +785,12 @@ export function applyScene(p: Project, sceneId: string, reply: SceneReply): Proj
       return { ...base, type: 'dialogue', elementId, ...(before?.type === 'dialogue' && before.sees ? { sees: before.sees } : {}), versions: { ...kept, [p.activeLanguage]: { ...kept[p.activeLanguage], text: clip.text.slice(0, 2000) } } };
     }
     if (clip.type === 'action') {
-      if (!can.act || !clip.action || (clip.action === 'walkTo' && clip.toX === null)) return null;
+      if (!can.act || !clip.action || (clip.action === 'walkTo' && clip.toX === null && clip.toY === null && clip.toDepth === null)) return null;
       return {
         ...base, type: 'action', elementId, action: clip.action, duration,
-        ...(clip.action === 'walkTo' ? { toX: x(clip.toX!) } : {}), ...(clip.action === 'turn' ? { facing: clip.facing ?? 'left' } : {}),
+        ...(clip.action !== 'walkTo' ? {} : {
+          ...(clip.toX === null ? {} : { toX: x(clip.toX) }), ...(clip.toY === null ? {} : { toY: height(clip.toY) }), ...(clip.toDepth === null ? {} : { toDepth: clampDepth(clip.toDepth) }),
+        }), ...(clip.action === 'turn' ? { facing: clip.facing ?? 'left' } : {}),
       };
     }
     if (clip.type === 'expression') return can.feel && clip.expression ? { ...base, type: 'expression', elementId, expression: clip.expression, duration } : null;
@@ -771,10 +799,14 @@ export function applyScene(p: Project, sceneId: string, reply: SceneReply): Proj
       return can.show ? { ...base, type: 'show', elementId, enter: clip.enter ?? 'none', exit: clip.exit ?? 'none', duration, ...until } : null;
     }
     const to = {
-      ...(typeof clip.toX === 'number' ? { toX: x(clip.toX) } : {}), ...(typeof clip.toY === 'number' ? { toY: Math.round(clamp(clip.toY, -1500, 3000)) } : {}),
+      ...(typeof clip.toX === 'number' ? { toX: x(clip.toX) } : {}), ...(typeof clip.toY === 'number' ? { toY: height(clip.toY) } : {}),
       ...(typeof clip.toSize === 'number' ? { toScale: round(clamp(clip.toSize, 0.05, 20)) } : {}),
     };
-    return can.move && Object.keys(to).length > 0 ? { ...base, type: 'move', elementId, duration, ...to } : null;
+    if (!can.move || Object.keys(to).length === 0) return null;
+    // A thing of the background moves there, unless it is meant to be in the scene as well.
+    const own = before?.type === 'move' && pieces.some((e) => e.id === before.pieceId && e.elementId === elementId) ? before.pieceId : undefined;
+    const pieceId = own ?? (reply.items.some((e) => elementOf(e.item)?.id === elementId) ? undefined : pieces.find((e) => e.elementId === elementId)?.id);
+    return { ...base, type: 'move', elementId: pieceId === undefined ? elementId : scene.placeId, ...(pieceId === undefined ? {} : { pieceId }), duration, ...to };
   };
 
   const was = layoutScene(scene, p.activeLanguage).clips;
@@ -798,9 +830,9 @@ export function applyScene(p: Project, sceneId: string, reply: SceneReply): Proj
 
   const placed: Placed[] = [];
   const isNew = (e: Element | undefined): e is Element => !!e && KINDS[e.kind].staged && !placed.some((c) => c.elementId === e.id);
-  for (const { character, x: at, facing } of reply.cast) {
+  for (const { character, x: at, facing, y, depth } of reply.cast) {
     const element = elementOf(character);
-    if (isNew(element) && element.kind === 'character') placed.push({ elementId: element.id, x: x(at), facing });
+    if (isNew(element) && element.kind === 'character') placed.push({ elementId: element.id, x: x(at), facing, ...(y ? { y: height(y) } : {}), ...(depth ? { depth: clampDepth(depth) } : {}) });
   }
   for (const { item, x: at, y, size, facing, front } of reply.items ?? []) {
     const element = elementOf(item);

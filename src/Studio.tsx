@@ -19,7 +19,7 @@ import { silenceNote } from './editor/labels';
 import { Preview } from './editor/Preview';
 import { ReadyDialog, useFindings } from './editor/Ready';
 import { SceneList } from './editor/SceneList';
-import { type Selection, validSelection } from './editor/selection';
+import { pieceSelected, type Selection, validSelection } from './editor/selection';
 import { Timeline } from './editor/Timeline';
 import { Tools } from './editor/Tools';
 import { importAudio } from './editor/uploads';
@@ -354,7 +354,7 @@ export function Studio({ open, onClose, onStory }: {
       <Splitter edge="top" label="Timeline height" size={() => timelineHeight} onResize={resizeTimeline} />
       <Timeline
         open={open} project={project} player={player} selection={selection} sceneId={sceneHere.id} onSelect={select} onAdd={commands.insert}
-        tools={<Tools project={project} scene={sceneHere} chosen={chosen} commands={commands} onSound={addSound} />}
+        tools={<Tools project={project} scene={sceneHere} chosen={chosen} piece={pieceSelected(project, sceneHere, selection)} commands={commands} onSound={addSound} />}
       />
 
       <div className="toasts">

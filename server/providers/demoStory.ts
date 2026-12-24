@@ -268,10 +268,11 @@ function storyboard(input: StoryInput['storyboard']): StoryboardReply {
       const first = input.scenes.findIndex((x) => x.place === scene.place) === s;
       const places = people.length === 1 ? ['center'] as const : people.length === 2 ? ['left', 'right'] as const : ['far left', 'center', 'far right'] as const;
       const walksIn = s === 0 && people.length > 1;
+      const staged = shows(input.items.filter((x) => x.scenes.includes(s + 1) || (x.scenes.length === 0 && s === 0)), scene.lines);
       return {
         backdrop: backdrops[s % backdrops.length],
         transition: s === 0 ? 'cut' : 'fade',
-        cast: people.map((character, i) => ({ character, place: walksIn && i === 0 ? 'off left' : places[i], facing: character === input.host ? 'viewer' as const : i === people.length - 1 && i > 0 ? 'left' as const : 'right' as const })),
+        cast: people.map((character, i) => ({ character, place: walksIn && i === 0 ? 'off left' : places[i], facing: character === input.host ? 'viewer' as const : i === people.length - 1 && i > 0 ? 'left' as const : 'right' as const, distance: people.length === 3 && i === 1 ? 'farther' as const : null, lift: null })),
         lines: scene.lines.map((line, i) => ({
           line: i + 1,
           pause: i === 0 ? (walksIn ? 1.8 : 0.6) : i === scene.lines.length - 1 ? 0.7 : 0.3,
@@ -281,15 +282,17 @@ function storyboard(input: StoryInput['storyboard']): StoryboardReply {
           shotOn: isPerson(line.character) ? line.character : people[0] ?? null,
         })),
         actions: [
-          ...(walksIn ? [{ character: people[0], action: 'walkTo' as const, line: 0, delay: 0, seconds: 2, to: places[0], facing: null }] : []),
+          ...(walksIn ? [{ character: people[0], action: 'walkTo' as const, line: 0, delay: 0, seconds: 2, to: places[0], facing: null, distance: null, lift: null }] : []),
           ...scene.lines.flatMap((line, i) => (!isPerson(line.character) ? [] : [{
             character: line.character, action: /!/.test(line.text) ? 'cheer' as const : /\?/.test(line.text) ? 'think' as const : 'nod' as const,
-            line: i + 1, delay: 0.3, seconds: 1.5, to: null, facing: null,
+            line: i + 1, delay: 0.3, seconds: 1.5, to: null, facing: null, distance: null, lift: null,
           }])),
         ],
         reactions: scene.lines.flatMap((line, i) => people.filter((c) => c !== line.character).slice(0, 1).map((character) => (
           { character, expression: mood(line.text) === 'happy' ? 'surprised' as const : 'worried' as const, line: i + 1, delay: 0.6, seconds: 1.8 }))),
-        ...shows(input.items.filter((x) => x.scenes.includes(s + 1) || (x.scenes.length === 0 && s === 0)), scene.lines),
+        shows: staged.shows,
+        // Clouds drift by themselves.
+        moves: [...staged.moves, ...(place?.build === 'pieces' ? place.pieces.filter((x) => /cloud/i.test(x.name)).map((x): Move => ({ item: x.name, line: 0, delay: 0, seconds: 8, to: 'far right', lift: null, size: null })) : [])],
         pieces: place?.build === 'pieces' && first ? place.pieces.map((x, i) => (/tree|bush|plant|banner/i.test(x.name)
           ? { piece: x.name, place: i % 2 ? 'far right' as const : 'far left' as const, distance: 'near' as const, lift: 0, size: 1 }
           : { piece: x.name, place: i % 2 ? 'left' as const : 'center' as const, distance: 'far' as const, lift: /cloud/i.test(x.name) ? 1.2 : 0, size: 0.45 })) : [],
@@ -304,7 +307,7 @@ function scene({ scene: before }: StoryInput['scene']): SceneReply {
   return {
     ...before,
     clips: [...before.clips, {
-      id: `demo-${before.clips.length}`, type: 'camera', character: first?.character ?? before.cast[0]?.character ?? null, text: null, action: null, toX: null, toY: null, toSize: null, enter: null, exit: null, until: null,
+      id: `demo-${before.clips.length}`, type: 'camera', character: first?.character ?? before.cast[0]?.character ?? null, text: null, action: null, toX: null, toY: null, toDepth: null, toSize: null, enter: null, exit: null, until: null,
       facing: null, expression: null, shot: 'close', ease: 0.4, at: 0, anchor: first?.id ?? null, edge: first ? 'start' : null, duration: 2,
     }],
   };

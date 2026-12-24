@@ -11,7 +11,7 @@ import type {
   AiChoice, Asset, Character, Clip, ClipOf, Element, ElementKind, ElementOf, Facing, Piece, Placed, Project, Scene, Sounds,
 } from './schema';
 import { shapeOf } from '../elements/thing';
-import { PERSON } from '../elements/world';
+import { PEOPLE_DEPTH, PERSON } from '../elements/world';
 import { makeElement, newId } from './templates';
 
 export const MIN_CLIP = 0.1;
@@ -96,11 +96,11 @@ function baseOf(placed: PlacedClip[], clip: Clip, start = clip.start): number {
  * The first moment from `at` on when a new clip would not share its track with
  * another: one person cannot say two lines at once.
  */
-export function freeTime(p: Project, sceneId: string, like: Pick<Clip, 'type'> & { elementId?: string }, at: number): number {
+export function freeTime(p: Project, sceneId: string, like: Pick<Clip, 'type'> & { elementId?: string; pieceId?: string }, at: number): number {
   const scene = findScene(p, sceneId);
   if (!scene || like.type === 'sound') return at;
   const track = placedIn(p, scene).filter(({ clip }) =>
-    clip.type === like.type && ('elementId' in clip ? clip.elementId : undefined) === like.elementId);
+    clip.type === like.type && ('elementId' in clip ? clip.elementId : undefined) === like.elementId && (clip.type === 'move' ? clip.pieceId : undefined) === like.pieceId);
   // Clips come in order of their start, so one pass is enough.
   const free = track.reduce((time, { start, end }) => (start <= time + 1e-6 && end > time ? end : time), at);
   // Rounded up, so that rounding cannot bring back a sliver of overlap.
@@ -444,49 +444,55 @@ export const scenesWith = (p: Project, id: string): Scene[] => p.scenes.filter((
 /** Deletes an element everywhere. A place that is still some scene's background stays, since every scene needs one. */
 export function removeElement(p: Project, id: string): Project {
   if (p.scenes.some((s) => s.placeId === id)) return p;
+  const pieces = new Set(elementsOf(p, 'place').flatMap((e) => e.pieces.filter((x) => x.elementId === id).map((x) => x.id)));
   return {
     ...p,
     elements: p.elements.filter((e) => e.id !== id).map((e) => (
       e.kind === 'place' && e.pieces.some((x) => x.elementId === id) ? { ...e, pieces: e.pieces.filter((x) => x.elementId !== id) } : e)),
-    scenes: p.scenes.map((scene) => withoutElement(p, scene, id)),
+    scenes: p.scenes.map((scene) => removeClipsWhere(p, withoutElement(p, scene, id), (c) => c.type === 'move' && c.pieceId !== undefined && pieces.has(c.pieceId))),
   };
 }
 
 // --- Where things are --------------------------------------------------------
 
-export interface Position { x: number; /** Height above the ground. */ y: number }
+export interface Position { x: number; /** Height above the ground. */ y: number; /** People only: how far away, unless it is as usual. */ depth?: number }
+
+const DESTINATION = { x: 'toX', y: 'toY', depth: 'toDepth', scale: 'toScale' } as const;
+type Going = Partial<Record<(typeof DESTINATION)[keyof typeof DESTINATION], number>>;
 
 /** The clip that has brought an element to where it is along one direction, or to its size, if any. */
-const latestMove = (p: Project, scene: Scene, elementId: string, time: number, what: 'x' | 'y' | 'scale') =>
+const latestMove = (p: Project, scene: Scene, elementId: string, time: number, what: keyof typeof DESTINATION, pieceId?: string) =>
   placedIn(p, scene).findLast(({ clip, start }) => {
     // At the very start of a move nothing has moved yet.
     if (start > time - 1e-6 || !('elementId' in clip) || clip.elementId !== elementId) return false;
-    if (clip.type === 'move') return clip[({ x: 'toX', y: 'toY', scale: 'toScale' } as const)[what]] !== undefined;
-    return what === 'x' && clip.type === 'action' && clip.action === 'walkTo' && clip.toX !== undefined;
-  })?.clip as ClipOf<'action'> | ClipOf<'move'> | undefined;
+    if (clip.type === 'move') return clip.pieceId === pieceId && (clip as Going)[DESTINATION[what]] !== undefined;
+    return clip.type === 'action' && clip.action === 'walkTo' && (clip as Going)[DESTINATION[what]] !== undefined;
+  })?.clip;
+const goesTo = (clip: Clip | undefined, what: keyof typeof DESTINATION) => (clip as Going | undefined)?.[DESTINATION[what]];
 
 /** Where an element is, or is on its way to, at a moment in the scene. */
 export function positionAt(p: Project, sceneId: string, elementId: string, time: number): Position | undefined {
   const scene = findScene(p, sceneId);
   const entry = scene?.placed.find((c) => c.elementId === elementId);
   if (!scene || !entry) return undefined;
-  const lifted = latestMove(p, scene, elementId, time, 'y');
-  return {
-    x: latestMove(p, scene, elementId, time, 'x')?.toX ?? entry.x,
-    y: (lifted?.type === 'move' ? lifted.toY : undefined) ?? entry.y ?? 0,
-  };
+  const to = (what: 'x' | 'y' | 'depth') => goesTo(latestMove(p, scene, elementId, time, what), what);
+  const depth = to('depth') ?? entry.depth ?? 0;
+  return { x: to('x') ?? entry.x, y: to('y') ?? entry.y ?? 0, ...(depth ? { depth } : {}) };
 }
 
 const WORLD = { x: [-600, 2600], y: [-600, 1500] } as const;
 const within = (v: number, [min, max]: readonly [number, number]) => Math.round(Math.min(max, Math.max(min, v)));
+export const clampDepth = (depth: number) => +Math.min(PEOPLE_DEPTH[1], Math.max(PEOPLE_DEPTH[0], depth)).toFixed(2);
 
 /** Changes the position `positionAt` reports: where a clip ends up, or the starting spot before any. */
 export function setPosition(p: Project, sceneId: string, elementId: string, time: number, to: Partial<Position>): Project {
-  return updateScene(p, sceneId, (scene) => (['x', 'y'] as const).reduce((next, axis) => {
+  const isPerson = findElement(p, elementId)?.kind === 'character';
+  return updateScene(p, sceneId, (scene) => (['x', 'y', 'depth'] as const).reduce((next, axis) => {
     if (to[axis] === undefined) return next;
-    const value = within(to[axis], WORLD[axis]);
-    const by = latestMove(p, scene, elementId, time, axis);
-    if (by) return updateClipIn(next, by.id, (clip) => ({ ...clip, [axis === 'x' ? 'toX' : 'toY']: value }) as Clip);
+    const value = axis === 'depth' ? clampDepth(to[axis]) : within(to[axis], WORLD[axis]);
+    // Someone who has set off goes there, rather than having started there.
+    const by = latestMove(p, scene, elementId, time, axis) ?? (isPerson ? latestMove(p, scene, elementId, time, 'x') : undefined);
+    if (by) return updateClipIn(next, by.id, (clip) => ({ ...clip, [DESTINATION[axis]]: value }) as Clip);
     return { ...next, placed: next.placed.map((c) => (c.elementId === elementId ? { ...c, [axis]: value } : c)) };
   }, scene));
 }
@@ -494,8 +500,7 @@ export function setPosition(p: Project, sceneId: string, elementId: string, time
 /** How large an element is compared with its own size, or is on its way to being. */
 export function scaleAt(p: Project, sceneId: string, elementId: string, time: number): number {
   const scene = findScene(p, sceneId);
-  const by = scene && latestMove(p, scene, elementId, time, 'scale');
-  return (by?.type === 'move' ? by.toScale : undefined) ?? scene?.placed.find((c) => c.elementId === elementId)?.scale ?? 1;
+  return (scene && goesTo(latestMove(p, scene, elementId, time, 'scale'), 'scale')) ?? scene?.placed.find((c) => c.elementId === elementId)?.scale ?? 1;
 }
 
 export const clampScale = (scale: number) => +Math.min(20, Math.max(0.05, scale)).toFixed(3);
@@ -555,13 +560,34 @@ export function copyPiece(p: Project, placeId: string, pieceId: string, id = new
 
 export function removePiece(p: Project, placeId: string, pieceId: string): Project {
   const next = updateElement(p, placeId, 'place', (e) => ({ ...e, pieces: e.pieces.filter((x) => x.id !== pieceId) }));
-  return next.scenes.filter((s) => s.pieces?.[pieceId]).reduce((x, s) => changePieceHere(x, s.id, pieceId, null), next);
+  const back = next.scenes.filter((s) => s.pieces?.[pieceId]).reduce((x, s) => changePieceHere(x, s.id, pieceId, null), next);
+  return back.scenes.reduce((x, s) => updateScene(x, s.id, (scene) => removeClipsWhere(x, scene, (c) => c.type === 'move' && c.pieceId === pieceId)), back);
 }
 
 /** Where a piece is and how large, in one scene, and whether that scene has it that way for itself. */
 export function pieceIn(scene: Scene, piece: Piece): Position & { scale: number; own: boolean } {
   const here = scene.pieces?.[piece.id];
   return { x: here?.x ?? piece.x, y: here?.y ?? piece.y, scale: here?.scale ?? piece.scale, own: here?.x !== undefined || here?.y !== undefined || here?.scale !== undefined };
+}
+
+/** Where a piece is, or is on its way to, at a moment in a scene. */
+export function pieceAt(p: Project, scene: Scene, piece: Piece, time: number): Position & { scale: number } {
+  const { x, y, scale } = pieceIn(scene, piece);
+  const to = (what: 'x' | 'y' | 'scale') => goesTo(latestMove(p, scene, scene.placeId, time, what, piece.id), what);
+  return { x: to('x') ?? x, y: to('y') ?? y, scale: to('scale') ?? scale };
+}
+
+/** Changes what `pieceAt` reports: where a clip of this scene takes the piece, or else where it stands. */
+export function setPieceAt(p: Project, sceneId: string, pieceId: string, time: number, to: Partial<Position & { scale: number }>): Project {
+  const scene = findScene(p, sceneId);
+  if (!scene) return p;
+  return (['x', 'y', 'scale'] as const).reduce((next, what) => {
+    const value = to[what];
+    if (value === undefined) return next;
+    const by = latestMove(p, scene, scene.placeId, time, what, pieceId);
+    if (!by) return arrangePiece(next, scene.placeId, sceneId, pieceId, { [what]: value });
+    return patchClip(next, sceneId, by.id, 'move', { [DESTINATION[what]]: what === 'scale' ? clampScale(value) : within(value, WORLD[what]) });
+  }, p);
 }
 
 /** Moves or resizes a piece: in every scene set in the place, or only in this one if it already goes its own way here. */
@@ -593,7 +619,10 @@ export function sharePiece(p: Project, scene: Scene, piece: Piece): Project {
 
 /** Gives a scene another background. What it changed about the old one's pieces no longer means anything. */
 export const setPlace = (p: Project, sceneId: string, placeId: string): Project =>
-  updateScene(p, sceneId, ({ pieces: _, ...scene }) => ({ ...scene, placeId }));
+  updateScene(p, sceneId, (before) => {
+    const { pieces: _, ...scene } = removeClipsWhere(p, before, (c) => before.placeId !== placeId && c.type === 'move' && c.pieceId !== undefined);
+    return { ...scene, placeId };
+  });
 
 /** Changes a piece in one scene only. Null brings back how it is in the place. */
 export function changePieceHere(p: Project, sceneId: string, pieceId: string, change: NonNullable<Scene['pieces']>[string] | null): Project {

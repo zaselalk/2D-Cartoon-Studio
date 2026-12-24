@@ -11,7 +11,7 @@ import type { CharacterPose } from './elements/character';
 import { piecePoses, placeOf } from './elements/place';
 import type { ThingPose } from './elements/thing';
 import type { Pose } from './elements/types';
-import { type CameraPose, clamp, GROUND, lerp, ramp, type Rect, WORLD_CENTER } from './elements/world';
+import { type CameraPose, clamp, depthShift, depthSize, GROUND, lerp, PERSON, ramp, type Rect, WORLD_CENTER } from './elements/world';
 import { formatOf, type Format } from './project';
 
 /** Sync tests flash and beep together at every whole second. */
@@ -41,7 +41,7 @@ const ZOOM: Record<Format['shape'], Record<Shot, number>> = {
   square: { wide: 1.2, full: 1.48, medium: 1.65, close: 2.6 },
 };
 /** Height of the middle of the face on a character of height 1. */
-const FACE_HEIGHT = 428;
+export const FACE_HEIGHT = 428;
 /** How much of the frame a thing fills when the camera looks at it. */
 const THING_FILLS = { full: 0.7, medium: 0.6, close: 0.85 };
 /** How far down the frame the feet are in a full shot. In a tall frame that leaves room for captions below them. */
@@ -79,6 +79,20 @@ export function backgroundRect(project: Project, scene: Scene): Rect {
   return { x: WORLD_CENTER.x - width / 2, y: GROUND - background.ground * height, width, height };
 }
 
+/** Where someone is seen from side to side, by a camera at `x`. */
+export const seenAt = (c: Pick<CharacterPose, 'x' | 'depth'>, x: number) => (c.depth ? c.x + depthShift(c.depth, { x, y: 0, zoom: 1 }) : c.x);
+/** Where a camera has them in the middle. Whoever is far away shifts along with it, so it has to go further for them. */
+function middleOf(people: CharacterPose[]): number {
+  const middle = (xs: number[]) => (Math.min(...xs) + Math.max(...xs)) / 2;
+  if (people.length === 1 && people[0].depth) return (people[0].x - WORLD_CENTER.x * people[0].depth) / (1 - people[0].depth);
+  let x = middle(people.map((c) => c.x));
+  if (people.some((c) => c.depth)) for (let i = 0; i < 24; i += 1) x = middle(people.map((c) => seenAt(c, x)));
+  return x;
+}
+const footOf = (c: CharacterPose) => GROUND - (c.base ?? 0);
+/** Space kept above the head of someone standing high up. */
+const HEADROOM = 50;
+
 function shotPose(
   clip: ClipOf<'camera'> | null, characters: CharacterPose[], things: ThingPose[], format: Format,
 ): CameraPose {
@@ -91,25 +105,37 @@ function shotPose(
     return { x: thing.x, y: thing.y - thing.height / 2, zoom: clamp(fits, ZOOM[format.shape].wide, ZOOM[format.shape].close * 1.3) };
   }
   let x = clip?.x ?? WORLD_CENTER.x;
-  if (target ?? thing) x = (target ?? thing)!.x;
+  if (target) x = middleOf([target]);
+  else if (thing) x = thing.x;
   else if (clip?.x === undefined && characters.length > 0 && (format.shape !== 'widescreen' || shot !== 'wide')) {
     // Narrow frames cannot hold the whole street, so centre on whoever is there.
-    const xs = characters.map((c) => c.x);
-    x = (Math.min(...xs) + Math.max(...xs)) / 2;
+    x = middleOf(characters);
   }
   if (shot === 'full') {
     // Whoever is looked at fills the same part of the frame, tall or small.
     const seen = target ? [target] : characters;
-    const xs = seen.map((c) => c.x);
+    const xs = seen.map((c) => seenAt(c, x));
     const across = target || xs.length === 0 ? 0 : Math.max(...xs) - Math.min(...xs) + ELBOW_ROOM;
     const near = clamp(zoom / Math.max(...seen.map((c) => c.scale), seen.length ? 0 : 1), ZOOM[format.shape].wide, across ? Math.max(ZOOM[format.shape].wide, format.viewWidth / across) : ZOOM[format.shape].close);
-    return { x, y: GROUND - ((FEET_AT[format.shape] - 0.5) * format.viewHeight) / near, zoom: near };
+    if (!seen.some((c) => c.base)) return { x, y: GROUND - ((FEET_AT[format.shape] - 0.5) * format.viewHeight) / near, zoom: near };
+    // Feet at different heights all have to be in it, and so do the heads above them.
+    const feet = Math.max(...seen.map(footOf));
+    const tall = feet - Math.min(...seen.map((c) => footOf(c) - PERSON * c.scale));
+    const high = Math.max(ZOOM[format.shape].wide, Math.min(near, (format.viewHeight * (FEET_AT[format.shape] - 0.04)) / tall));
+    return { x, y: feet - ((FEET_AT[format.shape] - 0.5) * format.viewHeight) / high, zoom: high };
   }
+  if (shot === 'wide') {
+    const usual = WIDE_Y[format.shape];
+    const raised = characters.filter((c) => c.base);
+    // Whoever stands high up should not lose their head.
+    const top = Math.min(...raised.map((c) => footOf(c) - PERSON * c.scale)) - HEADROOM;
+    return { x, y: raised.length ? Math.min(usual, top + format.viewHeight / zoom / 2) : usual, zoom };
+  }
+  const foot = target ? footOf(target) : GROUND;
   const height = target?.scale ?? 1;
-  const y = shot === 'wide' ? WIDE_Y[format.shape]
-    : shot === 'medium' ? GROUND - 300 * height
-      : GROUND - (FACE_HEIGHT - 45) * height;
-  return { x, y, zoom };
+  // From close by, someone far away is as large as anyone else.
+  const near = target?.depth ? Math.max(ZOOM[format.shape].wide, zoom / depthSize(target.depth)) : zoom;
+  return { x, y: foot - (shot === 'medium' ? 300 : FACE_HEIGHT - 45) * height, zoom: near };
 }
 
 /** Keeps the frame inside the background, zooming in if the background is too small. */
@@ -163,10 +189,13 @@ export function evaluate(project: Project, t: number): ScenePose {
     });
     return pose ? [pose] : [];
   });
+  const elements: Pose[] = [...piecePoses(project, scene, clips, local), ...staged];
+  const depthOf = (e: Pose) => ('depth' in e && e.depth) || 0;
   return {
     scene,
     camera: cameraPose(clips, staged, backgroundRect(project, scene), format, local),
-    elements: [...piecePoses(project, scene), ...staged],
+    // Whoever is nearer covers whoever and whatever is farther away.
+    elements: staged.some((e) => e.kind === 'character' && e.depth) ? elements.toSorted((a, b) => depthOf(b) - depthOf(a)) : elements,
     characters: staged.filter((e) => e.kind === 'character'),
     caption: captionAt(project, clips, local),
     cloudShift: local * 9,

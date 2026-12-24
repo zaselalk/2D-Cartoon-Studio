@@ -117,13 +117,13 @@ export class FrontView {
   apply(p: CharacterPose): void {
     this.root.y = -HIP_HEIGHT + p.bob - p.air / p.scale;
     this.torso.rotation = p.lean / 2;
-    const { nod, shake } = p.front!;
+    const { nod, shake, steps = [0, 0] } = p.front!;
     this.head.rotation = p.head;
     this.face.position.set(shake * TURN, nod * NOD);
     this.hair.position.set(shake * TURN * 0.3, nod * NOD * 0.2);
     // Knees bend towards us, which only makes the legs look shorter.
     const drop = THIGH + SHIN - (HIP_HEIGHT - p.bob - 14);
-    for (const leg of this.legs) leg.lower.y = THIGH - Math.max(0, drop);
+    this.legs.forEach((leg, i) => { leg.lower.y = THIGH - Math.max(0, drop) - steps[i]; });
     // Hands point towards the middle of the picture, like someone seen from the side would.
     const [near, far] = p.facing === 1 ? [this.left, this.right] : [this.right, this.left];
     this.setArm(near, p.nearArm, -1, p.facing);

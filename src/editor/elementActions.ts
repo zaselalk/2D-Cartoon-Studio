@@ -40,6 +40,7 @@ export function quickActions({ open, project, scene, element, pieceId, commands 
       { label: 'Flip', icon: 'flip', run: () => change({ flip: !piece.flip }) },
       { label: 'Nearer', icon: 'nearer', disabled: piece.depth <= -0.6, run: () => deeper(-0.2) },
       { label: 'Farther', icon: 'farther', disabled: piece.depth >= 0.95, run: () => deeper(0.2) },
+      { label: 'Move it over time', icon: 'move', disabled: !isShown, run: () => commands.movePiece(piece.id) },
       { label: 'Hide it in this scene only', icon: 'hide', disabled: !isShown, run: () => open.update((p) => changePieceHere(p, scene.id, piece.id, { hidden: true })) },
       { label: 'Remove from this background', icon: 'close', danger: true, run: () => commands.removePiece(id, piece.id, name) },
     ];

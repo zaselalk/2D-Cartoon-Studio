@@ -1,10 +1,10 @@
-import { positionAt } from '../document/edit';
+import { pieceAt, positionAt } from '../document/edit';
 import type { Clip, ClipOf, Project, Scene } from '../document/schema';
 import { findElement } from '../elements';
 import { NEW_LINE, newId } from '../document/templates';
 
 /** A sensible starting clip of each kind, at a time in the scene. */
-export function makeClip(type: Exclude<Clip['type'], 'sound'>, project: Project, scene: Scene, elementId: string, at: number): Clip {
+export function makeClip(type: Exclude<Clip['type'], 'sound'>, project: Project, scene: Scene, elementId: string, at: number, pieceId?: string): Clip {
   const base = { id: newId(), start: { at: Math.round(at * 1000) / 1000 } };
   switch (type) {
     case 'dialogue': return { ...base, type, elementId, versions: { [project.activeLanguage]: { text: NEW_LINE } } };
@@ -17,8 +17,10 @@ export function makeClip(type: Exclude<Clip['type'], 'sound'>, project: Project,
     };
     case 'show': return { ...base, type, elementId, duration: 3, enter: findElement(project, elementId)?.kind === 'picture' ? 'fade' : 'pop', exit: 'fade' };
     case 'move': {
-      const x = positionAt(project, scene.id, elementId, at)?.x ?? 960;
-      return { ...base, type, elementId, duration: 2, toX: x < 960 ? x + 300 : x - 300 };
+      const place = pieceId === undefined ? undefined : findElement(project, elementId);
+      const piece = place?.kind === 'place' ? place.pieces.find((e) => e.id === pieceId) : undefined;
+      const x = (piece ? pieceAt(project, scene, piece, at) : positionAt(project, scene.id, elementId, at))?.x ?? 960;
+      return { ...base, type, elementId, ...(piece ? { pieceId } : {}), duration: 2, toX: x < 960 ? x + 300 : x - 300 };
     }
   }
 }

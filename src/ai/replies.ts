@@ -11,6 +11,8 @@ import { ACTIONS, BACKGROUNDS, BUILDS, EFFECTS, EXPRESSIONS, FACINGS, HAIR_STYLE
 /** Things drawn in one request. With more of them each gets less care. */
 export const MOST_AT_ONCE = 4;
 export const PLACES = ['off left', 'far left', 'left', 'center', 'right', 'far right', 'off right'] as const;
+/** How far from us people stand. */
+export const DISTANCES = ['near', 'usual', 'farther', 'far'] as const;
 export type Place = (typeof PLACES)[number];
 
 const text = z.string().trim().min(1);
@@ -117,6 +119,7 @@ export const guideReply = z.object({
 const GESTURES = ['wave', 'point', 'nod', 'shakeHead', 'jump', 'cheer', 'think'] as const satisfies readonly (typeof ACTIONS)[number][];
 const sees = z.string().describe('What we see while this line is spoken that shows what it says, in a few words: an item, an action or a new place. Empty if we only see someone talk');
 
+const distance = z.enum(DISTANCES).nullable();
 /** When something is in view, and how. */
 const show = z.object({
   item: text.describe('A name from items'),
@@ -134,7 +137,7 @@ const show = z.object({
   position: z.enum(TEXT_POSITIONS).nullable().describe('Only for text'),
 });
 const move = z.object({
-  item: text.describe('The name of a thing'),
+  item: text.describe('The name of a thing, or of a piece of the place of the scene'),
   line: z.number(),
   delay: z.number(),
   seconds: z.number(),
@@ -149,7 +152,10 @@ export const storyboardReply = z.object({
   scenes: z.array(z.object({
     backdrop: z.enum(BACKGROUNDS).describe('The nearest ready-made background, used until one is painted'),
     transition: z.enum(['cut', 'fade']).describe('How this scene begins'),
-    cast: z.array(z.object({ character: text, place: z.enum(PLACES), facing })),
+    cast: z.array(z.object({
+      character: text, place: z.enum(PLACES), facing,
+      distance: distance.describe('How far from us they stand. Null is as usual'), lift: z.number().nullable().describe('How high the top of what they stand on is, in heights of an adult. Null on the ground'),
+    })),
     lines: z.array(z.object({
       line: z.number().describe('Number of the line'),
       pause: z.number().describe('Seconds of silence before it'),
@@ -166,6 +172,8 @@ export const storyboardReply = z.object({
       seconds: z.number(),
       to: z.enum(PLACES).nullable().describe('Only for walkTo'),
       facing: facing.nullable().describe('Only for turn'),
+      distance: distance.describe('Only for walkTo: how far from us they end up. Null stays as far as they are'),
+      lift: z.number().nullable().describe('Only for walkTo: height they end up at, in heights of an adult, such as the top of stairs. Null stays at the height they are'),
     })),
     reactions: z.array(z.object({
       character: text,
@@ -204,7 +212,9 @@ export const showingReply = z.object({
 export const sceneReply = z.object({
   title: text,
   transition: z.enum(['cut', 'fade']),
-  cast: z.array(z.object({ character: text, x: z.number(), facing })).describe('People'),
+  cast: z.array(z.object({
+    character: text, x: z.number(), facing, y: z.number().describe('Height of what they stand on. Usually 0'), depth: z.number().describe('How far away: 0 as usual, up to 0.8 far away, down to -0.4 nearer to us'),
+  })).describe('People'),
   items: z.array(z.object({
     item: text, x: z.number(), y: z.number().describe('Height above the ground'), size: z.number(), facing: side, front: z.boolean(),
   })).describe('Things, pictures and text in this scene. Only things have a place and size'),
@@ -215,7 +225,8 @@ export const sceneReply = z.object({
     text: z.string().nullable().describe('Words of a dialogue clip'),
     action: z.enum(ACTIONS).nullable(),
     toX: z.number().nullable().describe('Only for walkTo and move'),
-    toY: z.number().nullable().describe('Only for move: height above the ground'),
+    toY: z.number().nullable().describe('Only for walkTo and move: height above the ground'),
+    toDepth: z.number().nullable().describe('Only for walkTo: how far away they end up, like depth. Null stays as far as they are'),
     toSize: z.number().nullable().describe('Only for move'),
     enter: z.enum(EFFECTS).nullable().describe('Only for show'),
     exit: z.enum(EFFECTS).nullable().describe('Only for show'),

@@ -94,7 +94,7 @@ describe('storyboard', () => {
       const item = { id: 'bowl', kind: 'thing' as const, name: 'Bowl', about: 'White', height: 0.3, scenes: [] };
       const start = setScript(scripted({ ...storyProject({ ...OPTIONS, shape }) }), (s) => ({ ...s, items: [item] }));
       const p = usable(staged(start, ({ scenes: [s] }) => {
-        s.cast = [{ character: 'Pip', place: 'far left', facing: 'right' }];
+        s.cast = [{ character: 'Pip', place: 'far left', facing: 'right', distance: null, lift: null }];
         s.actions = [];
         s.shows = [{ item: item.name, line: 1, delay: 0, until: null, enter: 'none', exit: 'none', place: 'far right', facing: null, lift: null, size: 2, front: null, position: null, motion: null }];
         s.moves = [];
@@ -123,14 +123,48 @@ describe('storyboard', () => {
     expect(findElement(changed, placeId)).toMatchObject({ about: 'A windy hill', base: { assetId: 'pic' }, rough: expect.any(String) });
   });
 
+  it('puts people where the director wants them, near or far, high or low', () => {
+    const p = usable(staged(scripted(), ({ scenes: [s] }) => {
+      s.cast = [{ character: 'Pip', place: 'left', facing: 'right', distance: 'far', lift: 1 }];
+      s.actions = [
+        { character: 'Pip', action: 'walkTo', line: 1, delay: 0, seconds: 0.5, to: null, facing: null, distance: 'usual', lift: 0 },
+        { character: 'Pip', action: 'walkTo', line: 1, delay: 4, seconds: 3, to: 'center', facing: null, distance: null, lift: null },
+      ];
+    }));
+    const [scene] = p.scenes;
+    expect(scene.placed[0]).toMatchObject({ y: 500, depth: 0.65 });
+    const [down, across] = scene.clips.filter((c): c is ClipOf<'action'> => c.type === 'action');
+    expect(down).toMatchObject({ toY: 0, toDepth: 0 });
+    expect(down).not.toHaveProperty('toX');
+    // Far to go in half a second.
+    expect(down.duration).toBeGreaterThan(2);
+    expect(across).toHaveProperty('toX');
+    expect(across).not.toHaveProperty('toDepth');
+  });
+
+  it('moves a piece of the place there, instead of putting a second one in the scene', () => {
+    const start = setScript(scripted(), (s) => {
+      const place = { id: 'sky', name: 'Sky', about: 'A wide sky', way: 'pieces' as const, why: '', pieces: [{ id: 'cloud', name: 'Cloud', about: 'White', height: 0.5 }] };
+      return { ...s, places: [place], scenes: s.scenes.map((x) => ({ ...x, placeId: 'sky', place: place.about })) };
+    });
+    const change = (r: StoryboardReply) => { r.scenes[0].moves = [{ item: 'cloud', line: 0, delay: 0, seconds: 5, to: 'far right', lift: 1, size: null }]; r.scenes.slice(1).forEach((s) => { s.moves = []; }); };
+    const p = usable(staged(start, change));
+    const movesIn = (x: Project) => x.scenes.flatMap((s) => s.clips.filter((c) => c.type === 'move'));
+    const piece = p.elements.flatMap((e) => (e.kind === 'place' && e.id === 'sky' ? e.pieces : []))[0];
+    expect(movesIn(p)).toMatchObject([{ elementId: 'sky', pieceId: piece.id, toY: 500 }]);
+    expect(p.scenes[0].placed.some((c) => c.elementId === 'cloud')).toBe(false);
+    // Directing it again does not move it twice.
+    expect(movesIn(staged(p, change))).toHaveLength(1);
+  });
+
   it('survives directions that make little sense', () => {
     const p = usable(staged(scripted(), ({ scenes: [s] }) => {
-      s.cast = [{ character: 'Ghost', place: 'left', facing: 'left' }, { character: 'PIP', place: 'center', facing: 'left' }];
+      s.cast = [{ character: 'Ghost', place: 'left', facing: 'left', distance: null, lift: null }, { character: 'PIP', place: 'center', facing: 'left', distance: null, lift: null }];
       s.lines = [{ line: 99, pause: -4, expression: 'sad', shot: 'close', shotOn: 'Ghost', sees: '' }, { line: 1, pause: 9999, expression: 'sad', shot: 'close', shotOn: 'Ghost', sees: '' }];
       s.actions = [
-        { character: 'Ghost', action: 'wave', line: 1, delay: 0, seconds: 1, to: null, facing: null },
-        { character: 'Pip', action: 'walkTo', line: 1, delay: 0, seconds: 1, to: null, facing: null },
-        { character: 'Pip', action: 'walkTo', line: 42, delay: -3, seconds: 0.01, to: 'far right', facing: null },
+        { character: 'Ghost', action: 'wave', line: 1, delay: 0, seconds: 1, to: null, facing: null, distance: null, lift: null },
+        { character: 'Pip', action: 'walkTo', line: 1, delay: 0, seconds: 1, to: null, facing: null, distance: null, lift: null },
+        { character: 'Pip', action: 'walkTo', line: 42, delay: -3, seconds: 0.01, to: 'far right', facing: null, distance: null, lift: null },
       ];
       s.reactions = [];
     }));
@@ -177,7 +211,7 @@ describe('Ask AI about a scene', () => {
     }));
     q = applyTranslation(addLanguage(q, 'fr'), 'fr', [{ id: 'hello', source: 'Mia! You will never guess what I just built.', text: 'Mia !' }]);
     const reply = describeScene(q, q.scenes[0]);
-    const blank = { character: null, text: null, action: null, toX: null, toY: null, toSize: null, enter: null, exit: null, until: null, facing: null, expression: null, shot: null, ease: null, anchor: null, edge: null, duration: null };
+    const blank = { character: null, text: null, action: null, toX: null, toY: null, toDepth: null, toSize: null, enter: null, exit: null, until: null, facing: null, expression: null, shot: null, ease: null, anchor: null, edge: null, duration: null };
     reply.clips = reply.clips.filter((c) => c.id !== 'guess' && c.anchor !== 'guess').map((c) => (c.id === 'hello' ? { ...c, text: 'New words' } : c));
     reply.clips.push(
       { ...blank, id: 'n1', type: 'dialogue', character: 'mia', text: 'Really?', at: 0.2, anchor: 'hello', edge: 'end' },

@@ -119,6 +119,8 @@ const ground = z.number().min(0.4).max(0.95);
 /** Height above the ground, in world units. */
 const lift = z.number().min(-1500).max(3000);
 const scale = z.number().min(0.05).max(20);
+/** 0 is where the characters usually are. Up to 1 is far away and shifts less with the camera; below 0 is in front of them. */
+const depth = z.number().min(-0.6).max(0.95);
 
 /**
  * Everything a cartoon is made of shares these. Each kind adds what only it needs,
@@ -146,8 +148,7 @@ const pieceSchema = z.object({
   y: lift,
   scale,
   flip: z.boolean(),
-  /** 0 is where the characters are. Up to 1 is far away and shifts less with the camera; below 0 is in front of them. */
-  depth: z.number().min(-0.6).max(0.95),
+  depth,
   /** Cannot be picked up in the picture, so that it stays put while others are moved. */
   locked: z.literal(true).optional(),
 });
@@ -244,8 +245,10 @@ const clipSchema = z.discriminatedUnion('type', [
     elementId: id,
     duration: seconds,
     action: z.enum(ACTIONS),
-    /** Destination for walkTo. */
+    /** Destination for walkTo. What is left out stays as it was. */
     toX: worldX.optional(),
+    toY: lift.optional(),
+    toDepth: depth.optional(),
     /** Direction for turn. */
     facing: facing.optional(),
   }),
@@ -282,7 +285,9 @@ const clipSchema = z.discriminatedUnion('type', [
     ...clipBase,
     /** Glides a thing somewhere else. What is left out stays as it was. */
     type: z.literal('move'),
+    /** A thing, or with `pieceId` the place that the piece is part of. */
     elementId: id,
+    pieceId: id.optional(),
     duration: seconds,
     toX: worldX.optional(),
     toY: lift.optional(),
@@ -302,8 +307,11 @@ const placedSchema = z.object({
   elementId: id,
   x: worldX,
   facing,
-  /** Only for things: height above the ground, and size compared with the element's own. */
+  /** Height above the ground. People stand on something there. */
   y: lift.optional(),
+  /** Only for people: farther away than usual, or below 0 nearer to us. */
+  depth: depth.optional(),
+  /** Only for things: size compared with the element's own. */
   scale: scale.optional(),
   /** Things and pictures: whether they cover the characters. */
   layer: z.enum(['behind', 'front']).optional(),

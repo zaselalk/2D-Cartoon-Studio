@@ -488,8 +488,9 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .handle::before { content: ''; position: absolute; inset: -8px; }
 .handle.nw { left: -7px; top: -7px; cursor: nwse-resize; } .handle.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
 .handle.ne { right: -7px; top: -7px; cursor: nesw-resize; } .handle.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
-.element-bar { position: absolute; display: flex; box-sizing: border-box; height: 42px; padding: 3px; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 4px 18px #0008; pointer-events: auto; cursor: default; }
+.element-bar { position: absolute; display: flex; flex-wrap: wrap; box-sizing: border-box; height: 42px; padding: 3px; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 4px 18px #0008; pointer-events: auto; cursor: default; }
 .element-bar > *, .toolbar > * { width: 34px; height: 34px; min-height: 0; padding: 0; background: none; }
+.element-bar > [aria-pressed=true] { color: var(--accent); }
 .element-bar .file, .toolbar .file { display: grid; place-items: center; }
 .words { position: absolute; box-sizing: border-box; pointer-events: auto; field-sizing: content; max-height: 200px; text-align: center; font-size: 18px; font-weight: 650; background: #17161cee; border: 2px solid var(--accent); }
 .absent { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; padding: 6px 8px 6px 12px; background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; font-size: 13px; }

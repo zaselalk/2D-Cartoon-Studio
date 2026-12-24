@@ -151,6 +151,8 @@ ${STAGE}
 How to stage a scene:
 - Answer with one scene for each scene of the script, in the same order. Do not change or leave out any line.
 - "cast" is where people are, never the narrator, when the scene starts, from "far left" to "far right". People face each other when they talk. Whoever talks to us, the audience, faces the "viewer", and can "turn" to us or to someone else for a line.${host ? ` ${host} is the host, who explains it all to us and so faces the "viewer" unless talking to someone in the scene.` : ''} Someone who arrives later starts "off left" or "off right" and gets a walkTo action.
+- "distance" makes a place deep. Whoever talks stands at the usual distance. Someone who watches from behind, waits in the background or comes from the distance stands "farther" or "far", and walks nearer with a walkTo that has a "distance". Whoever leaves can walk away into the distance.
+- "lift" is only for standing on something that is really there: a thing or a piece at the same place, whose top is that high. Someone can walk up stairs, a rock or a hill with a walkTo to that place with a "lift", and down again with "lift" 0. There must be something to climb to the side, never straight up.
 - Put at least one place between two people. ${shape === 'vertical' ? 'The picture is tall and narrow, so two or three people fill it.' : 'The picture has room, so use its width.'}
 - Lines are spoken one after another. "pause" is usually 0.2 to 0.6, longer before a punchline. If someone walks in first, let the first line wait for them.
 - Actions belong to a line and usually last 1 to 2 seconds. One or two per line are enough, and they should mean something.
@@ -168,7 +170,7 @@ Items:
 - Things stand beside people, not behind their faces. "lift" and "size" are 0 and 1 unless there is a reason, such as something that flies.
 - ${room(shape)}
 - Only one or two words on screen at the same time, never two in the same position.
-- "moves" is for a thing that travels, such as a car driving past: start it "off left" and move it to "off right".
+- "moves" is for a thing that travels, such as a car driving past: start it "off left" and move it to "off right". It is also for pieces of the place, by their name, such as a cloud that drifts slowly or a cart that passes behind the people.
 - Camera shots look at people, or at a thing that is in view. When only the narrator speaks, and for places without anybody, use wide.
 - "pieces" is only for places built from pieces: say once, in the first scene set there, where each piece goes. The biggest go "far", with a "size" that lets all of them be seen. Small ones that people pass behind go "near" and to a side.`,
     prompt: `Stage this script.${note ? ` Also: ${note}` : ''}${INPUT_MARK}${JSON.stringify({
@@ -239,7 +241,8 @@ Rules:
 - One person cannot say two lines at once.
 - "x" and "toX" are places on the ground. ${shape === 'widescreen' ? 'From 100 to 1820 is in view' : shape === 'square' ? 'From 570 to 1350 is in view' : 'From 660 to 1260 is in view'}, 960 is the middle, and people need about 200 between them. "y" and "toY" are heights above the ground; an adult is 500 tall.
 - "items" is where things are when the scene starts. Without a "show" clip, an item is there the whole time. With one or more, it is there only during those.
-- "move" clips are for things only. Pictures and text only need "show" clips.
+- "depth" and "toDepth" are how far away people stand, where they look smaller: 0 is usual, 0.3 is behind the others, 0.65 is far away. A walkTo clip that changes "toY" goes up or down stairs or a slope, so there has to be something to climb.
+- "move" clips are for things only, those that are part of the background too. Pictures and text only need "show" clips.
 - A camera shot holds until the next camera clip.
 - Only use the elements listed, each only for what its kind can do. New or changed lines are in the language given.`,
     prompt: `Change the scene as the instruction says.${INPUT_MARK}${JSON.stringify({ instruction, language, elements, scene })}`,
