@@ -6,7 +6,7 @@ import { useModels } from '../ai/store';
 import { speaks } from '../ai/suggest';
 import { useTask } from '../ai/tasks';
 import type { AiState } from '../ai/types';
-import { CartoonCost } from '../ai/UsageDialog';
+import { CartoonCost } from '../ai/UsagePage';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { choiceFor } from '../ai/choices';
 import { assetSource, choiceForItem, type Item, make, MAKE, missingItems, translate, translateTask } from '../ai/work';
