@@ -131,9 +131,10 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 .home { max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; display: grid; gap: 24px; }
 .home > header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .home h2 { font-size: 16px; }
-.home-columns { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 36px; align-items: start; }
-.setup { display: grid; gap: 18px; background: var(--panel); border-radius: 12px; padding: 20px; }
+.empty { display: grid; justify-items: center; gap: 14px; padding: 56px 20px; border: 1px dashed var(--edge); border-radius: 12px; text-align: center; }
+.setup { display: grid; gap: 18px; }
 .setup .primary { min-height: 40px; }
+.setup-end { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; }
 .setup legend { margin-bottom: 6px; }
 .setup fieldset .note { margin-top: 6px; }
 .shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -151,7 +152,7 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 .gallery { display: grid; gap: 14px; }
 .gallery ul { display: flex; flex-wrap: wrap; gap: 24px 18px; }
 .gallery li { position: relative; max-width: 100%; }
-.open { width: 100%; display: grid; justify-items: start; gap: 0; background: none; padding: 0; text-align: left; border: 0; }
+.open { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; background: none; padding: 0; text-align: left; border: 0; }
 .open:hover:not(:disabled) { background: none; }
 .open b, .open small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .poster { width: 100%; margin-bottom: 8px; background: var(--panel); border-radius: 9px; overflow: hidden; }
@@ -234,7 +235,7 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 /* Editor */
 .editor {
   height: 100vh; min-height: 560px; box-sizing: border-box; padding: 0 10px 10px; display: grid; gap: 0 10px;
-  grid-template: 'top top top' 50px 'board preview inspector' minmax(0, 1fr) 'split split split' 10px 'timeline timeline timeline' min(var(--timeline), 60vh) / 196px minmax(0, 1fr) 272px;
+  grid-template: 'top top top' 50px 'board preview inspector' minmax(0, 1fr) 'split split split' 10px 'timeline timeline timeline' min(var(--timeline), 60vh) / 196px minmax(0, 1fr) min(var(--side), 40vw);
 }
 .top { grid-area: top; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .top > * { flex: none; }
@@ -317,6 +318,9 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 .splitter { grid-area: split; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
 .splitter::before { content: ''; width: 44px; height: 3px; border-radius: 2px; background: var(--edge); }
 .splitter:hover::before { background: var(--soft); }
+/* Lies in the gap to the left of the settings. */
+.splitter.left { grid-area: inspector; justify-self: start; width: 10px; margin-left: -10px; cursor: ew-resize; }
+.splitter.left::before { width: 3px; height: 44px; }
 .timeline { grid-area: timeline; min-height: 0; min-width: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tools { display: flex; gap: 5px; }
@@ -370,7 +374,7 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 /* A tall picture gets the full height of the window, with the scenes laid out as a storyboard. */
 @media (min-width: 1100px) {
   .editor.vertical {
-    grid-template: 'top top top' 50px 'board inspector preview' minmax(0, 1fr) 'split split preview' 10px 'timeline timeline preview' min(var(--timeline), 60vh) / minmax(0, 1fr) 272px min(36vw, calc((100vh - 110px) * 9 / 16));
+    grid-template: 'top top top' 50px 'board inspector preview' minmax(0, 1fr) 'split split preview' 10px 'timeline timeline preview' min(var(--timeline), 60vh) / minmax(0, 1fr) min(var(--side), 40vw) min(36vw, calc((100vh - 110px) * 9 / 16));
   }
   .vertical .board { padding: 12px 14px; }
   .vertical .scenes { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
@@ -389,15 +393,12 @@ dialog.wide { width: 760px; max-width: calc(100vw - 32px); }
 @media (max-width: 860px) {
   .board-step { grid-template-columns: minmax(0, 1fr); }
   .board-preview { position: static; order: -1; }
-  .editor { grid-template-columns: 158px minmax(0, 1fr) 218px; gap: 0 8px; }
+  .editor { grid-template-columns: 158px minmax(0, 1fr) min(var(--side), 40vw); gap: 0 8px; }
   .thumb { max-width: 50px; }
   .tools > * { padding: 4px 8px 4px 6px; }
 }
-@media (max-width: 860px) and (min-width: 601px) {
-  .home-columns { grid-template-columns: 280px minmax(0, 1fr); gap: 24px; }
-}
 @media (max-width: 600px) {
-  .home-columns { grid-template-columns: minmax(0, 1fr); }
+  .home > header { flex-wrap: wrap; }
   .story { padding: 0 14px 40px; }
   .script-cast li, .script-scene li { grid-template-columns: 22px minmax(0, 1fr) auto; }
   .script-cast li textarea, .script-scene li textarea { grid-column: 1 / -1; order: 1; }
