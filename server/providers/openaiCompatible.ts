@@ -4,6 +4,7 @@ import { chatBody, readChat } from './chat.ts';
 import { call, callJson } from './http.ts';
 import { asAudio, asImage } from './media.ts';
 import type { Connection, ProviderAdapter } from './types.ts';
+import { charged, count } from './used.ts';
 
 const to = ({ label, config }: Connection, path: string, signal: AbortSignal) =>
   ({ service: label, url: config.baseUrl + path, key: config.apiKey || undefined, signal });
@@ -62,7 +63,7 @@ export const openAiCompatible: ProviderAdapter = {
       body: { model, input: text, voice, response_format: 'mp3' },
       timeoutMs: 300_000,
     });
-    return { ...asAudio(connection.label, body, headers.get('content-type') ?? ''), usd: null };
+    return charged({ characters: text.length }, () => asAudio(connection.label, body, headers.get('content-type') ?? ''));
   },
 
   async generateImage(connection, { model, prompt, aspectRatio }, signal) {
@@ -70,10 +71,14 @@ export const openAiCompatible: ProviderAdapter = {
       ...to(connection, '/images/generations', signal), body: { model, prompt, n: 1, size: sizeFor(aspectRatio) }, timeoutMs: 300_000,
     });
     const { b64_json: inline, url } = data.data?.[0] ?? {};
-    if (typeof inline === 'string') return { ...asImage(connection.label, Buffer.from(inline, 'base64')), usd: null };
-    if (typeof url !== 'string' || !/^https?:/.test(url)) throw new ProviderError(200, `${connection.label} sent no picture.`);
-    // The key belongs to the service, not to wherever it stores pictures.
-    const { body } = await call({ service: connection.label, url, signal });
-    return { ...asImage(connection.label, body), usd: null };
+    const used = count({ input: data.usage?.input_tokens, output: data.usage?.output_tokens });
+    const { image, type } = await charged(used, async () => {
+      if (typeof inline === 'string') return asImage(connection.label, Buffer.from(inline, 'base64'));
+      if (typeof url !== 'string' || !/^https?:/.test(url)) throw new ProviderError(200, `${connection.label} sent no picture.`);
+      // The key belongs to the service, not to wherever it stores pictures.
+      const { body } = await call({ service: connection.label, url, signal });
+      return asImage(connection.label, body);
+    });
+    return { image, type, used: { ...used, pictures: 1 } };
   },
 };

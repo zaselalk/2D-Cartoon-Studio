@@ -107,10 +107,10 @@ export const demo: ProviderAdapter = {
     ...(kind === 'speech' ? { voices: Object.keys(PITCHES).map((v) => ({ id: v })), wordTimes: true } : {}),
   }],
   generateText: async (_connection, { schema, messages }) => {
-    if (!schema) return { text: 'This text comes from the demo, not from AI.', usd: 0 };
+    if (!schema) return { text: 'This text comes from the demo, not from AI.', used: { usd: 0 } };
     const material = messages.find((m) => m.role === 'user')?.content.split(INPUT_MARK)[1];
-    return { text: JSON.stringify((material && demoStory(schema.name, JSON.parse(material))) ?? sampleOf(schema.schema)), usd: 0 };
+    return { text: JSON.stringify((material && demoStory(schema.name, JSON.parse(material))) ?? sampleOf(schema.schema)), used: { usd: 0 } };
   },
-  generateSpeech: async (_connection, { text, voice }) => ({ ...mumble(text, voice ?? 'middle'), type: 'audio/wav', usd: 0 }),
-  generateImage: async (_connection, { prompt, aspectRatio }) => ({ image: hills(prompt, aspectRatio), type: 'image/png', usd: 0 }),
+  generateSpeech: async (_connection, { text, voice }) => ({ ...mumble(text, voice ?? 'middle'), type: 'audio/wav', used: { usd: 0 } }),
+  generateImage: async (_connection, { prompt, aspectRatio }) => ({ image: hills(prompt, aspectRatio), type: 'image/png', used: { usd: 0 } }),
 };

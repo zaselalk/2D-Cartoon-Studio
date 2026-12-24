@@ -13,6 +13,7 @@ import { googleAiStudio } from '../server/providers/google';
 import { openAiCompatible } from '../server/providers/openaiCompatible';
 import { openRouter } from '../server/providers/openrouter';
 import { SettingsStore } from '../server/settings';
+import { UsageLog } from '../server/usage';
 import { AI_JOBS, projectSchema } from '../src/document/schema';
 import { starterProject } from '../src/document/templates';
 
@@ -458,8 +459,8 @@ describe('structured replies', () => {
   const good = { title: 'T', scenes: [1] };
   const ask = { name: 'plan', system: 'Plan.', prompt: 'Go', schema };
   const make = async () => {
-    const ai = new Ai(new SettingsStore(settingsFolder, [openRouter(serviceUrl)]), new ProjectStore(join(root, 'projects')));
-    return ai.structured({ connection: await connect(), model: 'm' }, ask, new AbortController().signal);
+    const ai = new Ai(new SettingsStore(settingsFolder, [openRouter(serviceUrl)]), new ProjectStore(join(root, 'projects')), new UsageLog(settingsFolder));
+    return ai.structured({ connection: await connect(), model: 'm' }, ask, { job: 'writer' }, new AbortController().signal);
   };
 
   it('accepts JSON wrapped in talk', async () => {

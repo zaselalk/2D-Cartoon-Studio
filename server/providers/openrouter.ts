@@ -1,11 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ModelInfo, Scores } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
-import { chatBody, readChat } from './chat.ts';
+import { chatBody, chatUsed, readChat } from './chat.ts';
 import { call, callJson } from './http.ts';
 import { knownGoogle } from './knownModels.ts';
-import { asAudio, asImage } from './media.ts';
+import { asAudio, asImage, wavSeconds } from './media.ts';
 import type { Connection, ProviderAdapter } from './types.ts';
+import { charged, count } from './used.ts';
 
 const SERVICE = 'OpenRouter';
 
@@ -41,8 +42,8 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
     ({ service: SERVICE, url: base + path, key: connection.config.apiKey, signal });
 
   /** Speech answers carry no price; it can be looked up a moment later. */
-  async function costOf(connection: Connection, generation: string | null, signal: AbortSignal): Promise<number | null> {
-    if (!generation) return null;
+  async function costOf(connection: Connection, generation: string | null, signal: AbortSignal): Promise<number | undefined> {
+    if (!generation) return undefined;
     for (const wait of [300, 900, 1800]) {
       try {
         await sleep(wait, undefined, { signal });
@@ -50,10 +51,10 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
         if (typeof data?.total_cost === 'number') return data.total_cost;
       } catch {
         // Not knowing the price must never lose a recording that was paid for.
-        if (signal.aborted) return null;
+        if (signal.aborted) return undefined;
       }
     }
-    return null;
+    return undefined;
   }
 
   /** The price of one picture of about a megapixel, where it is charged that way. */
@@ -159,18 +160,15 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
         body: { model, input: text, voice, response_format: format, ...(info?.wordTimes ? { timestamp_granularities: ['word'] } : {}) },
         timeoutMs: 180_000,
       });
-      let sound = body;
-      let declared = headers.get('content-type') ?? '';
-      let words;
-      if (declared.includes('json')) {
+      const used = { ...count({ usd: await costOf(connection, headers.get('x-generation-id'), signal) }), characters: text.length };
+      const { audio, type, words } = charged(used, () => {
+        const declared = headers.get('content-type') ?? '';
+        if (!declared.includes('json')) return { ...asAudio(SERVICE, body, declared), words: undefined };
         const data = JSON.parse(body.toString('utf8'));
         if (typeof data.audio !== 'string') throw new ProviderError(200, `${SERVICE} sent no sound. It said: ${String(data.error?.message ?? '').slice(0, 300)}`);
-        sound = Buffer.from(data.audio, 'base64');
-        declared = data.media_type ?? '';
-        words = data.words;
-      }
-      const usd = await costOf(connection, headers.get('x-generation-id'), signal);
-      return { ...asAudio(SERVICE, sound, declared), words, usd };
+        return { ...asAudio(SERVICE, Buffer.from(data.audio, 'base64'), data.media_type ?? ''), words: data.words };
+      });
+      return { audio, type, words, used: { ...used, ...count({ seconds: wavSeconds(audio) }) } };
     },
 
     async generateImage(connection, { model, prompt, aspectRatio, references = [], transparent, info }, signal) {
@@ -186,8 +184,12 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
         timeoutMs: 300_000,
       });
       const picture = data.data?.[0]?.b64_json;
-      if (typeof picture !== 'string') throw new ProviderError(200, `${SERVICE} sent no picture. Try again or pick another model.`);
-      return { ...asImage(SERVICE, Buffer.from(picture, 'base64')), usd: typeof data.usage?.cost === 'number' ? data.usage.cost : null };
+      const used = chatUsed(data);
+      const { image, type } = charged(used, () => {
+        if (typeof picture !== 'string') throw new ProviderError(200, `${SERVICE} sent no picture. Try again or pick another model.`);
+        return asImage(SERVICE, Buffer.from(picture, 'base64'));
+      });
+      return { image, type, used: { ...used, pictures: 1 } };
     },
   };
 }

@@ -94,8 +94,42 @@ export interface AiState {
 
 export interface WordTime { text: string; start: number; end: number }
 
-/** The outcome of one request. `usd` is null when the provider does not say. */
-export type AiResult = { usd: number | null } & (
+/** What one request used up. Whatever the service does not say is left out. */
+export interface Used {
+  /** Dollars, when the service itself says what it charged. */
+  usd?: number;
+  /** Tokens read, and tokens written. What a model writes while thinking is charged as writing, so it counts there too. */
+  input?: number;
+  output?: number;
+  thinking?: number;
+  /** Tokens read that the service still had from before. Usually part of `input`, and cheaper. */
+  cached?: number;
+  pictures?: number;
+  /** Seconds of speech made, and characters spoken. */
+  seconds?: number;
+  characters?: number;
+}
+
+/** `usd` is null when it cannot be known, and `estimated` when it was worked out from list prices rather than given by the service. */
+export interface Price { usd: number | null; estimated?: boolean }
+
+/** One request in the studio's record of what AI has been used for. It never holds what was asked or answered. */
+export interface UsageEntry extends Price {
+  at: string;
+  job: string;
+  model: string;
+  /** The name the service had in the studio at the time. Missing on entries from before the studio kept this record. */
+  service?: string;
+  /** The cartoon it was for. Missing for samples made to try a model. */
+  project?: { id: string; name: string };
+  /** Missing on entries from before. */
+  used?: Omit<Used, 'usd'>;
+  /** Did not give a usable answer, or was stopped, but may still have been charged. */
+  ended?: 'failed' | 'cancelled';
+}
+
+/** The outcome of one request. */
+export type AiResult = Price & (
   | { kind: 'text'; text: string }
   | { kind: 'drawing'; drawing: Drawing }
   | { kind: 'speech'; type: string; words?: WordTime[]; data?: string; file?: string }

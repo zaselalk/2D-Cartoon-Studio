@@ -6,6 +6,7 @@ import { useModels } from '../ai/store';
 import { speaks } from '../ai/suggest';
 import { useTask } from '../ai/tasks';
 import type { AiState } from '../ai/types';
+import { CartoonCost } from '../ai/UsageDialog';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { choiceFor } from '../ai/choices';
 import { assetSource, choiceForItem, type Item, make, MAKE, missingItems, translate, translateTask } from '../ai/work';
@@ -49,8 +50,6 @@ export function VoicesAndArt({ open, project, ai }: Props) {
   const { free, missing, parts } = requestSummary(project, ai, items);
   const [player] = useState(() => new Audio());
   useEffect(() => () => player.pause(), [player]);
-  const known = project.spending.filter((s) => s.usd !== null).reduce((sum, s) => sum + s.usd!, 0);
-  const unknown = project.spending.filter((s) => s.usd === null).length;
 
   return (
     <div className="making">
@@ -71,12 +70,7 @@ export function VoicesAndArt({ open, project, ai }: Props) {
             )}
         </Asking>
         {task?.error && <p className="note">Whatever was finished before this is kept.</p>}
-        {project.spending.length > 0 && (
-          <small>
-            This cartoon so far: ${known.toFixed(known > 0 && known < 0.1 ? 4 : 2)}
-            {unknown > 0 && `, plus ${plural(unknown, 'request')} whose service did not say what ${unknown === 1 ? 'it' : 'they'} cost`}.
-          </small>
-        )}
+        <CartoonCost projectId={project.id} />
       </section>
       <Languages open={open} project={project} ai={ai} />
       <Cast open={open} project={project} ai={ai} />

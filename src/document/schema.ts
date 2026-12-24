@@ -304,7 +304,7 @@ export const projectSchema = z.object({
   ownModels: z.literal(true).optional(),
   /** Only for cartoons started from an idea. */
   story: storySchema.optional(),
-  /** What AI requests have cost. `usd` is null when the provider does not say. */
+  /** What AI requests cost before the studio kept one record of them for all cartoons. Still counted, but no longer added to. */
   spending: z.array(z.object({ at: z.string(), job: z.string(), model: z.string(), usd: z.number().nullable() })),
   /** Adds the beeps and flashes the export check measures. */
   syncTest: z.boolean().optional(),

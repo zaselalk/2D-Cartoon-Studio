@@ -19,6 +19,13 @@ export function wavFromPcm(samples: Buffer, sampleRate: number): Buffer {
   return Buffer.concat([header, samples]);
 }
 
+/** How long a WAV made of plain samples plays. Undefined for anything else. */
+export function wavSeconds(data: Buffer): number | undefined {
+  if (data.length <= 44 || !starts(data, 'RIFF') || !starts(data, 'data', 36)) return undefined;
+  const bytesPerSecond = data.readUInt32LE(28);
+  return bytesPerSecond > 0 ? (data.length - 44) / bytesPerSecond : undefined;
+}
+
 const starts = (data: Buffer, text: string, at = 0) => data.subarray(at, at + text.length).toString('latin1') === text;
 
 /** Goes by the bytes first, because services often mislabel sound. */

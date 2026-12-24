@@ -1,5 +1,5 @@
 import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
-import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo } from './ai/types';
+import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, UsageEntry } from './ai/types';
 import type { AiChoice, Asset, MouthShape, Project } from './document/schema';
 
 export interface ProjectSummary {
@@ -53,14 +53,23 @@ export const removeConnection = (id: string) => call<object>(`/api/ai/connection
 export const testConnection = (id: string) => call<{ message: string }>(`/api/ai/connections/${id}/test`, { method: 'POST' });
 export const listModels = (id: string, kind: AiKind) => call<ModelInfo[]>(`/api/ai/connections/${id}/models?kind=${kind}`);
 export const rememberWriter = (choice: AiChoice) => call<object>('/api/ai/last-writer', json('PUT', choice));
+/** Every AI request that may have cost something, or only those for one cartoon. */
+export const loadUsage = (projectId?: string) => call<UsageEntry[]>(`/api/ai/usage${projectId ? `?project=${projectId}` : ''}`);
+
+const onUsed = new Set<() => void>();
+/** Calls back after each AI request, whether or not it worked. Returns a function that stops it. */
+export const whenAiUsed = (listener: () => void) => { onUsed.add(listener); return () => { onUsed.delete(listener); }; };
+const callAi = <T>(path: string, request: unknown, signal: AbortSignal) =>
+  call<T>(path, { ...json('POST', request), signal }).finally(() => onUsed.forEach((l) => l()));
+
 /** One sample request whose answer is only shown, not kept. */
-export const tryAi = (request: AiRunRequest, signal: AbortSignal) => call<AiResult>('/api/ai/try', { ...json('POST', request), signal });
+export const tryAi = (request: AiRunRequest, signal: AbortSignal) => callAi<AiResult>('/api/ai/try', request, signal);
 
 /** The same, but the sound or picture is stored with the project as soon as it arrives. */
 export const runAi = (projectId: string, request: AiRunRequest, signal: AbortSignal) =>
-  call<AiResult>(`/api/projects/${projectId}/ai`, { ...json('POST', request), signal });
-export const askStory = <T extends StoryTask>(task: T, choice: AiChoice, input: StoryInput[T], signal: AbortSignal) =>
-  call<{ value: StoryReply[T]; usd: number | null }>('/api/ai/story', { ...json('POST', { task, choice, input }), signal });
+  callAi<AiResult>(`/api/projects/${projectId}/ai`, request, signal);
+export const askStory = <T extends StoryTask>(projectId: string, task: T, choice: AiChoice, input: StoryInput[T], signal: AbortSignal) =>
+  callAi<{ value: StoryReply[T] } & Price>(`/api/ai/story?project=${projectId}`, { task, choice, input }, signal);
 /** `cues` is null when lip-sync is not set up or found nothing. */
 export const lipSync = (request: { language: string; text: string; wav: string }, signal: AbortSignal) =>
   call<{ cues: { t: number; shape: MouthShape }[] | null }>('/api/ai/lipsync', { ...json('POST', request), signal });

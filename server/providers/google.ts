@@ -2,9 +2,10 @@
 import type { AiKind, ModelInfo, VoiceInfo } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
 import { callJson } from './http.ts';
-import { knownGoogle } from './knownModels.ts';
-import { asAudio, asImage } from './media.ts';
+import { knownGoogle, TOKENS_PER_SECOND } from './knownModels.ts';
+import { asAudio, asImage, wavSeconds } from './media.ts';
 import type { Connection, ProviderAdapter } from './types.ts';
+import { charged, count } from './used.ts';
 
 const SERVICE = 'Google AI Studio';
 
@@ -39,6 +40,14 @@ function outputs(data: any, type: 'text' | 'audio' | 'image'): any[] {
     throw new ProviderError(200, `${SERVICE} sent no ${type === 'text' ? 'answer' : type === 'audio' ? 'sound' : 'picture'}.${reason ? ` It said: ${reason}` : ' Try again or pick another model.'}`);
   }
   return found;
+}
+
+/** Google says how much was used but not what it costs. It counts thinking apart from the answer, though both are charged alike. */
+function tokensIn(data: any) {
+  const { total_input_tokens: input, total_cached_tokens: cached, total_output_tokens: answer, total_thought_tokens: thinking } = data?.usage ?? {};
+  // A model can run out of room while still thinking, and then there is no count for the answer.
+  const output = answer === undefined && thinking === undefined ? undefined : (answer ?? 0) + (thinking ?? 0);
+  return count({ input, cached, thinking, output });
 }
 
 /** `base` is replaceable so that tests can stand in for the real service. */
@@ -110,17 +119,23 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
         })),
         ...(schema ? { response_format: { type: 'text', mime_type: 'application/json', schema: schema.schema } } : {}),
       }, 240_000, signal);
-      const text = outputs(data, 'text').map((c) => c.text ?? '').join('');
-      if (!text.trim()) throw new ProviderError(200, `${SERVICE} sent an empty answer. Try again or pick another model.`);
-      return { text, usd: null };
+      return charged(tokensIn(data), () => {
+        const text = outputs(data, 'text').map((c) => c.text ?? '').join('');
+        if (!text.trim()) throw new ProviderError(200, `${SERVICE} sent an empty answer. Try again or pick another model.`);
+        return { text };
+      });
     },
 
     async generateSpeech(connection, { model, voice, text }, signal) {
       const data = await interact(connection, {
         model, input: text, response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: voice ?? 'Kore' }] },
       }, 180_000, signal);
-      const sound = outputs(data, 'audio').at(-1);
-      return { ...asAudio(SERVICE, Buffer.from(sound.data ?? '', 'base64'), sound.mime_type ?? ''), usd: null };
+      const used = { ...tokensIn(data), characters: text.length };
+      const { audio, type } = charged(used, () => {
+        const sound = outputs(data, 'audio').at(-1);
+        return asAudio(SERVICE, Buffer.from(sound.data ?? '', 'base64'), sound.mime_type ?? '');
+      });
+      return { audio, type, used: { ...used, ...count({ seconds: used.output ? used.output / TOKENS_PER_SECOND : wavSeconds(audio) }) } };
     },
 
     async generateImage(connection, { model, prompt, aspectRatio, references = [], transparent }, signal) {
@@ -129,7 +144,9 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
         input: [{ type: 'text', text: prompt }, ...references.map((r) => ({ type: 'image', mime_type: r.type, data: r.data.toString('base64') }))],
         response_format: { type: 'image', aspect_ratio: aspectRatio, ...(transparent ? { background: 'transparent' } : {}) },
       }, 300_000, signal);
-      return { ...asImage(SERVICE, Buffer.from(outputs(data, 'image').at(-1).data ?? '', 'base64')), usd: null };
+      const used = tokensIn(data);
+      const { image, type } = charged(used, () => asImage(SERVICE, Buffer.from(outputs(data, 'image').at(-1).data ?? '', 'base64')));
+      return { image, type, used: { ...used, pictures: 1 } };
     },
   };
 }

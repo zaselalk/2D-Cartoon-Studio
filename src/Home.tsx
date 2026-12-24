@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AiSettings } from './ai/AiSettings';
+import { UsageDialog } from './ai/UsageDialog';
 import { duplicateProject, listProjects, type ProjectSummary, removeProject, restoreProject } from './api';
 import { Icon } from './Icon';
 import { NewCartoon } from './NewCartoon';
@@ -29,6 +30,7 @@ export function Home({ onOpen, onSyncTest }: Props) {
   const [removed, setRemoved] = useState<ProjectSummary | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [showAi, setShowAi] = useState(false);
+  const [showUsage, setShowUsage] = useState(false);
   const [, setDrawn] = useState(0);
 
   const refresh = useCallback(async () => setProjects(await listProjects()), []);
@@ -58,6 +60,7 @@ export function Home({ onOpen, onSyncTest }: Props) {
       <header>
         <h1>2D Cartoon Studio</h1>
         <div className="buttons">
+          <button onClick={() => setShowUsage(true)}>AI usage</button>
           <button onClick={() => setShowAi(true)}><Icon name="ai" />AI services</button>
           <button className="primary" onClick={() => setShowNew(true)}><Icon name="plus" />New cartoon</button>
         </div>
@@ -103,6 +106,7 @@ export function Home({ onOpen, onSyncTest }: Props) {
       </p>
       {showNew && <NewCartoon onClose={() => setShowNew(false)} onOpen={onOpen} />}
       {showAi && <AiSettings onClose={() => setShowAi(false)} />}
+      {showUsage && <UsageDialog onClose={() => setShowUsage(false)} />}
       {removed && (
         <div className="toasts">
           <p role="status">

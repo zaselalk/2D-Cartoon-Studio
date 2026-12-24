@@ -1,14 +1,16 @@
 /** Runs AI requests: finds the connection, checks the reply, and stores what comes back. */
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import type { AiKind, AiResult, ModelInfo } from '../src/ai/types.ts';
-import { AI_JOBS, aiChoiceSchema, JOB_KINDS, type AiChoice } from '../src/document/schema.ts';
+import type { AiKind, AiResult, ModelInfo, Price, UsageEntry, Used } from '../src/ai/types.ts';
+import { priceOf } from '../src/ai/usage.ts';
+import { AI_JOBS, aiChoiceSchema, JOB_KINDS, type AiChoice, type AiJob } from '../src/document/schema.ts';
 import { newDrawing } from '../src/document/drawing.ts';
 import { askDrawing } from './drawings.ts';
 import { HttpError, ProviderError } from './errors.ts';
 import type { ProjectStore } from './projects.ts';
-import type { TextRequest } from './providers/types.ts';
+import type { Connection, ImageRequest, TextRequest } from './providers/types.ts';
 import type { SettingsStore } from './settings.ts';
+import type { UsageLog } from './usage.ts';
 
 const MODELS_FRESH_MS = 10 * 60_000;
 
@@ -31,7 +33,13 @@ const SAMPLES = {
   background: `An empty sunny park with a wide path in front. ${STYLE}. No people, no text.`,
 };
 
-const add = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
+const add = (a: Price, b: Price): Price => {
+  if (a.usd === null || b.usd === null) return { usd: null };
+  return { usd: a.usd + b.usd, ...(a.estimated || b.estimated ? { estimated: true } : {}) };
+};
+
+/** What a request is for, as the record of usage tells it. */
+export interface Purpose { job: AiJob; project?: UsageEntry['project'] }
 
 /** Models like to wrap JSON in a code block or a sentence. */
 function jsonIn(text: string): unknown {
@@ -44,10 +52,12 @@ export class Ai {
   private readonly models = new Map<string, { at: number; list: Promise<ModelInfo[]> }>();
   private readonly settings: SettingsStore;
   private readonly projects: ProjectStore;
+  private readonly usage: UsageLog;
 
-  constructor(settings: SettingsStore, projects: ProjectStore) {
+  constructor(settings: SettingsStore, projects: ProjectStore, usage: UsageLog) {
     this.settings = settings;
     this.projects = projects;
+    this.usage = usage;
   }
 
   async test(id: string, signal: AbortSignal): Promise<{ message: string }> {
@@ -79,14 +89,36 @@ export class Ai {
     return { connection, adapter: this.settings.adapter(connection.provider), info };
   }
 
+  /** Sends one request that may cost something, and notes what it used even if nothing useful came back. */
+  private async metered<T extends { used: Used }>(
+    { connection, info }: { connection: Connection; info?: ModelInfo }, model: string, { job, project }: Purpose, signal: AbortSignal, send: () => Promise<T>,
+  ): Promise<T & { price: Price }> {
+    const note = async ({ usd, ...used }: Used, ended?: UsageEntry['ended']) => {
+      const price = priceOf({ usd, ...used }, info);
+      // The demo is not a service, so there is nothing to keep track of.
+      if (connection.provider !== 'demo') await this.usage.add({ at: new Date().toISOString(), job, service: connection.label, model, project, ...price, used, ended });
+      return price;
+    };
+    try {
+      const result = await send();
+      return { ...result, price: await note(result.used) };
+    } catch (error) {
+      if (error instanceof HttpError && error.used) await note(error.used, signal.aborted ? 'cancelled' : 'failed');
+      throw error;
+    }
+  }
+
   /**
    * Asks for JSON of a given shape. Whatever the model claims to support, its
    * reply is checked, and it gets one chance to correct a reply that does not fit.
    */
   async structured<T>(
-    choice: AiChoice, ask: { name: string; system: string; prompt: string; schema: z.ZodType<T> }, signal: AbortSignal,
-  ): Promise<{ value: T; usd: number | null }> {
-    const { connection, adapter, info } = await this.open(choice, 'text');
+    choice: AiChoice, ask: { name: string; system: string; prompt: string; schema: z.ZodType<T> }, purpose: Purpose, signal: AbortSignal,
+  ): Promise<{ value: T } & Price> {
+    const opened = await this.open(choice, 'text');
+    const { connection, adapter, info } = opened;
+    const generate = (request: Omit<TextRequest, 'model'>) =>
+      this.metered(opened, choice.model, purpose, signal, () => adapter.generateText(connection, { model: choice.model, ...request }, signal));
     const { $schema: _, ...schema } = z.toJSONSchema(ask.schema) as Record<string, unknown>;
     const user = { role: 'user' as const, content: ask.prompt };
     const spelledOut: TextRequest['messages'] = [
@@ -97,16 +129,14 @@ export class Ai {
     const send = async (extra: TextRequest['messages']) => {
       if (enforced) {
         try {
-          return await adapter.generateText(connection, {
-            model: choice.model, messages: [{ role: 'system', content: ask.system }, user, ...extra], schema: { name: ask.name, schema },
-          }, signal);
+          return await generate({ messages: [{ role: 'system', content: ask.system }, user, ...extra], schema: { name: ask.name, schema } });
         } catch (error) {
           // The model or its host may not accept schemas. Describing it in words works everywhere.
           if (!(error instanceof ProviderError) || ![400, 404, 422].includes(error.providerStatus)) throw error;
           enforced = false;
         }
       }
-      return adapter.generateText(connection, { model: choice.model, messages: [...spelledOut, ...extra] }, signal);
+      return generate({ messages: [...spelledOut, ...extra] });
     };
     const check = (text: string): { value: T } | { problem: string } => {
       let data: unknown;
@@ -122,13 +152,13 @@ export class Ai {
 
     const first = await send([]);
     const checked = check(first.text);
-    if ('value' in checked) return { value: checked.value, usd: first.usd };
+    if ('value' in checked) return { value: checked.value, ...first.price };
     const second = await send([
       { role: 'assistant', content: first.text },
       { role: 'user', content: `That reply does not fit:\n${checked.problem}\n\nReply again with only the corrected JSON.` },
     ]);
     const repaired = check(second.text);
-    if ('value' in repaired) return { value: repaired.value, usd: add(first.usd, second.usd) };
+    if ('value' in repaired) return { value: repaired.value, ...add(first.price, second.price) };
     throw new HttpError(502, `${choice.model} did not answer in the form the studio needs, even after a second try. Try another model.`);
   }
 
@@ -140,32 +170,34 @@ export class Ai {
     const input = parsed.data.input ?? SAMPLES[job];
     // Drawings are part of the project file itself; the page asks for those as story work.
     if (job === 'drawer' && projectId !== undefined) throw new HttpError(400, 'Drawings are not kept as files.');
-    if (projectId !== undefined) await this.projects.load(projectId);
+    const purpose: Purpose = { job, project: projectId === undefined ? undefined : { id: projectId, name: (await this.projects.load(projectId)).name } };
     const store = async (type: string, data: Buffer) => (projectId === undefined
       ? { type, data: data.toString('base64') }
       : { type, file: (await this.projects.addAsset(projectId, type, data)).file });
 
     const kind = JOB_KINDS[job];
     if (job === 'drawer') {
-      const { value, usd } = await this.structured(choice, { name: 'drawing', ...askDrawing({ name: 'Sample', about: input, style: STYLE }) }, signal);
+      const { value, ...price } = await this.structured(choice, { name: 'drawing', ...askDrawing({ name: 'Sample', about: input, style: STYLE }) }, purpose, signal);
       const made = newDrawing(value);
       if ('problems' in made) throw new Error('A drawing passed its checks and then failed them.');
-      return { kind: 'drawing', drawing: made.drawing, usd };
+      return { kind: 'drawing', drawing: made.drawing, ...price };
     }
     if (kind === 'text') {
-      const { value, usd } = await this.structured(choice, {
+      const { value, ...price } = await this.structured(choice, {
         name: 'reply', system: 'You help make short cartoons.', prompt: input, schema: z.object({ line: z.string().min(1) }),
-      }, signal);
-      return { kind, text: value.line, usd };
+      }, purpose, signal);
+      return { kind, text: value.line, ...price };
     }
-    const { connection, adapter, info } = await this.open(choice, kind);
+    const opened = await this.open(choice, kind);
+    const { connection, adapter, info } = opened;
     if (kind === 'speech') {
-      const { audio, type, words, usd } = await adapter.generateSpeech(connection, { model: choice.model, voice: choice.voice, text: input, info }, signal);
-      return { kind, words, usd, ...await store(type, audio) };
+      const { audio, type, words, price } = await this.metered(opened, choice.model, purpose, signal, () =>
+        adapter.generateSpeech(connection, { model: choice.model, voice: choice.voice, text: input, info }, signal));
+      return { kind, words, ...price, ...await store(type, audio) };
     }
     const { reference } = parsed.data;
     const earlier = reference && projectId !== undefined && info?.references ? await this.projects.asset(projectId, reference) : null;
-    const { image, type, usd } = await adapter.generateImage(connection, {
+    const request: ImageRequest = {
       model: choice.model,
       aspectRatio,
       info,
@@ -174,7 +206,8 @@ export class Ai {
         prompt: `${input}\n\nThe attached picture is from the same cartoon. Match its drawing style and colours exactly, but paint the new place described above.`,
         references: [{ type: earlier.type, data: await readFile(earlier.path) }],
       } : { prompt: input }),
-    }, signal);
-    return { kind, usd, ...await store(type, image) };
+    };
+    const { image, type, price } = await this.metered(opened, choice.model, purpose, signal, () => adapter.generateImage(connection, request, signal));
+    return { kind, ...price, ...await store(type, image) };
   }
 }
