@@ -1,10 +1,11 @@
 /** Asks AI for each kind of work and puts the answer in the cartoon as one undoable change. */
 import { askStory, assetUrl, runAi } from '../api';
 import { addSpending, findScene } from '../document/edit';
-import type { AiChoice, AiJob, Asset, Character, Project } from '../document/schema';
+import { findElement, isSpeaker, nameOf, speakersOf } from '../elements';
+import type { AiChoice, AiJob, Asset, Project, Speaker } from '../document/schema';
 import { applyScene, applyScript, applyStoryboard, describeScene, plainScript } from '../document/storyboard';
 import {
-  applyTranslation, backgroundPrompt, linesToTranslate, linesToVoice, originalLanguage, placesOf, referencePicture, setPainting, setTake,
+  applyTranslation, backgroundPrompt, linesToTranslate, linesToVoice, originalLanguage, placesOf, referencePicture, setPainting, setTake, wordsToTranslate,
 } from '../document/takes';
 import { newId } from '../document/templates';
 import { SHAPES } from '../project';
@@ -15,7 +16,7 @@ import { tasksOf } from './tasks';
 import type { AiState } from './types';
 
 export const choiceFor = (p: Project, ai: AiState, job: AiJob): AiChoice => p.ai?.[job] ?? ai.jobs[job];
-export const voiceFor = (p: Project, ai: AiState, character: Character | undefined): AiChoice => character?.voice ?? choiceFor(p, ai, 'voice');
+export const voiceFor = (p: Project, ai: AiState, speaker: Speaker | undefined): AiChoice => speaker?.voice ?? choiceFor(p, ai, 'voice');
 
 const now = (open: OpenProject) => open.getState().project;
 
@@ -52,7 +53,7 @@ export const changeScene = (open: OpenProject, ai: AiState, sceneId: string, ins
   if (!scene) return;
   const choice = choiceFor(p, ai, 'director');
   const { value, usd } = await askStory('scene', choice, {
-    shape: p.shape, language: languageName(p.activeLanguage), instruction, characters: p.characters.map((c) => c.name), scene: describeScene(p, scene),
+    shape: p.shape, language: languageName(p.activeLanguage), instruction, characters: speakersOf(p).map((c) => c.name), scene: describeScene(p, scene),
   }, signal);
   if (!findScene(now(open), sceneId)) throw new Error('That scene was deleted while AI was working on it.');
   apply(open, signal, (x) => addSpending(applyScene(x, sceneId, value), 'director', choice.model, usd));
@@ -62,8 +63,10 @@ export const translateTask = (language: string) => `translate/${language}`;
 export const translate = (open: OpenProject, ai: AiState, to: string) => tasksOf(open).run(translateTask(to), async (signal) => {
   const p = now(open);
   const from = originalLanguage(p);
-  const lines = linesToTranslate(p, to).map(({ clip }) => (
-    { id: clip.id, character: p.characters.find((c) => c.id === clip.characterId)?.name ?? '', text: clip.versions[from].text }));
+  const lines = [
+    ...linesToTranslate(p, to).map(({ clip }) => ({ id: clip.id, character: nameOf(p, clip.elementId), text: clip.versions[from].text })),
+    ...wordsToTranslate(p, to).map((e) => ({ id: e.id, character: 'Text on screen', text: e.versions[from].text })),
+  ];
   if (lines.length === 0) return;
   const choice = choiceFor(p, ai, 'translator');
   const { value, usd } = await askStory('translation', choice, { from: languageName(from), to: languageName(to), lines }, signal);
@@ -76,21 +79,22 @@ export const translate = (open: OpenProject, ai: AiState, to: string) => tasksOf
 
 // --- Voices and backgrounds --------------------------------------------------
 
-export type Item = { kind: 'voice'; sceneId: string; clipId: string } | { kind: 'picture'; place: string };
+export type Item = { kind: 'voice'; sceneId: string; clipId: string } | { kind: 'picture'; placeId: string };
 
 /** Everything still missing, in the language being worked on. */
 export const missingItems = (p: Project): Item[] => [
   ...linesToVoice(p).map(({ scene, clip }): Item => ({ kind: 'voice', sceneId: scene.id, clipId: clip.id })),
-  ...placesOf(p).filter((x) => !x.painted).map(({ place }): Item => ({ kind: 'picture', place })),
+  ...placesOf(p).filter((x) => !x.painted).map(({ place }): Item => ({ kind: 'picture', placeId: place.id })),
 ];
 
 const voiceKey = (sceneId: string, clipId: string) => `${sceneId}/${clipId}`;
-export const itemKey = (item: Item) => (item.kind === 'voice' ? voiceKey(item.sceneId, item.clipId) : `place/${item.place}`);
+export const itemKey = (item: Item) => (item.kind === 'voice' ? voiceKey(item.sceneId, item.clipId) : `place/${item.placeId}`);
 
 export function choiceForItem(p: Project, ai: AiState, item: Item): AiChoice {
   if (item.kind === 'picture') return choiceFor(p, ai, 'background');
   const clip = findScene(p, item.sceneId)?.clips.find((c) => c.id === item.clipId);
-  return voiceFor(p, ai, clip?.type === 'dialogue' ? p.characters.find((c) => c.id === clip.characterId) : undefined);
+  const speaker = clip?.type === 'dialogue' ? findElement(p, clip.elementId) : undefined;
+  return voiceFor(p, ai, speaker && isSpeaker(speaker) ? speaker : undefined);
 }
 
 const fetchAsset = async (p: Project, file: string, signal: AbortSignal) => {
@@ -113,11 +117,13 @@ async function makeVoice(open: OpenProject, ai: AiState, item: Extract<Item, { k
     setTake(x, item.sceneId, item.clipId, language, asset, { assetId: asset.id, text, duration, mouth }), 'voice', choice.model, result.usd), merge);
 }
 
-async function makePicture(open: OpenProject, ai: AiState, { place }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
+async function makePicture(open: OpenProject, ai: AiState, { placeId }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
   const p = now(open);
+  const place = findElement(p, placeId)?.about?.trim();
+  if (!place) return;
   const choice = choiceFor(p, ai, 'background');
   const result = await runAi(p.id, {
-    job: 'background', choice, input: backgroundPrompt(p, place), aspectRatio: SHAPES[p.shape].ratio.join(':'), reference: referencePicture(p, place)?.file,
+    job: 'background', choice, input: backgroundPrompt(p, place), aspectRatio: SHAPES[p.shape].ratio.join(':'), reference: referencePicture(p, placeId)?.file,
   }, signal);
   if (result.kind !== 'image' || !result.file) throw new Error('The picture service did not send a picture.');
   const picture = await createImageBitmap(await (await fetchAsset(p, result.file, signal)).blob()).catch(() => {
@@ -125,7 +131,7 @@ async function makePicture(open: OpenProject, ai: AiState, { place }: Extract<It
   });
   const asset: Asset = { id: newId(), kind: 'image', file: result.file, name: `Painted: ${place}`.slice(0, 60), width: picture.width, height: picture.height };
   picture.close();
-  apply(open, signal, (x) => addSpending(setPainting(x, place, asset), 'background', choice.model, result.usd), merge);
+  apply(open, signal, (x) => addSpending(setPainting(x, placeId, asset), 'background', choice.model, result.usd), merge);
 }
 
 const VOICES_AT_ONCE = 3;

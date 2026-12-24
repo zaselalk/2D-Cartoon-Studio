@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
-import type { Look, MouthShape } from './document/schema';
-import { GROUND, HIP_HEIGHT, HIP_SPREAD, SHIN, THIGH, type ArmPose, type CharacterPose, type LegPose } from './evaluate';
+import type { Look, MouthShape } from '../document/schema';
+import { HIP_HEIGHT, HIP_SPREAD, SHIN, THIGH, type ArmPose, type CharacterPose, type LegPose } from './character';
+import { GROUND } from './world';
 
 export const OUTLINE = { width: 5, color: 0x2b2233 };
 const BODY_WIDTH = { slim: 86, average: 100, stocky: 126 };

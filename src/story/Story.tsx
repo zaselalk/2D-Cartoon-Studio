@@ -10,7 +10,8 @@ import type { Project, Script } from '../document/schema';
 import { scriptSeconds, setScript, setStory, spokenLines } from '../document/storyboard';
 import { newId } from '../document/templates';
 import { Choice, Field } from '../editor/fields';
-import { ACTION_LABELS, EXPRESSION_LABELS, nameOf, SHOT_LABELS, silenceNote } from '../editor/labels';
+import { clipLabel, SHOT_LABELS, silenceNote } from '../editor/labels';
+import { nameOf } from '../elements';
 import { Preview } from '../editor/Preview';
 import { Icon } from '../Icon';
 import { smallStage, snapshot } from '../pictures';
@@ -195,7 +196,7 @@ function ScriptStep({ open, project, ai, script, onDone }: StepProps & { script:
                 { ...s, lines: s.lines.map((l) => (l.id === line.id ? { ...l, ...patch } : l)) }), merge && `${line.id}-${merge}`);
               return (
                 <li key={line.id}>
-                  <select aria-label="Who says it" value={line.characterId} onChange={(e) => edit({ characterId: e.target.value })}>
+                  <select aria-label="Who says it" value={line.elementId} onChange={(e) => edit({ elementId: e.target.value })}>
                     {people.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                   </select>
                   <Lines label="Line" max={2000} value={line.text} onChange={(text) => edit({ text }, 'text')} />
@@ -212,9 +213,9 @@ function ScriptStep({ open, project, ai, script, onDone }: StepProps & { script:
           <button
             className="quiet"
             onClick={() => changeScene(scene.id, (s) => {
-              const last = s.lines.at(-1)?.characterId;
+              const last = s.lines.at(-1)?.elementId;
               const next = script.characters.find((c) => c.id !== last) ?? script.characters[0];
-              return { ...s, lines: [...s.lines, { id: newId(), characterId: next.id, text: '' }] };
+              return { ...s, lines: [...s.lines, { id: newId(), elementId: next.id, text: '' }] };
             })}
           >
             <Icon name="plus" />Add a line
@@ -306,7 +307,7 @@ function Storyboard({ open, project, ai, onDone }: StepProps & { onDone: () => v
       const during = clips.flatMap(({ clip: c, start: s }) => {
         if (c.type === 'dialogue' || c.type === 'sound' || s < placed.start - 0.05 || s >= placed.end) return [];
         if (c.type === 'camera') return [`${SHOT_LABELS[c.shot]} shot${c.target ? ` of ${nameOf(project, c.target)}` : ''}`];
-        return [`${nameOf(project, c.characterId)}: ${(c.type === 'action' ? ACTION_LABELS[c.action] : EXPRESSION_LABELS[c.expression]).toLowerCase()}`];
+        return [`${nameOf(project, c.elementId)}: ${clipLabel(project, c).toLowerCase()}`];
       });
       return [{ clip, id: `${scene.id}/${clip.id}`, time: start + placed.start + Math.min(0.9, placed.duration / 2), from: start + placed.start, during }];
     }),
@@ -326,7 +327,7 @@ function Storyboard({ open, project, ai, onDone }: StepProps & { onDone: () => v
                 <li key={id}>
                   <button onClick={() => player.seek(from)}>
                     <span className="thumb" style={{ aspectRatio: `${width} / ${height}` }}>{frames[id] && <img src={frames[id]} alt="" />}</span>
-                    <span className="about"><b>{nameOf(project, clip.characterId)}</b><span dir="auto">{clip.versions[project.activeLanguage]?.text}</span><small>{during.join(', ')}</small></span>
+                    <span className="about"><b>{nameOf(project, clip.elementId)}</b><span dir="auto">{clip.versions[project.activeLanguage]?.text}</span><small>{during.join(', ')}</small></span>
                   </button>
                 </li>
               ))}

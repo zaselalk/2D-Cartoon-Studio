@@ -8,7 +8,7 @@ import { OpenProject } from '../src/projectStore';
 const base = starterProject({ name: 'T', shape: 'vertical', resolution: 1080 });
 const s0 = base.scenes[0].id;
 const s1 = base.scenes[1].id;
-const [max, mia] = base.characters.map((c) => c.id);
+const [max, mia] = base.elements.map((c) => c.id);
 const placed = (p: Project, clipId: string, sceneId = s0) =>
   layoutScene(edit.findScene(p, sceneId)!, p.activeLanguage).clips.find((c) => c.clip.id === clipId)!;
 const valid = (p: Project) => expect(projectSchema.safeParse(p).error).toBeUndefined();
@@ -61,9 +61,9 @@ describe('clips', () => {
   it('finds free time on the same track only', () => {
     const line = placed(base, 'hello');
     const middle = line.start + 0.5;
-    expect(edit.freeTime(base, s0, { type: 'dialogue', characterId: max }, middle)).toBeCloseTo(line.end, 2);
-    expect(edit.freeTime(base, s0, { type: 'dialogue', characterId: mia }, middle)).toBeCloseTo(middle, 2);
-    expect(edit.freeTime(base, s0, { type: 'dialogue', characterId: max }, 0)).toBe(0);
+    expect(edit.freeTime(base, s0, { type: 'dialogue', elementId: max }, middle)).toBeCloseTo(line.end, 2);
+    expect(edit.freeTime(base, s0, { type: 'dialogue', elementId: mia }, middle)).toBeCloseTo(middle, 2);
+    expect(edit.freeTime(base, s0, { type: 'dialogue', elementId: max }, 0)).toBe(0);
   });
 
   it('puts a copy straight after the original', () => {
@@ -99,7 +99,7 @@ describe('scenes and characters', () => {
   });
 
   it('removes a character everywhere, including from the camera', () => {
-    const p = edit.removeCharacter(base, mia);
+    const p = edit.removeElement(base, mia);
     expect(JSON.stringify(p)).not.toContain(mia);
     expect(placed(p, 'shot-3').start).toBeCloseTo(placed(base, 'shot-3').start, 2);
     valid(p);
@@ -107,19 +107,19 @@ describe('scenes and characters', () => {
 
   it('finds newcomers their own place to stand', () => {
     let p = base;
-    for (let i = 0; i < 3; i += 1) p = edit.addCharacter(p, s0);
-    const xs = p.scenes[0].cast.map((c) => c.x);
+    for (let i = 0; i < 3; i += 1) p = edit.addElement(p, s0, 'character');
+    const xs = p.scenes[0].placed.map((c) => c.x);
     expect(new Set(xs).size).toBe(xs.length);
     valid(p);
   });
 
   it('moves the start before a walk and the destination after it', () => {
     const p = edit.addClip(base, s1, {
-      id: 'later', type: 'action', characterId: max, action: 'walkTo', toX: 900, start: { at: 2 }, duration: 1,
+      id: 'later', type: 'action', elementId: max, action: 'walkTo', toX: 900, start: { at: 2 }, duration: 1,
     });
-    expect(edit.placeCharacter(p, s1, max, 1, 700).scenes[1].cast[0].x).toBe(700);
-    const after = edit.placeCharacter(p, s1, max, 5, 700);
-    expect(after.scenes[1].cast[0].x).toBe(p.scenes[1].cast[0].x);
+    expect(edit.setPosition(p, s1, max, 1, { x: 700 }).scenes[1].placed[0].x).toBe(700);
+    const after = edit.setPosition(p, s1, max, 5, { x: 700 });
+    expect(after.scenes[1].placed[0].x).toBe(p.scenes[1].placed[0].x);
     expect(edit.findClip(after, s1, 'later')).toMatchObject({ toX: 700 });
   });
 });

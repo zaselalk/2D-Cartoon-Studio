@@ -427,7 +427,7 @@ describe('AI choices in a project', () => {
     const project = starterProject({ name: 'Film', shape: 'vertical', resolution: 1080 });
     expect(projectSchema.parse(project)).toEqual(project);
     const choice = { connection: 'demo', model: 'demo', voice: 'low' };
-    const chosen = { ...project, ai: { voice: choice }, characters: project.characters.map((c) => ({ ...c, voice: choice })) };
+    const chosen = { ...project, ai: { voice: choice }, elements: project.elements.map((e) => (e.kind === 'character' ? { ...e, voice: choice } : e)) };
     expect(projectSchema.parse(chosen)).toEqual(chosen);
   });
 });

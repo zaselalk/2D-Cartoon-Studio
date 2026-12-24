@@ -1,6 +1,7 @@
 /** Voices, mouth shapes, translations and paintings: what AI adds to scenes that already exist. */
-import { addAsset, updateScene } from './edit';
-import type { Asset, ClipOf, MouthShape, Project, Scene } from './schema';
+import { elementsOf } from '../elements';
+import { addAsset, updateElement, updateScene } from './edit';
+import type { Asset, ClipOf, ElementOf, MouthShape, PlaceElement, Project, Scene } from './schema';
 
 type Line = ClipOf<'dialogue'>;
 type Take = NonNullable<Line['versions'][string]['take']>;
@@ -75,21 +76,27 @@ export const moveMouth = (index: number, t: number) => (mouth: Mouth, duration: 
 /** The first language is the one the cartoon was written in; the others are translated from it. */
 export const originalLanguage = (p: Project) => p.languages[0];
 
-/** Lines not translated yet, or whose original words have changed since. */
-export function linesToTranslate(p: Project, to: string): PlacedLine[] {
-  const from = originalLanguage(p);
-  if (to === from) return [];
-  return allLines(p).filter(({ clip }) => {
-    const source = clip.versions[from]?.text.trim();
-    const version = clip.versions[to];
-    return !!source && (!version?.text.trim() || (version.source !== undefined && version.source.trim() !== source));
-  });
-}
+/** Whether words were never translated, or have changed since. */
+const isWaiting = (versions: Record<string, { text: string; source?: string } | undefined>, from: string, to: string): boolean => {
+  const source = versions[from]?.text.trim();
+  const version = versions[to];
+  return to !== from && !!source && (!version?.text.trim() || (version.source !== undefined && version.source.trim() !== source));
+};
+
+export const linesToTranslate = (p: Project, to: string): PlacedLine[] =>
+  allLines(p).filter(({ clip }) => isWaiting(clip.versions, originalLanguage(p), to));
+/** Words shown on screen. */
+export const wordsToTranslate = (p: Project, to: string): ElementOf<'text'>[] =>
+  elementsOf(p, 'text').filter(({ versions }) => isWaiting(versions, originalLanguage(p), to));
 
 export function applyTranslation(p: Project, to: string, lines: { id: string; source: string; text: string }[]): Project {
   const byId = new Map(lines.map((l) => [l.id, l]));
   return {
     ...p,
+    elements: p.elements.map((e) => {
+      const line = e.kind === 'text' ? byId.get(e.id) : undefined;
+      return e.kind === 'text' && line ? { ...e, versions: { ...e.versions, [to]: { text: line.text.slice(0, 300), source: line.source } } } : e;
+    }),
     scenes: p.scenes.map((scene) => ({
       ...scene,
       clips: scene.clips.map((clip) => {
@@ -108,16 +115,16 @@ export const addLanguage = (p: Project, language: string): Project =>
 /** Forgets a translation and its voices. The original language stays. */
 export function removeLanguage(p: Project, language: string): Project {
   if (language === originalLanguage(p) || !p.languages.includes(language)) return p;
+  const without = <T,>({ [language]: _, ...versions }: Record<string, T>): Record<string, T> => versions;
   return {
     ...p,
+    elements: p.elements.map((e) => (e.kind === 'text' && e.versions[language] ? { ...e, versions: without(e.versions) } : e)),
     languages: p.languages.filter((l) => l !== language),
     activeLanguage: p.activeLanguage === language ? originalLanguage(p) : p.activeLanguage,
     scenes: p.scenes.map((scene) => ({
       ...scene,
       clips: scene.clips.map((clip) => {
-        if (clip.type !== 'dialogue' || !clip.versions[language]) return clip;
-        const { [language]: _, ...versions } = clip.versions;
-        return { ...clip, versions };
+        return clip.type === 'dialogue' && clip.versions[language] ? { ...clip, versions: without(clip.versions) } : clip;
       }),
     })),
   };
@@ -128,17 +135,13 @@ export function removeLanguage(p: Project, language: string): Project {
 /** Where the floor usually is, as a fraction down the picture. */
 export const usualGround = (shape: Project['shape']) => (shape === 'widescreen' ? 0.82 : 0.72);
 
-/** Places described for a scene. Scenes with the same description share one painting. */
-export interface PaintedPlace { place: string; scenes: Scene[]; painted: boolean }
+export interface PlaceToPaint { place: PlaceElement; scenes: Scene[]; painted: boolean }
 
-export function placesOf(p: Project): PaintedPlace[] {
-  const places = new Map<string, Scene[]>();
-  for (const scene of p.scenes) {
-    const place = scene.place?.trim();
-    if (place) places.set(place, [...(places.get(place) ?? []), scene]);
-  }
-  return [...places].map(([place, scenes]) => ({ place, scenes, painted: scenes.every((s) => s.background.kind === 'image') }));
-}
+/** The places scenes are set in that say what they look like. */
+export const placesOf = (p: Project): PlaceToPaint[] => elementsOf(p, 'place').flatMap((place) => {
+  const scenes = p.scenes.filter((s) => s.placeId === place.id);
+  return place.about?.trim() && scenes.length > 0 ? [{ place, scenes, painted: place.base.kind === 'image' }] : [];
+});
 
 export const backgroundPrompt = (p: Project, place: string) => `${place}
 
@@ -147,15 +150,11 @@ Style: ${p.style}
 This is an empty background for a cartoon, so there are no people, no animals, no text and no frame. Seen straight on from eye level. Flat, open ground fills the bottom ${p.shape === 'widescreen' ? 'fifth' : 'quarter'} of the picture from edge to edge, with nothing standing on it, because characters will be placed there.`;
 
 /** An earlier painting of another place, for new ones to match. */
-export function referencePicture(p: Project, place: string): Asset | undefined {
-  const other = p.scenes.find((s) => s.background.kind === 'image' && s.place?.trim() && s.place.trim() !== place);
-  return other?.background.kind === 'image' ? p.assets.find((a) => a.id === (other.background as { assetId: string }).assetId) : undefined;
+export function referencePicture(p: Project, placeId: string): Asset | undefined {
+  const other = placesOf(p).find((x) => x.painted && x.place.id !== placeId)?.place.base;
+  return other?.kind === 'image' ? p.assets.find((a) => a.id === other.assetId) : undefined;
 }
 
-export function setPainting(p: Project, place: string, asset: Asset): Project {
-  const ground = (scene: Scene) => (scene.background.kind === 'image' ? scene.background.ground : usualGround(p.shape));
-  return {
-    ...addAsset(p, asset),
-    scenes: p.scenes.map((s) => (s.place?.trim() === place ? { ...s, background: { kind: 'image', assetId: asset.id, ground: ground(s) } } : s)),
-  };
-}
+export const setPainting = (p: Project, placeId: string, asset: Asset): Project =>
+  updateElement(addAsset(p, asset), placeId, 'place', (e) => (
+    { ...e, base: { kind: 'image', assetId: asset.id, ground: e.base.kind === 'image' ? e.base.ground : usualGround(p.shape) } }));

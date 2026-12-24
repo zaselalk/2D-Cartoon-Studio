@@ -6,10 +6,10 @@ import { useTask } from '../ai/tasks';
 import type { AiState } from '../ai/types';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { assetSource, choiceFor, choiceForItem, type Item, make, MAKE, missingItems, translate, translateTask } from '../ai/work';
-import { updateCharacter, updateScene } from '../document/edit';
+import { describeElement, setVoice } from '../document/edit';
 import type { Project } from '../document/schema';
-import { addLanguage, allLines, linesToTranslate, linesToVoice, originalLanguage, placesOf, removeLanguage, showLanguage } from '../document/takes';
-import { nameOf } from '../editor/labels';
+import { addLanguage, allLines, linesToTranslate, linesToVoice, originalLanguage, placesOf, removeLanguage, showLanguage, wordsToTranslate } from '../document/takes';
+import { elementsOf, nameOf, speakersOf } from '../elements';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 
@@ -53,7 +53,7 @@ export function VoicesAndArt({ open, project, ai }: Props) {
       <section className="make-all">
         <Asking open={open} task={MAKE} busy="Making voices and backgrounds…">
           {items.length === 0
-            ? !task?.error && <p className="good">Every line has a voice{placesOf(project).length > 0 && ' and every described place is painted'}.</p>
+            ? !task?.error && linesToTranslate(project, project.activeLanguage).length === 0 && <p className="good">Every line has a voice{placesOf(project).length > 0 && ' and every described place is painted'}.</p>
             : (
               <div className="make-row">
                 <button className="primary" disabled={missing} onClick={() => void make(open, ai, items)}>
@@ -101,7 +101,7 @@ function Languages({ open, project, ai }: Props) {
   const [removing, setRemoving] = useState(false);
   const { activeLanguage, languages } = project;
   const original = originalLanguage(project);
-  const waiting = linesToTranslate(project, activeLanguage).length;
+  const waiting = linesToTranslate(project, activeLanguage).length + wordsToTranslate(project, activeLanguage).length;
   const service = choiceFor(project, ai, 'translator').connection;
   useEffect(() => setRemoving(false), [activeLanguage]);
   return (
@@ -141,26 +141,24 @@ function Cast({ open, project, ai }: Props) {
   const choice = choiceFor(project, ai, 'voice');
   const { value: models } = useModels(choice.connection, 'speech');
   const voices = models?.find((m) => m.id === choice.model)?.voices ?? [];
-  if (project.characters.length === 0) return null;
-  const mixed = () => open.update((p) => p.characters.reduce(
-    (next, c, i) => updateCharacter(next, c.id, (x) => ({ ...x, voice: { connection: choice.connection, model: choice.model, voice: voices[i % voices.length].id } })), p));
+  const speakers = speakersOf(project);
+  if (speakers.length === 0) return null;
+  const mixed = () => open.update((p) => speakers.reduce(
+    (next, c, i) => setVoice(next, c.id, { connection: choice.connection, model: choice.model, voice: voices[i % voices.length].id }), p));
   return (
     <section>
       <h2>Who sounds like what</h2>
-      {voices.length > 1 && project.characters.length > 1 && (
+      {voices.length > 1 && speakers.length > 1 && (
         <div className="buttons"><button onClick={mixed}>Give everyone a different voice</button></div>
       )}
       <ul className="voices">
-        {project.characters.map((c) => {
-          const about = project.story?.script?.characters.find((x) => x.id === c.id)?.about;
-          return (
-            <li key={c.id}>
-              <b>{c.name || 'No name'}</b>
-              {about && <small>{about}</small>}
-              <VoiceChoice open={open} project={project} character={c} ai={ai} />
-            </li>
-          );
-        })}
+        {speakers.map((c) => (
+          <li key={c.id}>
+            <b>{c.name || 'No name'}</b>
+            {c.about && <small>{c.about}</small>}
+            <VoiceChoice open={open} project={project} speaker={c} ai={ai} />
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -186,12 +184,12 @@ function Lines({ open, project, ai, making, player }: Props & { making: boolean;
           return (
             <li key={`${scene.id}/${clip.id}`}>
               <button
-                className="quiet" disabled={!source} aria-label={`Play ${nameOf(project, clip.characterId)}'s line`} title={source ? 'Play' : 'No voice yet'}
+                className="quiet" disabled={!source} aria-label={`Play ${nameOf(project, clip.elementId)}'s line`} title={source ? 'Play' : 'No voice yet'}
                 onClick={() => { player.src = source!; void player.play().catch(() => {}); }}
               >
                 <Icon name="play" />
               </button>
-              <p dir="auto"><b>{nameOf(project, clip.characterId)}</b> {version?.text.trim() ? version.text : <i className="note">Not translated yet</i>}</p>
+              <p dir="auto"><b>{nameOf(project, clip.elementId)}</b> {version?.text.trim() ? version.text : <i className="note">Not translated yet</i>}</p>
               <small>{!version?.text.trim() ? '' : !version.take ? 'No voice yet' : waiting.has(clip.id) ? 'Words changed since' : `${version.take.duration.toFixed(1)} s`}</small>
               <button disabled={making || !version?.text.trim()} onClick={() => void make(open, ai, [item])} title="One request">
                 {version?.take ? 'Make again' : 'Make'}
@@ -206,8 +204,7 @@ function Lines({ open, project, ai, making, player }: Props & { making: boolean;
 
 function Places({ open, project, ai, making }: Props & { making: boolean }) {
   const places = placesOf(project);
-  const without = project.scenes.filter((s) => !s.place?.trim());
-  const idsOf = (scenes: { id: string }[]) => scenes.map((s) => s.id).join('+');
+  const without = elementsOf(project, 'place').filter((e) => !e.about?.trim() && project.scenes.some((s) => s.placeId === e.id));
   return (
     <section>
       <h2>Backgrounds</h2>
@@ -218,26 +215,25 @@ function Places({ open, project, ai, making }: Props & { making: boolean }) {
           onChange={(e) => { const style = e.target.value; open.update((p) => ({ ...p, style }), 'style'); }}
         />
       </label>
-      <RedoAll open={open} ai={ai} making={making} label="Paint them all again" items={places.filter((x) => x.painted).map(({ place }) => ({ kind: 'picture', place }))} />
+      <RedoAll open={open} ai={ai} making={making} label="Paint them all again" items={places.filter((x) => x.painted).map(({ place }) => ({ kind: 'picture', placeId: place.id }))} />
       <ul className="places">
         {places.map(({ place, scenes, painted }) => {
-          const { background } = scenes[0];
           return (
-            <li key={idsOf(scenes)}>
+            <li key={place.id}>
               <span className="place-picture">
-                {background.kind === 'image' ? <img src={assetSource(project, background.assetId)} alt="" /> : <small>Ready-made background for now</small>}
+                {place.base.kind === 'image' ? <img src={assetSource(project, place.base.assetId)} alt="" /> : <small>Ready-made background for now</small>}
               </span>
               <div>
                 <b>{scenes.map((s) => s.title).join(', ')}</b>
                 <textarea
-                  rows={3} maxLength={1000} aria-label="What this place looks like" value={scenes[0].place ?? ''}
+                  rows={3} maxLength={1000} aria-label="What this place looks like" value={place.about ?? ''}
                   onChange={(e) => {
                     const next = e.target.value;
-                    open.update((p) => scenes.reduce((x, s) => updateScene(x, s.id, (y) => ({ ...y, place: next })), p), `place-${idsOf(scenes)}`);
+                    open.update((p) => describeElement(p, place.id, { about: next }), `place-${place.id}`);
                   }}
                 />
                 <div className="buttons">
-                  <button disabled={making} onClick={() => void make(open, ai, [{ kind: 'picture', place }])} title="One request">{painted ? 'Paint again' : 'Paint'}</button>
+                  <button disabled={making} onClick={() => void make(open, ai, [{ kind: 'picture', placeId: place.id }])} title="One request">{painted ? 'Paint again' : 'Paint'}</button>
                 </div>
               </div>
             </li>
@@ -246,9 +242,9 @@ function Places({ open, project, ai, making }: Props & { making: boolean }) {
       </ul>
       {without.length > 0 && (
         <div className="buttons">
-          {without.map((s, i) => (
-            <button key={s.id} onClick={() => open.update((p) => updateScene(p, s.id, (x) => ({ ...x, place: `${x.title || 'A place'}: ` })))}>
-              Describe “{s.title || `Scene ${i + 1}`}”
+          {without.map((e) => (
+            <button key={e.id} onClick={() => open.update((p) => describeElement(p, e.id, { about: `${e.name || 'A place'}: ` }))}>
+              Describe “{e.name || 'No name'}”
             </button>
           ))}
         </div>

@@ -3,8 +3,11 @@
  * A project is never modified in place: undo, caching and rendering rely on it.
  */
 import { layoutScene, lineVersion, type PlacedClip } from './layout';
-import type { Asset, Character, Clip, ClipOf, Project, Scene } from './schema';
-import { makeCharacter, newId } from './templates';
+import { elementsOf, findElement, isSpeaker, isStaged, KINDS } from '../elements';
+import type {
+  AiChoice, Asset, Character, Clip, ClipOf, Element, ElementKind, ElementOf, Piece, Placed, Project, Scene,
+} from './schema';
+import { makeElement, newId } from './templates';
 
 export const MIN_CLIP = 0.1;
 const round = (v: number) => Math.round(v * 1000) / 1000;
@@ -43,9 +46,10 @@ export function addScene(p: Project, afterId: string, id = newId()): Project {
   const scene: Scene = {
     id,
     title: `Scene ${p.scenes.length + 1}`,
-    background: previous?.background ?? { kind: 'builtin', name: 'street' },
-    // Carrying the cast over saves setting it up again in the usual case.
-    cast: previous?.cast ?? [],
+    placeId: previous?.placeId ?? elementsOf(p, 'place')[0].id,
+    ...(previous?.pieces ? { pieces: previous.pieces } : {}),
+    // Carrying the characters over saves placing them again in the usual case. Dates and pictures belong to one moment.
+    placed: previous?.placed.filter((c) => findElement(p, c.elementId)?.kind === 'character') ?? [],
     clips: [],
     duration: null,
     transition: 'cut',
@@ -87,11 +91,11 @@ function baseOf(placed: PlacedClip[], clip: Clip, start = clip.start): number {
  * The first moment from `at` on when a new clip would not share its track with
  * another: one person cannot say two lines at once.
  */
-export function freeTime(p: Project, sceneId: string, like: Pick<Clip, 'type'> & { characterId?: string }, at: number): number {
+export function freeTime(p: Project, sceneId: string, like: Pick<Clip, 'type'> & { elementId?: string }, at: number): number {
   const scene = findScene(p, sceneId);
   if (!scene || like.type === 'sound') return at;
   const track = placedIn(p, scene).filter(({ clip }) =>
-    clip.type === like.type && ('characterId' in clip ? clip.characterId : undefined) === like.characterId);
+    clip.type === like.type && ('elementId' in clip ? clip.elementId : undefined) === like.elementId);
   // Clips come in order of their start, so one pass is enough.
   const free = track.reduce((time, { start, end }) => (start <= time + 1e-6 && end > time ? end : time), at);
   // Rounded up, so that rounding cannot bring back a sliver of overlap.
@@ -201,7 +205,7 @@ export const isTakeStale = (clip: ClipOf<'dialogue'>, language: string): boolean
   return take !== undefined && take.text !== text;
 };
 
-// --- Characters --------------------------------------------------------------
+// --- Elements --------------------------------------------------------------
 
 const LOOKS: Partial<Character['look']>[] = [
   { skin: '#f4c9a4', hair: '#c9772b', hairStyle: 'long', top: '#3f9c8f', bottom: '#4a3b6b', build: 'slim' },
@@ -220,80 +224,171 @@ export const STAGE_RANGE: Record<Project['shape'], [number, number]> = {
 /** The roomiest spot in a scene, for someone new to stand. */
 function freeSpot(p: Project, scene: Scene): number {
   const [min, max] = STAGE_RANGE[p.shape];
+  const people = scene.placed.filter((c) => findElement(p, c.elementId)?.kind === 'character');
   const spots = Array.from({ length: 9 }, (_, i) => min + ((max - min) * i) / 8);
-  const room = (x: number) => Math.min(Infinity, ...scene.cast.map((c) => Math.abs(c.x - x)));
-  return scene.cast.length === 0 ? (min + max) / 2 : spots.reduce((best, x) => (room(x) > room(best) ? x : best));
+  const room = (x: number) => Math.min(Infinity, ...people.map((c) => Math.abs(c.x - x)));
+  return people.length === 0 ? (min + max) / 2 : spots.reduce((best, x) => (room(x) > room(best) ? x : best));
 }
 
-export function addToCast(p: Project, sceneId: string, characterId: string): Project {
+/** Brings an element into a scene. Those that are only heard, or are a background, are never placed. */
+export function addToScene(p: Project, sceneId: string, elementId: string): Project {
+  const element = findElement(p, elementId);
+  if (!element || !isStaged(element)) return p;
   return updateScene(p, sceneId, (scene) => {
-    if (scene.cast.some((c) => c.characterId === characterId)) return scene;
-    const x = freeSpot(p, scene);
+    if (scene.placed.some((c) => c.elementId === elementId)) return scene;
     const [min, max] = STAGE_RANGE[p.shape];
-    return { ...scene, cast: [...scene.cast, { characterId, x, facing: x > (min + max) / 2 ? 'left' : 'right' }] };
+    const middle = (min + max) / 2;
+    if (element.kind !== 'character') return { ...scene, placed: [...scene.placed, { elementId, x: middle, facing: 'right' }] };
+    const x = freeSpot(p, scene);
+    return { ...scene, placed: [...scene.placed, { elementId, x, facing: x > middle ? 'left' : 'right' }] };
   });
 }
 
-export function addCharacter(p: Project, sceneId: string, id = newId()): Project {
-  const n = p.characters.length;
-  const character = { ...makeCharacter(`Character ${n + 1}`, LOOKS[n % LOOKS.length]), id };
-  return addToCast({ ...p, characters: [...p.characters, character] }, sceneId, id);
+/** Adds a new element of a kind, and puts it in the scene if it is something to look at. */
+export function addElement(p: Project, sceneId: string, kind: ElementKind, id = newId()): Project {
+  const n = elementsOf(p, kind).length;
+  const label = KINDS[kind].label;
+  const made = makeElement(kind, kind === 'narrator' && n === 0 ? label : `${label} ${n + 1}`, p.activeLanguage);
+  const element = made.kind === 'character' ? { ...made, id, look: { ...made.look, ...LOOKS[n % LOOKS.length] } } : { ...made, id };
+  return addToScene({ ...p, elements: [...p.elements, element] }, sceneId, id);
 }
 
-export function updateCharacter(p: Project, id: string, change: (c: Character) => Character): Project {
-  const characters = p.characters.map((c) => (c.id === id ? change(c) : c));
+export function updateElement<K extends ElementKind>(p: Project, id: string, kind: K, change: (e: ElementOf<K>) => ElementOf<K>): Project {
+  const before = p.elements.find((e): e is ElementOf<K> => e.id === id && e.kind === kind);
+  if (!before) return p;
+  const after: Element = change(before);
+  if (after === before) return p;
+  const next = { ...p, elements: p.elements.map((e) => (e === before ? after : e)) };
   const script = p.story?.script;
-  if (!script) return { ...p, characters };
-  const changed = characters.find((c) => c.id === id);
+  if (after.kind !== 'character' || !script) return next;
+  // The script a cartoon was made from keeps up, as it does with rewritten lines.
   return {
-    ...p,
-    characters,
-    story: { ...p.story!, script: { ...script, characters: script.characters.map((c) => (c.id === id && changed ? { ...c, name: changed.name, look: changed.look } : c)) } },
+    ...next,
+    story: { ...p.story!, script: { ...script, characters: script.characters.map((c) => (c.id === id ? { ...c, name: after.name, look: after.look } : c)) } },
   };
 }
 
-function withoutCharacter(p: Project, scene: Scene, id: string): Scene {
-  const left = removeClipsWhere(p, scene, (c) => 'characterId' in c && c.characterId === id);
-  if (left === scene && !scene.cast.some((c) => c.characterId === id)
+/** What every kind has, so that it can be changed without knowing which it is. */
+export const describeElement = (p: Project, id: string, change: { name?: string; about?: string }): Project => {
+  const element = findElement(p, id);
+  return element ? updateElement(p, id, element.kind, (e) => ({ ...e, ...change })) : p;
+};
+
+export function setVoice(p: Project, id: string, voice: AiChoice | undefined): Project {
+  const element = findElement(p, id);
+  if (!element || !isSpeaker(element)) return p;
+  return updateElement(p, id, element.kind, ({ voice: _, ...rest }) => (voice ? { ...rest, voice } : rest) as typeof element);
+}
+
+function withoutElement(p: Project, scene: Scene, id: string): Scene {
+  const left = removeClipsWhere(p, scene, (c) => 'elementId' in c && c.elementId === id);
+  if (left === scene && !scene.placed.some((c) => c.elementId === id)
     && !scene.clips.some((c) => c.type === 'camera' && c.target === id)) return scene;
   return {
     ...left,
-    cast: left.cast.filter((c) => c.characterId !== id),
+    placed: left.placed.filter((c) => c.elementId !== id),
     clips: left.clips.map((c) => (c.type === 'camera' && c.target === id ? { ...c, target: undefined } : c)),
   };
 }
 
-export function removeFromCast(p: Project, sceneId: string, characterId: string): Project {
-  return updateScene(p, sceneId, (scene) => withoutCharacter(p, scene, characterId));
+export function removeFromScene(p: Project, sceneId: string, elementId: string): Project {
+  return updateScene(p, sceneId, (scene) => withoutElement(p, scene, elementId));
 }
 
-export function removeCharacter(p: Project, id: string): Project {
+/** Scenes an element is seen or heard in, or is the background of. */
+export const scenesWith = (p: Project, id: string): Scene[] => {
+  const isPiece = new Set(elementsOf(p, 'place').filter((e) => e.pieces.some((x) => x.elementId === id)).map((e) => e.id));
+  return p.scenes.filter((s) => s.placeId === id || isPiece.has(s.placeId) || s.placed.some((c) => c.elementId === id)
+    || s.clips.some((c) => 'elementId' in c && c.elementId === id));
+};
+
+/** Deletes an element everywhere. A place that is still some scene's background stays, since every scene needs one. */
+export function removeElement(p: Project, id: string): Project {
+  if (p.scenes.some((s) => s.placeId === id)) return p;
   return {
     ...p,
-    characters: p.characters.filter((c) => c.id !== id),
-    scenes: p.scenes.map((scene) => withoutCharacter(p, scene, id)),
+    elements: p.elements.filter((e) => e.id !== id).map((e) => (
+      e.kind === 'place' && e.pieces.some((x) => x.elementId === id) ? { ...e, pieces: e.pieces.filter((x) => x.elementId !== id) } : e)),
+    scenes: p.scenes.map((scene) => withoutElement(p, scene, id)),
   };
 }
 
-/** The walk that has brought a character to where they are at a moment in the scene, if any. */
-const latestWalk = (p: Project, scene: Scene, characterId: string, time: number) =>
-  placedIn(p, scene).findLast(({ clip, start }) =>
-    clip.type === 'action' && clip.action === 'walkTo' && clip.toX !== undefined
-    && clip.characterId === characterId && start <= time)?.clip as ClipOf<'action'> | undefined;
+// --- Where things are --------------------------------------------------------
 
-/** Where a character is standing or walking to at a moment in the scene. */
-export function placeOf(p: Project, sceneId: string, characterId: string, time: number): number | undefined {
+export interface Position { x: number; /** Height above the ground. */ y: number }
+
+/** The clip that has brought an element to where it is along one direction, if any. */
+const latestMove = (p: Project, scene: Scene, elementId: string, time: number, axis: 'x' | 'y') =>
+  placedIn(p, scene).findLast(({ clip, start }) => {
+    if (start > time || !('elementId' in clip) || clip.elementId !== elementId) return false;
+    if (clip.type === 'move') return (axis === 'x' ? clip.toX : clip.toY) !== undefined;
+    return axis === 'x' && clip.type === 'action' && clip.action === 'walkTo' && clip.toX !== undefined;
+  })?.clip as ClipOf<'action'> | ClipOf<'move'> | undefined;
+
+/** Where an element is, or is on its way to, at a moment in the scene. */
+export function positionAt(p: Project, sceneId: string, elementId: string, time: number): Position | undefined {
   const scene = findScene(p, sceneId);
-  return scene && (latestWalk(p, scene, characterId, time)?.toX ?? scene.cast.find((c) => c.characterId === characterId)?.x);
+  const entry = scene?.placed.find((c) => c.elementId === elementId);
+  if (!scene || !entry) return undefined;
+  const lifted = latestMove(p, scene, elementId, time, 'y');
+  return {
+    x: latestMove(p, scene, elementId, time, 'x')?.toX ?? entry.x,
+    y: (lifted?.type === 'move' ? lifted.toY : undefined) ?? entry.y ?? 0,
+  };
 }
 
-/** Changes the place `placeOf` reports: a walk's destination, or the starting spot before any walk. */
-export function placeCharacter(p: Project, sceneId: string, characterId: string, time: number, x: number): Project {
-  return updateScene(p, sceneId, (scene) => {
-    const to = Math.round(Math.min(2600, Math.max(-600, x)));
-    const walk = latestWalk(p, scene, characterId, time);
-    if (walk) return updateClipIn(scene, walk.id, (clip) => ({ ...clip, toX: to }) as Clip);
-    return { ...scene, cast: scene.cast.map((c) => (c.characterId === characterId ? { ...c, x: to } : c)) };
+const WORLD = { x: [-600, 2600], y: [-600, 1500] } as const;
+const within = (v: number, [min, max]: readonly [number, number]) => Math.round(Math.min(max, Math.max(min, v)));
+
+/** Changes the position `positionAt` reports: where a clip ends up, or the starting spot before any. */
+export function setPosition(p: Project, sceneId: string, elementId: string, time: number, to: Partial<Position>): Project {
+  return updateScene(p, sceneId, (scene) => (['x', 'y'] as const).reduce((next, axis) => {
+    if (to[axis] === undefined) return next;
+    const value = within(to[axis], WORLD[axis]);
+    const by = latestMove(p, scene, elementId, time, axis);
+    if (by) return updateClipIn(next, by.id, (clip) => ({ ...clip, [axis === 'x' ? 'toX' : 'toY']: value }) as Clip);
+    return { ...next, placed: next.placed.map((c) => (c.elementId === elementId ? { ...c, [axis]: value } : c)) };
+  }, scene));
+}
+
+export const updatePlaced = (p: Project, sceneId: string, elementId: string, change: Partial<Placed>): Project =>
+  updateScene(p, sceneId, (s) => ({ ...s, placed: s.placed.map((c) => (c.elementId === elementId ? { ...c, ...change } : c)) }));
+
+// --- Places built from things ------------------------------------------------
+
+export function addPiece(p: Project, placeId: string, elementId: string, id = newId()): Project {
+  const x = (STAGE_RANGE[p.shape][0] + STAGE_RANGE[p.shape][1]) / 2;
+  return updateElement(p, placeId, 'place', (e) => ({ ...e, pieces: [...e.pieces, { id, elementId, x, y: 0, scale: 1, flip: false, depth: 0.3 }] }));
+}
+
+/** Makes a new thing for a place, and puts it there without placing it in any scene. */
+export function addNewPiece(p: Project, placeId: string, change: Partial<ElementOf<'thing'>> = {}, pieceId = newId()): Project {
+  const element = makeElement('thing', `Thing ${elementsOf(p, 'thing').length + 1}`, p.activeLanguage);
+  const made = { ...p, elements: [...p.elements, { ...element, height: 1, ...change } as Element] };
+  return addPiece(made, placeId, element.id, pieceId);
+}
+
+export const updatePiece = (p: Project, placeId: string, pieceId: string, change: Partial<Piece>): Project =>
+  updateElement(p, placeId, 'place', (e) => ({ ...e, pieces: e.pieces.map((x) => (x.id === pieceId ? { ...x, ...change } : x)) }));
+
+export function removePiece(p: Project, placeId: string, pieceId: string): Project {
+  const next = updateElement(p, placeId, 'place', (e) => ({ ...e, pieces: e.pieces.filter((x) => x.id !== pieceId) }));
+  return next.scenes.filter((s) => s.pieces?.[pieceId]).reduce((x, s) => changePieceHere(x, s.id, pieceId, null), next);
+}
+
+export const movePiece = (p: Project, placeId: string, pieceId: string, to: Position): Project =>
+  updatePiece(p, placeId, pieceId, { x: within(to.x, WORLD.x), y: within(to.y, WORLD.y) });
+
+/** Gives a scene another background. What it changed about the old one's pieces no longer means anything. */
+export const setPlace = (p: Project, sceneId: string, placeId: string): Project =>
+  updateScene(p, sceneId, ({ pieces: _, ...scene }) => ({ ...scene, placeId }));
+
+/** Changes a piece in one scene only. Null brings back how it is in the place. */
+export function changePieceHere(p: Project, sceneId: string, pieceId: string, change: NonNullable<Scene['pieces']>[string] | null): Project {
+  return updateScene(p, sceneId, ({ pieces = {}, ...scene }) => {
+    const { [pieceId]: before, ...others } = pieces;
+    const next = change ? { ...others, [pieceId]: { ...before, ...change } } : others;
+    return Object.keys(next).length > 0 ? { ...scene, pieces: next } : scene;
   });
 }
 

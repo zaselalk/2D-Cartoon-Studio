@@ -1,8 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import type { BackgroundName } from './document/schema';
-import type { CameraPose } from './evaluate';
-import { WORLD_CENTER } from './evaluate';
-import { OUTLINE } from './puppet';
+import { OUTLINE } from './elements/puppet';
+import { type CameraPose, GROUND, WORLD_CENTER } from './elements/world';
 
 /** A painted place. `update` shifts its distant layers with the camera, which reads as depth. */
 export interface Backdrop {
@@ -89,6 +88,14 @@ function room(): Backdrop {
   g.ellipse(960, 965, 620, 75).fill(0xc65b4b).ellipse(960, 965, 560, 60).fill(0xdc8068);
   const root = new Container();
   root.addChild(g);
+  return { root };
+}
+
+/** Nothing but sky and ground, for a place built from things. */
+export function plainBackdrop(sky: string, ground: string): Backdrop {
+  const root = new Container();
+  // The ground begins a little above the feet, so that people stand on it rather than at its edge.
+  root.addChild(new Graphics().rect(-1300, -900, 4600, 3000).fill(sky).rect(-1300, GROUND - 60, 4600, 1300).fill(ground));
   return { root };
 }
 

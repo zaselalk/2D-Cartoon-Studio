@@ -4,11 +4,13 @@ import { FPS, layoutProject, type PlacedClip, type PlacedScene } from '../docume
 import type { Clip, Project } from '../document/schema';
 import { editMouth, moveMouth } from '../document/takes';
 import { newId } from '../document/templates';
+import { isStaged } from '../elements';
 import { Icon } from '../Icon';
 import { type Player, timeOf, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
 import { clipLabel, MOUTH_LABELS } from './labels';
 import type { Selection } from './selection';
+import { tracksOf } from './tracks';
 
 const LANE = 26;
 /** Width of the track names, as in the stylesheet. */
@@ -21,11 +23,11 @@ const SNAP_PX = 8;
 
 interface Item { placed: PlacedClip; scene: PlacedScene; lane: number }
 type AddableType = Exclude<Clip['type'], 'sound'>;
-interface Track { key: string; label: string; type: Clip['type']; characterId?: string; /** Shown beside the character's first track. */ name?: string }
-interface Row extends Track { items: Item[]; lanes: number }
+interface Track { key: string; label: string; type: Clip['type']; elementId?: string; /** Shown beside the element's first track. */ name?: string }
+interface Row extends Track { items: Item[]; lanes: number; /** Scenes it is in view of from start to end. */ always: PlacedScene[] }
 
 function makeRow(track: Track, layout: PlacedScene[]): Row {
-  const belongs = (clip: Clip) => clip.type === track.type && ('characterId' in clip ? clip.characterId : undefined) === track.characterId;
+  const belongs = (clip: Clip) => clip.type === track.type && ('elementId' in clip ? clip.elementId : undefined) === track.elementId;
   const laneEnds: number[] = [];
   const items = layout.flatMap((scene) => scene.clips.filter((c) => belongs(c.clip)).map((placed): Item => {
     const start = scene.start + placed.start;
@@ -35,18 +37,19 @@ function makeRow(track: Track, layout: PlacedScene[]): Row {
     laneEnds[lane] = Math.min(scene.start + scene.duration, start + placed.duration);
     return { placed, scene, lane };
   }));
-  return { ...track, items, lanes: Math.max(1, laneEnds.length) };
+  const always = track.type !== 'show' ? [] : layout.filter((s) => (
+    s.scene.placed.some((c) => c.elementId === track.elementId) && !items.some((i) => i.scene === s)));
+  return { ...track, items, lanes: Math.max(1, laneEnds.length), always };
 }
 
 function rowsOf(project: Project): Row[] {
   const { scenes } = layoutProject(project);
   const tracks: Track[] = [
     { key: 'camera', label: 'Camera', type: 'camera' },
-    ...project.characters.flatMap(({ id, name }): Track[] => [
-      { key: `${id}-voice`, label: 'Voice', type: 'dialogue', characterId: id, name },
-      { key: `${id}-action`, label: 'Action', type: 'action', characterId: id },
-      { key: `${id}-face`, label: 'Face', type: 'expression', characterId: id },
-    ]),
+    ...project.elements
+      // Things that only stand in a background have nothing to time.
+      .filter((e) => e.kind === 'character' || !isStaged(e) || project.scenes.some((s) => s.placed.some((c) => c.elementId === e.id)))
+      .flatMap((e) => tracksOf(e).map(({ type, label }, i): Track => ({ key: `${e.id}-${type}`, label, type, elementId: e.id, ...(i === 0 ? { name: e.name } : {}) }))),
     { key: 'sound', label: 'Sounds', type: 'sound' },
   ];
   return tracks.map((track) => makeRow(track, scenes));
@@ -80,7 +83,7 @@ interface Props {
   selection: Selection;
   onSelect: (selection: Selection) => void;
   /** Adds a clip at a time in a scene. */
-  onAdd: (type: AddableType, characterId: string | undefined, sceneId: string, at: number) => void;
+  onAdd: (type: AddableType, elementId: string | undefined, sceneId: string, at: number) => void;
   /** Shown at the left of the bar above the tracks. */
   tools: ReactNode;
 }
@@ -226,11 +229,11 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     element.addEventListener('lostpointercapture', () => element.removeEventListener('pointermove', onMove), { once: true });
   };
 
-  const addHere = (e: ReactMouseEvent, { type, characterId }: Row) => {
+  const addHere = (e: ReactMouseEvent, { type, elementId }: Row) => {
     if (e.target !== e.currentTarget || type === 'sound') return;
     const time = Math.min(timeAt(e.clientX), layout.duration - 1 / FPS);
     const placed = layout.scenes.findLast((x) => x.start <= time) ?? layout.scenes[0];
-    onAdd(type, characterId, placed.scene.id, toFrame(Math.max(0, time - placed.start)));
+    onAdd(type, elementId, placed.scene.id, toFrame(Math.max(0, time - placed.start)));
   };
 
   const step = [0.5, 1, 2, 5, 10, 30, 60].find((s) => s * zoom >= 48) ?? 60;
@@ -254,8 +257,8 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
           {rows.map((row) => (
             <Fragment key={row.key}>
             <div className={rowClass(row)} style={{ height: row.lanes * LANE }}>
-              {row.name !== undefined && row.characterId !== undefined && (
-                <button className="quiet" title={`${row.name}'s look`} onClick={() => onSelect({ kind: 'character', characterId: row.characterId! })}>
+              {row.name !== undefined && row.elementId !== undefined && (
+                <button className="quiet" title={`Settings of ${row.name || 'this element'}`} onClick={() => onSelect({ kind: 'element', elementId: row.elementId! })}>
                   {row.name || 'No name'}
                 </button>
               )}
@@ -294,6 +297,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
               title={row.type === 'sound' ? undefined : 'Double-click to add a clip here'}
               onDoubleClick={(e) => addHere(e, row)}
             >
+              {row.always.map((s) => <span key={s.scene.id} className="always" style={{ left: s.start * zoom, width: s.duration * zoom - 2 }}>Whole scene</span>)}
               {row.items.map((item) => {
                 const { placed: { clip, start, end }, scene, lane } = item;
                 const visibleEnd = Math.min(end, scene.duration);

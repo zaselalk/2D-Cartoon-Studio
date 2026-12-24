@@ -1,0 +1,65 @@
+/** Cars, trees, animals, a throne: a picture that can be placed, moved and resized. */
+import type { PlacedClip } from '../document/layout';
+import type { ClipOf, ElementOf, Project } from '../document/schema';
+import { shownAt } from './shown';
+import type { Kind, Layer, PoseContext } from './types';
+import { GROUND, lerp, PERSON, ramp } from './world';
+
+export interface ThingPose {
+  kind: 'thing';
+  /** Id of the element, or of the piece when it is part of a place. */
+  id: string;
+  piece: boolean;
+  elementId: string;
+  assetId?: string;
+  /** Written on the stand-in while there is no picture. */
+  name: string;
+  layer: Layer;
+  /** See `depthShift`. 0 for anything that is not part of a place. */
+  depth: number;
+  /** Middle of its lower edge. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  facing: 1 | -1;
+  alpha: number;
+  pop: number;
+  slide: number;
+  /** Things standing on the ground among the characters have one. */
+  shadow: boolean;
+}
+
+interface Spot { id: string; piece: boolean; layer: Layer; depth: number; x: number; lift: number; scale: number; facing: 1 | -1 }
+
+export function thingAt(project: Project, element: ElementOf<'thing'>, { lift, scale, ...spot }: Spot): ThingPose {
+  const asset = project.assets.find((a) => a.id === element.assetId);
+  const height = element.height * PERSON * scale;
+  const ratio = asset?.width && asset.height ? asset.width / asset.height : element.ratio;
+  return {
+    kind: 'thing', elementId: element.id, assetId: asset?.id, name: element.name, ...spot,
+    y: GROUND - lift, width: height * ratio, height, alpha: 1, pop: 1, slide: 0, shadow: !spot.piece && Math.abs(lift) < 3,
+  };
+}
+
+function thingPose(element: ElementOf<'thing'>, { project, placed, clips, t, duration }: PoseContext): ThingPose {
+  // Even out of view it has a place, which the camera may already be moving to.
+  const { alpha, pop, slide } = shownAt(clips, t, duration) ?? { alpha: 0, pop: 1, slide: 0 };
+  let { x, y = 0, scale = 1 } = placed;
+  const moves = clips.filter((c): c is PlacedClip<ClipOf<'move'>> => c.clip.type === 'move' && c.start <= t);
+  moves.forEach(({ clip, start, end }, i) => {
+    // A new move takes over from one that is still going.
+    const k = ramp(Math.min(t, moves[i + 1]?.start ?? Infinity), start, end);
+    x = lerp(x, clip.toX ?? x, k);
+    y = lerp(y, clip.toY ?? y, k);
+    scale = lerp(scale, clip.toScale ?? scale, k);
+  });
+  return {
+    ...thingAt(project, element, {
+      id: element.id, piece: false, layer: placed.layer === 'front' ? 'front' : 'behind', depth: 0, x, lift: y, scale, facing: placed.facing === 'left' ? -1 : 1,
+    }),
+    alpha, pop, slide,
+  };
+}
+
+export const thing: Kind<'thing'> = { label: 'Thing', icon: 'thing', can: { show: true, move: true }, staged: true, pose: thingPose };

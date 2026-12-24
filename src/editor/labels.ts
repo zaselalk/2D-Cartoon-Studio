@@ -1,5 +1,6 @@
 import { countLines } from '../document/edit';
 import type { Clip, Project } from '../document/schema';
+import { nameOf } from '../elements';
 import { lineVersion } from '../document/layout';
 
 export const ACTION_LABELS = {
@@ -19,11 +20,14 @@ export const MOUTH_LABELS = {
   E: 'Round: o, er', F: 'Pucker: oo, w', G: 'Lip bite: f, v', H: 'Tongue up: l',
 } as const;
 export const TYPE_LABELS: Record<Clip['type'], string> = {
-  dialogue: 'Line', action: 'Action', expression: 'Expression', camera: 'Camera', sound: 'Sound',
+  dialogue: 'Line', action: 'Action', expression: 'Expression', camera: 'Camera', show: 'Show', move: 'Move', sound: 'Sound',
 };
-
-export const nameOf = (project: Project, characterId: string | undefined) =>
-  project.characters.find((c) => c.id === characterId)?.name ?? '';
+export const EFFECT_LABELS = { none: 'Nothing, just there', fade: 'A fade', pop: 'A pop', slide: 'A slide' } as const;
+export const TEXT_STYLE_LABELS = { title: 'Title', date: 'Date or number', fact: 'Fact, in a box', label: 'Label' } as const;
+export const TEXT_POSITION_LABELS = { top: 'Top', middle: 'Middle', bottom: 'Bottom' } as const;
+export const MOTION_LABELS = {
+  still: 'Stays still', zoomIn: 'Zooms in slowly', zoomOut: 'Zooms out slowly', panLeft: 'Glides left', panRight: 'Glides right',
+} as const;
 
 export function clipLabel(project: Project, clip: Clip): string {
   switch (clip.type) {
@@ -31,6 +35,14 @@ export function clipLabel(project: Project, clip: Clip): string {
     case 'action': return ACTION_LABELS[clip.action];
     case 'expression': return EXPRESSION_LABELS[clip.expression];
     case 'camera': return clip.target ? `${SHOT_LABELS[clip.shot]}: ${nameOf(project, clip.target)}` : SHOT_LABELS[clip.shot];
+    case 'show': {
+      const { enter, exit } = clip;
+      return enter === 'none' && exit === 'none' ? 'In view' : `In view: ${enter === 'none' ? 'cut' : enter} in, ${exit === 'none' ? 'cut' : exit} out`;
+    }
+    case 'move': {
+      const moves = clip.toX !== undefined || clip.toY !== undefined;
+      return clip.toScale === undefined ? 'Move' : moves ? 'Move and resize' : 'Resize';
+    }
     case 'sound': return project.assets.find((a) => a.id === clip.assetId)?.name ?? 'Missing sound';
   }
 }

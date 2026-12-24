@@ -3,7 +3,8 @@ import type { ScriptReply, StoryboardReply } from '../src/ai/replies';
 import { mouthFromLoudness, speechEnd, wavOf } from '../src/ai/speech';
 import { missingItems } from '../src/ai/work';
 import { demoStory } from '../server/providers/demoStory';
-import { setLineText, updateCharacter, updateScene } from '../src/document/edit';
+import { setLineText, updateElement, updateScene } from '../src/document/edit';
+import { elementsOf, findElement } from '../src/elements';
 import { layoutProject } from '../src/document/layout';
 import { type ClipOf, type Project, projectSchema } from '../src/document/schema';
 import { applyScene, applyScript, applyStoryboard, describeScene, plainScript, setScript } from '../src/document/storyboard';
@@ -81,7 +82,7 @@ describe('storyboard', () => {
 
   it('shows a walk in from outside the picture without swinging the camera', () => {
     const p = staged();
-    const walker = p.scenes[0].cast[0];
+    const walker = p.scenes[0].placed[0];
     expect(walker.x).toBeLessThan(960 - 360);
     const start = evaluate(p, 0);
     expect(start.camera.x).toBeCloseTo(960, 0);
@@ -100,9 +101,9 @@ describe('storyboard', () => {
       s.reactions = [];
     }));
     const [scene] = p.scenes;
-    expect(scene.cast).toHaveLength(2);
+    expect(scene.placed).toHaveLength(2);
     // Both ended up in the middle, so they were moved apart.
-    expect(Math.abs(scene.cast[0].x - scene.cast[1].x)).toBeGreaterThan(100);
+    expect(Math.abs(scene.placed[0].x - scene.placed[1].x)).toBeGreaterThan(100);
     const actions = scene.clips.filter((c) => c.type === 'action');
     expect(actions).toHaveLength(1);
     expect(actions[0].duration).toBeGreaterThan(0.5);
@@ -112,14 +113,14 @@ describe('storyboard', () => {
     let p = staged();
     const { clip } = allLines(p)[0];
     p = voiced(p, clip.id);
-    p = setPainting(p, p.scenes[0].place!, { ...sound('pic'), kind: 'image', width: 9, height: 16 });
-    p = updateCharacter(p, p.characters[0].id, (c) => ({ ...c, voice: { connection: 'x', model: 'y' }, look: { ...c.look, top: '#123456' } }));
+    p = setPainting(p, p.scenes[0].placeId, { ...sound('pic'), kind: 'image', width: 9, height: 16 });
+    p = updateElement(p, p.elements[0].id, 'character', (c) => ({ ...c, voice: { connection: 'x', model: 'y' }, look: { ...c.look, top: '#123456' } }));
     p = setLineText(p, p.scenes[0].id, allLines(p)[1].clip.id, 'Changed in the timeline.');
     const again = usable(staged(p));
     expect(allLines(again)[0].clip.versions.en.take).toBeDefined();
     expect(allLines(again)[1].clip.versions.en.text).toBe('Changed in the timeline.');
-    expect(again.scenes[0].background.kind).toBe('image');
-    expect(again.characters[0]).toMatchObject({ voice: { model: 'y' }, look: { top: '#123456' } });
+    expect(findElement(again, again.scenes[0].placeId)).toMatchObject({ base: { kind: 'image' } });
+    expect(again.elements[0]).toMatchObject({ voice: { model: 'y' }, look: { top: '#123456' } });
     // A rewritten line keeps its old recording, marked as out of date.
     const rewritten = staged(setScript(p, (s) => ({ ...s, scenes: s.scenes.map((x) => ({ ...x, lines: x.lines.map((l) => ({ ...l, text: `${l.text}!` })) })) })));
     expect(linesToVoice(rewritten)).toHaveLength(allLines(rewritten).length);
@@ -194,13 +195,14 @@ describe('languages', () => {
 describe('backgrounds and what is missing', () => {
   it('paints a shared place once and offers another as the reference', () => {
     let p = staged();
-    p = updateScene(p, p.scenes[1].id, (s) => ({ ...s, place: p.scenes[0].place }));
+    p = updateScene(p, p.scenes[1].id, (s) => ({ ...s, placeId: p.scenes[0].placeId }));
     expect(placesOf(p)).toHaveLength(1);
     expect(missingItems(p)).toHaveLength(8);
     const { place } = placesOf(p)[0];
-    p = setPainting(p, place, { ...sound('pic'), kind: 'image', width: 9, height: 16 });
-    expect(p.scenes.every((s) => s.background.kind === 'image')).toBe(true);
-    expect(referencePicture(p, place)).toBeUndefined();
+    p = setPainting(p, place.id, { ...sound('pic'), kind: 'image', width: 9, height: 16 });
+    expect(placesOf(p).every((x) => x.painted)).toBe(true);
+    expect(elementsOf(p, 'place')).toHaveLength(2);
+    expect(referencePicture(p, place.id)).toBeUndefined();
     expect(referencePicture(p, 'elsewhere')?.id).toBe('pic');
     expect(missingItems(p).every((i) => i.kind === 'voice')).toBe(true);
   });

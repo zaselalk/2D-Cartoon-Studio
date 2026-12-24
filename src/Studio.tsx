@@ -6,10 +6,10 @@ import { useTask } from './ai/tasks';
 import { MAKE } from './ai/work';
 import { saveExport } from './api';
 import { checkExport, type CheckItem } from './checkExport';
-import { addAsset, addClip, addToCast, duplicateClip, findClip, findScene, freeTime, removeClip } from './document/edit';
+import { addAsset, addClip, addElement, addToScene, duplicateClip, findClip, findScene, freeTime, removeClip, setPlace } from './document/edit';
 import { showLanguage } from './document/takes';
 import { FPS, layoutProject, layoutScene, sceneAt } from './document/layout';
-import type { Clip } from './document/schema';
+import type { Clip, ElementKind } from './document/schema';
 import { Dialog } from './Dialog';
 import { newId } from './document/templates';
 import { FileButton } from './editor/fields';
@@ -20,7 +20,9 @@ import { Preview } from './editor/Preview';
 import { SceneList } from './editor/SceneList';
 import { type Selection, validSelection } from './editor/selection';
 import { Timeline } from './editor/Timeline';
+import { actorFor } from './editor/tracks';
 import { AUDIO_TYPES, importAudio } from './editor/uploads';
+import { findElement } from './elements';
 import { exportVideo } from './exportVideo';
 import { Icon } from './Icon';
 import { Player, usePlayer } from './player';
@@ -52,10 +54,14 @@ const SHORTCUTS: [string, string][] = [
   ['Double-click a track', 'Add a clip there'],
 ];
 
-const ADD_BUTTONS = [['dialogue', 'Line'], ['action', 'Action'], ['expression', 'Expression'], ['camera', 'Camera']] as const;
+const ADD_BUTTONS = [
+  ['dialogue', 'Line'], ['action', 'Action'], ['expression', 'Expression'], ['show', 'Show'], ['move', 'Move'], ['camera', 'Camera'],
+] as const;
 
 /** Where in a scene to put the playhead so that the scene can be seen: a fade starts out black. */
 const FADE_IN = 0.4;
+/** Seconds after which something that comes into view can be seen. */
+const ARRIVED = 0.4;
 
 const currentScene = (open: OpenProject, player: Player) => sceneAt(layoutProject(open.getState().project), player.getTime());
 
@@ -88,8 +94,15 @@ export function Studio({ open, onClose, onStory }: {
   /** Selects something and makes sure the preview shows the scene it is in. */
   const select = useCallback((next: Selection) => {
     setSelection(next);
+    const { scenes } = layoutProject(open.getState().project);
+    if (next.kind === 'element') {
+      // A background can only be arranged where it is seen.
+      const seenIn = scenes.find((s) => s.scene.placeId === next.elementId);
+      if (seenIn && currentScene(open, player).scene.placeId !== next.elementId) player.seek(seenIn.start + Math.min(FADE_IN, seenIn.duration / 2));
+      return;
+    }
     if (!('sceneId' in next)) return;
-    const placed = layoutProject(open.getState().project).scenes.find((s) => s.scene.id === next.sceneId);
+    const placed = scenes.find((s) => s.scene.id === next.sceneId);
     if (!placed) return;
     const visibleFrom = placed.start + (placed.start > 0 && placed.scene.transition === 'fade' ? Math.min(FADE_IN, placed.duration / 2) : 0);
     const inScene = currentScene(open, player).scene.id === next.sceneId;
@@ -134,15 +147,15 @@ export function Studio({ open, onClose, onStory }: {
     return { targetScene: placed.scene.id, at: player.getTime() - placed.start };
   };
   /** Adds a clip at a time, or at the first moment after it when its track is free. */
-  const insert = (type: Exclude<Clip['type'], 'sound'>, characterId: string | undefined, targetScene: string, at: number) => {
+  const insert = (type: Exclude<Clip['type'], 'sound'>, elementId: string | undefined, targetScene: string, at: number) => {
     const before = open.getState().project;
     const scene = findScene(before, targetScene);
     if (!scene) return;
-    const free = freeTime(before, targetScene, { type, characterId: type === 'camera' ? undefined : characterId }, at);
+    const free = freeTime(before, targetScene, { type, elementId: type === 'camera' ? undefined : elementId }, at);
     // In a scene of fixed length there may be no free time left that would be seen.
     const limit = scene.duration === null ? Infinity : Math.max(0, scene.duration - 0.5);
-    const clip = makeClip(type, before, scene, characterId ?? '', free <= limit ? free : Math.min(at, limit));
-    open.update((p) => addClip(type !== 'camera' && characterId ? addToCast(p, targetScene, characterId) : p, targetScene, clip));
+    const clip = makeClip(type, before, scene, elementId ?? '', free <= limit ? free : Math.min(at, limit));
+    open.update((p) => addClip(type !== 'camera' && elementId ? addToScene(p, targetScene, elementId) : p, targetScene, clip));
     showClip(targetScene, clip.id);
     setFreshLine(type === 'dialogue' ? clip.id : null);
   };
@@ -154,16 +167,33 @@ export function Studio({ open, onClose, onStory }: {
     const clip = placed && layoutScene(placed.scene, now.activeLanguage).clips.find((c) => c.clip.id === clipId);
     if (!clip) return;
     const time = player.getTime() - placed.start;
-    if (time < clip.start - 1e-6 || time >= clip.end) player.seek(placed.start + clip.start);
+    const from = clip.start + (clip.clip.type === 'show' ? Math.min(ARRIVED, clip.duration / 2) : 0);
+    if (time < from - 1e-6 || time >= clip.end) player.seek(placed.start + from);
   };
 
-  const { cast } = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
-  const chosenCharacter = selection.kind === 'character' ? selection.characterId
-    : selectedClip && 'characterId' in selectedClip ? selectedClip.characterId : undefined;
-  const actor = (cast.find((c) => c.characterId === chosenCharacter) ?? cast[0])?.characterId;
+  const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
+  const chosen = selection.kind === 'element' ? selection.elementId
+    : selectedClip && 'elementId' in selectedClip ? selectedClip.elementId : undefined;
+  const actorOf = (type: Exclude<Clip['type'], 'sound'>) => (
+    type === 'camera' ? findElement(project, chosen ?? sceneHere.placed[0]?.elementId) : actorFor(project, sceneHere, type, chosen));
   const add = (type: Exclude<Clip['type'], 'sound'>) => {
     const { targetScene, at } = here();
-    insert(type, actor, targetScene, at);
+    insert(type, actorOf(type)?.id, targetScene, at);
+  };
+  /** Adds an element where the playhead is. Pictures and words are for a moment, so they get a clip to say when. */
+  const addNew = (kind: ElementKind) => {
+    const { targetScene, at } = here();
+    const id = newId();
+    open.update((p) => {
+      const next = addElement(p, targetScene, kind, id);
+      if (kind === 'place') return setPlace(next, targetScene, id);
+      const scene = findScene(next, targetScene);
+      if (!scene || (kind !== 'picture' && kind !== 'text')) return next;
+      const from = scene.duration === null ? at : Math.min(at, Math.max(0, scene.duration - 1));
+      return addClip(next, targetScene, { ...makeClip('show', next, scene, id, from), id: `${id}-shown` });
+    });
+    if (kind === 'picture' || kind === 'text') showClip(targetScene, `${id}-shown`);
+    setSelection({ kind: 'element', elementId: id });
   };
   const addSound = async (file: File) => {
     setFailure('');
@@ -319,10 +349,12 @@ export function Studio({ open, onClose, onStory }: {
         </button>
       </header>
 
-      <SceneList open={open} project={project} selection={selection} onSelect={select} />
-      <Preview open={open} project={project} player={player} onSelect={select} onProblem={setPreviewProblem} onVoices={() => setShowVoices(true)} />
+      <SceneList open={open} project={project} selection={selection} onSelect={select} onAdd={addNew} />
+      <Preview open={open} project={project} player={player} onSelect={select} onProblem={setPreviewProblem}
+        arrangedPlace={selection.kind === 'element' && selection.elementId === sceneHere.placeId ? sceneHere.placeId : undefined}
+        onVoices={() => setShowVoices(true)} />
       <Inspector
-        open={open} project={project} player={player} selection={selection} onSelect={select} onError={onError}
+        open={open} project={project} player={player} selection={selection} sceneId={sceneHere.id} onSelect={select} onError={onError}
         freshLine={freshLine} onDeleteClip={deleteClip} onDuplicateClip={copyClip}
       />
       <Splitter height={timelineHeight} onResize={resizeTimeline} />
@@ -330,14 +362,19 @@ export function Studio({ open, onClose, onStory }: {
         open={open} project={project} player={player} selection={selection} onSelect={select} onAdd={insert}
         tools={(
           <span className="tools" role="group" aria-label="Add at the playhead">
-            {ADD_BUTTONS.map(([type, label]) => (
-              <button
-                key={type} className={type} onClick={() => add(type)} disabled={type !== 'camera' && !actor}
-                title={type === 'camera' ? 'Add a camera shot at the playhead' : `Add for ${project.characters.find((c) => c.id === actor)?.name ?? 'a character'} at the playhead`}
-              >
-                <Icon name={type} />{label}
-              </button>
-            ))}
+            {ADD_BUTTONS.map(([type, label]) => {
+              const actor = actorOf(type);
+              // Nothing to show or move yet, so nothing to offer.
+              if (!actor && (type === 'show' || type === 'move')) return null;
+              return (
+                <button
+                  key={type} className={type} onClick={() => add(type)} disabled={type !== 'camera' && !actor}
+                  title={type === 'camera' ? 'Add a camera shot at the playhead' : `Add for ${actor?.name || 'a character'} at the playhead`}
+                >
+                  <Icon name={type} />{label}
+                </button>
+              );
+            })}
             <FileButton accept={AUDIO_TYPES} onFile={addSound} className="sound"><Icon name="sound" />Sound</FileButton>
           </span>
         )}

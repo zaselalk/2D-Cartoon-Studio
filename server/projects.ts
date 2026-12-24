@@ -1,7 +1,9 @@
 /** Projects on disk: projects/<id>/project.json, with assets/ and backups/ beside it. */
 import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isOutdated, migrate } from '../src/document/migrate.ts';
 import { projectSchema, type Project } from '../src/document/schema.ts';
 import { HttpError } from './errors.ts';
 
@@ -21,7 +23,7 @@ const TRASH = '.trash';
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
 function parse(input: unknown): Project {
-  const result = projectSchema.safeParse(input);
+  const result = projectSchema.safeParse(migrate(input));
   if (result.success) return result.data;
   const issue = result.error.issues[0];
   throw new HttpError(400, `The project file is not valid at ${issue.path.join('.') || 'the top level'}: ${issue.message}`);
@@ -103,6 +105,7 @@ export class ProjectStore {
         throw new HttpError(409, 'This project was changed in another window. Reload to get the latest version.');
       }
       await this.backUp(id);
+      await this.keepOriginal(id);
       const revision = project.revision + 1;
       await this.write({ ...project, revision });
       return { revision };
@@ -153,6 +156,16 @@ export class ProjectStore {
     } finally {
       await rm(temporary, { force: true });
     }
+  }
+
+  /** Before the first save in a newer format, sets aside the file as the older version of the studio wrote it. */
+  private async keepOriginal(id: string): Promise<void> {
+    const file = join(this.folder(id), 'project.json');
+    const data = JSON.parse(await readFile(file, 'utf8'));
+    if (!isOutdated(data)) return;
+    await copyFile(file, join(this.folder(id), `project.v${data.version}.json`), constants.COPYFILE_EXCL).catch((error) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
   }
 
   private async backUp(id: string): Promise<void> {

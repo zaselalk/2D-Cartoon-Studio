@@ -1,9 +1,11 @@
 import { type CSSProperties, memo, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { placeCharacter, placeOf } from '../document/edit';
+import { changePieceHere, movePiece, positionAt, setPosition } from '../document/edit';
 import { layoutProject, sceneAt } from '../document/layout';
 import type { Project } from '../document/schema';
 import { newId } from '../document/templates';
-import { type CameraPose, evaluate, GROUND } from '../evaluate';
+import { LAYERS, type Pose } from '../elements/types';
+import { type CameraPose, depthShift, GROUND, groundRise } from '../elements/world';
+import { evaluate } from '../evaluate';
 import { Icon } from '../Icon';
 import { type Player, playingOf, timeOf, usePlayer } from '../player';
 import { formatOf } from '../project';
@@ -17,6 +19,8 @@ interface Props {
   project: Project;
   player: Player;
   onSelect: (selection: Selection) => void;
+  /** A place whose pieces are being arranged. */
+  arrangedPlace?: string;
   /** An empty string clears the last problem. */
   onProblem: (message: string) => void;
   /** Opens the screen where missing voices are made. */
@@ -27,7 +31,7 @@ interface Props {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export const Preview = memo(function Preview({ open, project, player, onSelect, onProblem, onVoices, quiet }: Props) {
+export const Preview = memo(function Preview({ open, project, player, onSelect, arrangedPlace, onProblem, onVoices, quiet }: Props) {
   const { shape, resolution } = project;
   const format = useMemo(() => formatOf({ shape, resolution }), [shape, resolution]);
   const [safeArea, setSafeArea] = useState(false);
@@ -75,18 +79,33 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     return () => { cancelled = true; };
   }, [stage, project, player, onProblem]);
 
-  /** The character under the pointer, front-most first. */
+  /** What is under the pointer, front-most first. Pieces of a background only count while it is being arranged. */
   const hit = (e: ReactPointerEvent) => {
     const box = holder.current!.getBoundingClientRect();
     const perPixel = format.viewWidth / box.width;
-    const { camera, characters } = evaluate(open.getState().project, player.getTime());
-    const x = camera.x + ((e.clientX - box.left) * perPixel - format.viewWidth / 2) / camera.zoom;
-    const y = camera.y + ((e.clientY - box.top) * perPixel - format.viewHeight / 2) / camera.zoom;
-    const character = characters.findLast((c) => {
-      const feet = GROUND - c.air;
-      return Math.abs(x - c.x) < 75 * c.scale && y < feet + 10 && y > feet - 510 * c.scale;
-    });
-    return { character, camera, worldPerPixel: perPixel / camera.zoom };
+    const view = { x: (e.clientX - box.left) * perPixel, y: (e.clientY - box.top) * perPixel };
+    const { scene, camera, elements } = evaluate(open.getState().project, player.getTime());
+    const x = camera.x + (view.x - format.viewWidth / 2) / camera.zoom;
+    const y = camera.y + (view.y - format.viewHeight / 2) / camera.zoom;
+    const arranging = arrangedPlace === scene.placeId;
+    const contains = (pose: Pose): boolean => {
+      if ('alpha' in pose && pose.alpha <= 0) return false;
+      switch (pose.kind) {
+        case 'character': {
+          const feet = GROUND - pose.air;
+          return Math.abs(x - pose.x) < 75 * pose.scale && y < feet + 10 && y > feet - 510 * pose.scale;
+        }
+        case 'thing': {
+          return pose.piece === arranging && Math.abs(x - pose.x - depthShift(pose.depth, camera)) < pose.width / 2 && y < pose.y && y > pose.y - pose.height;
+        }
+        case 'picture': return true;
+        case 'text': return !!stage?.wordsContain(pose.id, view.x, view.y);
+      }
+    };
+    const layered = elements.toSorted((a, b) => LAYERS.indexOf(a.layer) - LAYERS.indexOf(b.layer));
+    // While arranging, pieces can be reached even behind someone.
+    const pose = (arranging ? layered.findLast((p) => p.kind === 'thing' && p.piece && contains(p)) : undefined) ?? layered.findLast(contains);
+    return { pose, camera, scene, worldPerPixel: perPixel / camera.zoom };
   };
 
   const grab = (e: ReactPointerEvent<HTMLElement>) => {
@@ -94,21 +113,33 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     player.pause();
     const before = open.getState().project;
     const { scene, start } = sceneAt(layoutProject(before), player.getTime());
-    const { character, camera, worldPerPixel } = hit(e);
-    if (!character) return onSelect({ kind: 'scene', sceneId: scene.id });
-    onSelect({ kind: 'character', characterId: character.id });
+    const { pose, camera, worldPerPixel } = hit(e);
+    if (!pose) return onSelect({ kind: 'scene', sceneId: scene.id });
+    const piece = pose.kind === 'thing' && pose.piece ? pose.id : undefined;
+    onSelect({ kind: 'element', elementId: piece === undefined ? pose.id : scene.placeId, pieceId: piece });
+    if (pose.kind !== 'character' && pose.kind !== 'thing') return;
 
     const time = player.getTime() - start;
-    const place = placeOf(before, scene.id, character.id, time) ?? character.x;
+    const from = piece !== undefined && pose.kind === 'thing' ? { x: pose.x, y: GROUND - pose.y - groundRise(pose.depth) }
+      : positionAt(before, scene.id, pose.id, time) ?? { x: pose.x, y: 0 };
+    const movedHere = piece !== undefined && scene.pieces?.[piece]?.x !== undefined;
     const element = e.currentTarget;
-    const from = e.clientX;
+    const { clientX, clientY } = e;
     const key = `drag:${newId()}`;
     element.setPointerCapture(e.pointerId);
     const onMove = (move: PointerEvent) => {
-      const delta = move.clientX - from;
-      if (!heldCamera.current && Math.abs(delta) < 4) return;
+      const [dx, dy] = [move.clientX - clientX, move.clientY - clientY];
+      if (!heldCamera.current && Math.hypot(dx, dy) < 4) return;
       heldCamera.current = camera;
-      open.update(() => placeCharacter(before, scene.id, character.id, time, place + delta * worldPerPixel), key);
+      const x = Math.round(from.x + dx * worldPerPixel);
+      const lifted = Math.round(from.y - dy * worldPerPixel);
+      // Close to the ground means on the ground.
+      const y = Math.abs(lifted) < 14 ? 0 : lifted;
+      open.update(() => {
+        if (pose.kind === 'character') return setPosition(before, scene.id, pose.id, time, { x });
+        if (piece === undefined) return setPosition(before, scene.id, pose.id, time, { x, y });
+        return movedHere ? changePieceHere(before, scene.id, piece, { x, y }) : movePiece(before, scene.placeId, piece, { x, y });
+      }, key);
     };
     const stop = () => {
       element.removeEventListener('pointermove', onMove);
@@ -122,6 +153,10 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     element.addEventListener('pointerup', stop);
     element.addEventListener('pointercancel', stop);
   };
+  const canDrag = (e: ReactPointerEvent) => {
+    const kind = hit(e).pose?.kind;
+    return kind === 'character' || kind === 'thing';
+  };
 
   const silence = silenceNote(project);
   return (
@@ -132,7 +167,7 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
         style={{ '--ratio': format.width / format.height } as CSSProperties}
         onPointerDown={grab}
         onPointerMove={(e) => {
-          if (!e.buttons) e.currentTarget.style.cursor = !player.isPlaying() && hit(e).character ? 'grab' : '';
+          if (!e.buttons) e.currentTarget.style.cursor = !player.isPlaying() && canDrag(e) ? 'grab' : '';
         }}
       >
         {safeArea && shape === 'vertical' && <div className="safe-area" />}

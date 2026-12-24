@@ -6,11 +6,11 @@ import { starterProject, syncTestProject } from '../src/document/templates';
 const options = { name: 'Test', shape: 'vertical', resolution: 1080 } as const;
 const take = (duration: number) => ({ assetId: 'a', text: '', duration, mouth: [] });
 const line = (id: string, start: Clip['start'], versions: Extract<Clip, { type: 'dialogue' }>['versions']): Clip =>
-  ({ id, type: 'dialogue', characterId: 'c', start, versions });
+  ({ id, type: 'dialogue', elementId: 'c', start, versions });
 const wave = (id: string, start: Clip['start']): Clip =>
-  ({ id, type: 'action', characterId: 'c', action: 'wave', start, duration: 1 });
+  ({ id, type: 'action', elementId: 'c', action: 'wave', start, duration: 1 });
 const scene = (clips: Clip[], duration: number | null = null): Scene =>
-  ({ id: 's', title: '', background: { kind: 'builtin', name: 'street' }, cast: [], clips, duration, transition: 'cut' });
+  ({ id: 's', title: '', placeId: 'place', placed: [], clips, duration, transition: 'cut' });
 const startsOf = (s: Scene, language = 'en') =>
   Object.fromEntries(layoutScene(s, language).clips.map((c) => [c.clip.id, c.start]));
 

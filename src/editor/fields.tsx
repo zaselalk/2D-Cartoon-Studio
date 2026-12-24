@@ -1,4 +1,14 @@
 import { type ReactNode, useState } from 'react';
+import { Icon, type IconName } from '../Icon';
+
+export function Panel({ title, icon, children }: { title: string; icon: IconName; children: ReactNode }) {
+  return (
+    <section className="inspector panel" aria-label={`${title} settings`}>
+      <h2 className={icon}><Icon name={icon} />{title}</h2>
+      {children}
+    </section>
+  );
+}
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="f"><span>{label}</span>{children}</label>;

@@ -1,0 +1,272 @@
+/** People: they stand, walk, gesture, feel and speak. */
+import { lineVersion, type PlacedClip } from '../document/layout';
+import type { Character, ClipOf, Expression, MouthShape, Placed } from '../document/schema';
+import type { Kind, PoseContext } from './types';
+import { clamp, envelope, lerp, noise, ramp, seedOf } from './world';
+
+export const THIGH = 95;
+export const SHIN = 95;
+export const HIP_HEIGHT = 180;
+export const HIP_SPREAD = 14;
+const ANKLE_HEIGHT = 14;
+
+export interface LegPose { thigh: number; shin: number; foot: number }
+export interface ArmPose { upper: number; fore: number }
+
+export interface FacePose {
+  /** 1 = open, near 0 = shut, above 1 = wide. */
+  eyeOpen: number;
+  /** Up is positive. */
+  browLift: number;
+  /** Positive slants the brows into a frown, negative into worry. */
+  browTilt: number;
+  /** 1 = smile, -1 = frown. Used while the mouth is at rest. */
+  smile: number;
+  mouth: MouthShape;
+}
+
+export interface CharacterPose {
+  kind: 'character';
+  id: string;
+  layer: 'cast';
+  x: number;
+  /** Height above the ground, for jumps. */
+  air: number;
+  facing: 1 | -1;
+  scale: number;
+  bob: number;
+  lean: number;
+  head: number;
+  face: FacePose;
+  nearLeg: LegPose;
+  farLeg: LegPose;
+  nearArm: ArmPose;
+  farArm: ArmPose;
+}
+
+// --- Walking -----------------------------------------------------------------
+
+const STRIDE = 260;
+const STANCE = 0.6;
+
+/** Share of the distance covered: constant speed with a short speed-up and slow-down. */
+function walkProgress(elapsed: number, total: number): number {
+  if (elapsed >= total) return 1;
+  const ease = Math.min(0.6, total / 3);
+  const u = Math.max(0, elapsed);
+  const speed = 1 / (total - ease);
+  if (u < ease) return (speed * u * u) / (2 * ease);
+  if (u > total - ease) return 1 - (speed * (total - u) ** 2) / (2 * ease);
+  return speed * (u - ease / 2);
+}
+
+/** Two-bone IK: joint angles that put the ankle at (dx, dy) from the hip, knee forward. */
+function solveLeg(dx: number, dy: number, footPitch: number): LegPose {
+  const d = Math.min(Math.hypot(dx, dy), THIGH + SHIN - 0.5);
+  const toTarget = Math.atan2(-dx, dy);
+  const hipBend = Math.acos((THIGH ** 2 + d ** 2 - SHIN ** 2) / (2 * THIGH * d));
+  const knee = Math.PI - Math.acos((THIGH ** 2 + SHIN ** 2 - d ** 2) / (2 * THIGH * SHIN));
+  const thigh = toTarget - hipBend;
+  return { thigh, shin: knee, foot: footPitch - thigh - knee };
+}
+
+/**
+ * Foot placement follows distance travelled, not time, so planted feet stay
+ * still on the ground whatever the walking speed.
+ */
+function legPose(travelled: number, near: boolean, bob: number, settle: number): LegPose {
+  const phase = (travelled / STRIDE + (near ? 0 : 0.5)) % 1;
+  const reach = (STRIDE * STANCE) / 2;
+  let footX: number;
+  let lift = 0;
+  let pitch = 0;
+  if (phase < STANCE) {
+    footX = lerp(reach, -reach, phase / STANCE);
+  } else {
+    const swing = (phase - STANCE) / (1 - STANCE);
+    footX = lerp(-reach, reach, swing * swing * (3 - 2 * swing));
+    lift = Math.sin(swing * Math.PI) * 38;
+    pitch = Math.sin(swing * Math.PI * 2) * 0.45;
+  }
+  const x = lerp(footX, near ? 18 : -18, settle);
+  const up = lerp(lift, 0, settle) + Math.sin(settle * Math.PI) * (near ? 10 : 4);
+  return solveLeg(x, HIP_HEIGHT - bob - ANKLE_HEIGHT - up, pitch * (1 - settle));
+}
+
+interface Travel {
+  x: number;
+  facing: 1 | -1;
+  /** Ground covered by the current or latest walk, in the character's own units. */
+  travelled: number;
+  /** 1 while striding, 0 while standing. */
+  walking: number;
+}
+
+function travel(start: Placed, scale: number, clips: PlacedClip<ClipOf<'action'>>[], t: number): Travel {
+  const moves = clips.filter(({ clip }) => clip.action === 'walkTo' || clip.action === 'turn');
+  const state: Travel = { x: start.x, facing: start.facing === 'right' ? 1 : -1, travelled: 0, walking: 0 };
+  moves.forEach(({ clip, start: from, duration, end }, i) => {
+    if (t < from) return;
+    if (clip.action === 'turn') {
+      if (clip.facing) state.facing = clip.facing === 'right' ? 1 : -1;
+      return;
+    }
+    const distance = (clip.toX ?? state.x) - state.x;
+    if (Math.abs(distance) < 1) return;
+    // A new move interrupts one that is still going.
+    const until = Math.min(end, moves[i + 1]?.start ?? Infinity);
+    const done = walkProgress(Math.min(t, until) - from, Math.max(duration, 0.1));
+    state.facing = distance > 0 ? 1 : -1;
+    state.x += distance * done;
+    state.travelled = Math.abs(distance * done) / scale;
+    state.walking = ramp(t, from, from + 0.3) * (1 - ramp(t, until - 0.3, until + 0.25));
+  });
+  return state;
+}
+
+// --- Face --------------------------------------------------------------------
+
+const FACES: Record<Expression, Pick<FacePose, 'eyeOpen' | 'browLift' | 'browTilt' | 'smile'>> = {
+  neutral: { eyeOpen: 1, browLift: 0, browTilt: 0, smile: 0.35 },
+  happy: { eyeOpen: 1, browLift: 5, browTilt: -0.05, smile: 1 },
+  sad: { eyeOpen: 0.75, browLift: 1, browTilt: -0.4, smile: -0.8 },
+  angry: { eyeOpen: 0.8, browLift: -7, browTilt: 0.45, smile: -0.6 },
+  surprised: { eyeOpen: 1.3, browLift: 14, browTilt: 0, smile: 0 },
+  worried: { eyeOpen: 1.05, browLift: 6, browTilt: -0.32, smile: -0.35 },
+};
+
+const BLINK_EVERY = 3.1;
+const BLINK_LENGTH = 0.2;
+
+function blink(t: number, seed: number): number {
+  const n = Math.floor(t / BLINK_EVERY);
+  const since = t - n * BLINK_EVERY - 0.8 - noise(seed, n) * 1.8;
+  return since > 0 && since < BLINK_LENGTH ? 1 - 0.93 * Math.sin((since / BLINK_LENGTH) * Math.PI) : 1;
+}
+
+/** Rough mouth movement for lines that have no voice, or a voice without lip-sync. */
+function guessMouth(local: number, duration: number, seed: number): MouthShape {
+  if (local > duration - 0.12) return 'X';
+  const shapes: MouthShape[] = ['B', 'C', 'D', 'C', 'E', 'F', 'A', 'B'];
+  return shapes[Math.floor(noise(seed, Math.floor(local / 0.11)) * shapes.length)];
+}
+
+function facePose(clips: PlacedClip[], t: number, seed: number, language: string): FacePose {
+  const face = { ...FACES.neutral };
+  let resting: MouthShape = 'X';
+  let mouth: MouthShape = 'X';
+  for (const { clip, start, duration, end } of clips) {
+    if (clip.type === 'expression') {
+      const k = ramp(t, start, start + 0.15) * (1 - ramp(t, end - 0.15, end));
+      const to = FACES[clip.expression];
+      for (const key of ['eyeOpen', 'browLift', 'browTilt', 'smile'] as const) face[key] = lerp(face[key], to[key], k);
+      if (clip.expression === 'surprised' && k > 0.5) resting = 'F';
+    } else if (clip.type === 'dialogue' && t >= start && t < end) {
+      const cues = lineVersion(clip, language).take?.mouth;
+      mouth = cues?.length
+        ? (cues.findLast((cue) => cue.t <= t - start)?.shape ?? 'X')
+        : guessMouth(t - start, duration, seed + seedOf(clip.id));
+    }
+  }
+  return { ...face, eyeOpen: face.eyeOpen * blink(t, seed), mouth: mouth === 'X' ? resting : mouth };
+}
+
+// --- Character ---------------------------------------------------------------
+
+function characterPose(character: Character, { placed: start, clips: mine, t, language }: PoseContext): CharacterPose {
+  const actions = mine.filter((c): c is PlacedClip<ClipOf<'action'>> => c.clip.type === 'action');
+  const seed = seedOf(character.id);
+  const scale = character.look.height;
+  const { x, facing, travelled, walking } = travel(start, scale, actions, t);
+
+  const phase = travelled / STRIDE;
+  const breath = Math.sin(t * 2.4 + seed) * 1.5;
+  // Walking keeps the hips low so the legs can reach; standing straightens the knees.
+  let bob = lerp(breath - 21, Math.cos(phase * Math.PI * 4) * -5, walking);
+  let lean = 0.05 * walking;
+  let head = 0.03 * Math.sin(phase * Math.PI * 4) * walking;
+  let air = 0;
+  const swing = Math.cos(phase * Math.PI * 2) * 0.55 * walking;
+  const nearArm: ArmPose = { upper: swing + 0.06, fore: -0.25 - Math.abs(swing) * 0.4 };
+  const farArm: ArmPose = { upper: -swing - 0.06, fore: -0.25 - Math.abs(swing) * 0.4 };
+  const moveArm = (arm: ArmPose, upper: number, fore: number, k: number) => {
+    arm.upper = lerp(arm.upper, upper, k);
+    arm.fore = lerp(arm.fore, fore, k);
+  };
+
+  // People move a little while they talk.
+  for (const { clip, start: from, end } of mine) {
+    if (clip.type !== 'dialogue') continue;
+    const k = ramp(t, from, from + 0.25) * (1 - ramp(t, end - 0.25, end));
+    const u = t - from;
+    head += Math.sin(u * 5.3 + seed) * 0.035 * k;
+    moveArm(farArm, -0.3 + Math.sin(u * 2.3 + seed) * 0.15, -0.95 + Math.sin(u * 4.1 + seed) * 0.5, k * (1 - walking));
+  }
+
+  for (const placed of actions) {
+    const { clip, start: from, duration } = placed;
+    const k = envelope(t, placed);
+    if (k === 0 && clip.action !== 'jump') continue;
+    const u = t - from;
+    switch (clip.action) {
+      case 'wave': {
+        // The far arm waves: it reaches out in front, clear of the face.
+        const waving = Math.sin(u * Math.PI * 4) * 0.4;
+        moveArm(farArm, -1.75, -0.85 + waving, k);
+        head += (-0.09 + waving * 0.08) * k;
+        break;
+      }
+      case 'point':
+        moveArm(farArm, -1.5, -0.05, k);
+        lean += 0.04 * k;
+        break;
+      case 'nod':
+        head += (0.06 + Math.sin(u * Math.PI * 4) * 0.1) * k;
+        break;
+      case 'shakeHead':
+        head += Math.sin(u * Math.PI * 5) * 0.11 * k;
+        break;
+      case 'cheer': {
+        const pump = Math.sin(u * Math.PI * 5) * 0.18;
+        moveArm(farArm, -2.35 + pump, -0.3, k);
+        moveArm(nearArm, 2.35 - pump, 0.3, k);
+        bob += Math.abs(Math.sin(u * Math.PI * 2.5)) * 10 * k;
+        break;
+      }
+      case 'think':
+        moveArm(nearArm, -1.1, -1.95, k);
+        head += -0.08 * k;
+        break;
+      case 'jump': {
+        if (u < 0 || u > duration) break;
+        // Crouch, fly, land.
+        const crouch = duration * 0.22;
+        const flight = clamp((u - crouch) / (duration - 2 * crouch), 0, 1);
+        air = 130 * scale * 4 * flight * (1 - flight);
+        const bend = u < crouch ? Math.sin((u / crouch) * Math.PI)
+          : u > duration - crouch ? Math.sin(((duration - u) / crouch) * Math.PI) : 0;
+        bob += bend * 45;
+        const up = Math.sin(flight * Math.PI);
+        moveArm(farArm, -1.9, -0.4, up);
+        moveArm(nearArm, 1.2, -0.4, up);
+        break;
+      }
+    }
+  }
+
+  return {
+    kind: 'character', id: character.id, layer: 'cast', x, air, facing, scale, bob, lean, head,
+    face: facePose(mine, t, seed, language),
+    nearLeg: legPose(travelled, true, bob, 1 - walking),
+    farLeg: legPose(travelled, false, bob, 1 - walking),
+    nearArm, farArm,
+  };
+}
+
+export const character: Kind<'character'> = {
+  label: 'Character',
+  icon: 'character',
+  can: { speak: true, act: true, feel: true },
+  staged: true,
+  pose: characterPose,
+};

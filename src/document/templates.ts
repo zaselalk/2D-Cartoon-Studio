@@ -1,4 +1,4 @@
-import { SCHEMA_VERSION, type Character, type Look, type Project } from './schema';
+import { SCHEMA_VERSION, type Character, type Element, type ElementKind, type Look, type PlaceElement, type Project } from './schema';
 
 export const newId = (): string => crypto.randomUUID().slice(0, 8);
 
@@ -16,7 +16,27 @@ const BASE_LOOK: Look = {
 };
 
 export function makeCharacter(name: string, look: Partial<Look> = {}): Character {
-  return { id: newId(), name, look: { ...BASE_LOOK, ...look } };
+  return { id: newId(), kind: 'character', name, look: { ...BASE_LOOK, ...look } };
+}
+
+export type ReadyMade = Extract<PlaceElement['base'], { kind: 'builtin' }>['name'];
+const READY_MADE: Record<ReadyMade, string> = { street: 'Street, day', night: 'Street, night', room: 'Room' };
+export const makePlace = (base: ReadyMade | PlaceElement['base'], name?: string): PlaceElement => ({
+  id: newId(), kind: 'place', name: name ?? (typeof base === 'string' ? READY_MADE[base] : 'Place'),
+  base: typeof base === 'string' ? { kind: 'builtin', name: base } : base, pieces: [],
+});
+
+/** Something new of a kind, ready to be filled in. */
+export function makeElement(kind: ElementKind, name: string, language: string): Element {
+  const base = { id: newId(), name };
+  switch (kind) {
+    case 'character': return makeCharacter(name);
+    case 'narrator': return { ...base, kind };
+    case 'thing': return { ...base, kind, height: 0.5, ratio: 1.2 };
+    case 'picture': return { ...base, kind, motion: 'zoomIn' };
+    case 'text': return { ...base, kind, versions: { [language]: { text: 'New text' } }, style: 'title', position: 'top' };
+    case 'place': return makePlace({ kind: 'color', sky: '#bfe3f5', ground: '#a9c77b' }, name);
+  }
 }
 
 export interface NewProjectOptions {
@@ -28,6 +48,7 @@ export interface NewProjectOptions {
 export const UNTITLED = 'Untitled cartoon';
 
 function emptyProject(options: NewProjectOptions): Project {
+  const street = makePlace('street');
   const slug = options.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '');
   return {
     version: SCHEMA_VERSION,
@@ -38,10 +59,10 @@ function emptyProject(options: NewProjectOptions): Project {
     activeLanguage: 'en',
     brief: '',
     style: 'Flat, colourful 2D cartoon with bold dark outlines and simple shapes',
-    characters: [],
+    elements: [street],
     scenes: [{
-      id: newId(), title: 'Scene 1', background: { kind: 'builtin', name: 'street' },
-      cast: [], clips: [], duration: 5, transition: 'cut',
+      id: newId(), title: 'Scene 1', placeId: street.id,
+      placed: [], clips: [], duration: 5, transition: 'cut',
     }],
     assets: [],
     music: null,
@@ -60,10 +81,10 @@ export function blankProject(options: NewProjectOptions): Project {
   const [max, mia] = maxAndMia();
   return {
     ...project,
-    characters: [max, mia],
+    elements: [max, mia, ...project.elements],
     scenes: [{
       ...project.scenes[0],
-      cast: [{ characterId: max.id, x: 840, facing: 'right' }, { characterId: mia.id, x: 1090, facing: 'left' }],
+      placed: [{ elementId: max.id, x: 840, facing: 'right' }, { elementId: mia.id, x: 1090, facing: 'left' }],
       duration: null,
     }],
   };
@@ -76,46 +97,48 @@ export const storyProject = (options: NewProjectOptions): Project =>
 /** Two short scenes that use most of what the studio can do, as something to edit from. */
 export function starterProject(options: NewProjectOptions): Project {
   const [max, mia] = maxAndMia();
-  const line = (id: string, characterId: string, text: string, start: { at: number; line?: string; edge?: 'start' | 'end' }) =>
-    ({ id, type: 'dialogue' as const, characterId, start, versions: { en: { text } } });
+  const street = makePlace('street');
+  const room = makePlace('room');
+  const line = (id: string, elementId: string, text: string, start: { at: number; line?: string; edge?: 'start' | 'end' }) =>
+    ({ id, type: 'dialogue' as const, elementId, start, versions: { en: { text } } });
   return {
     ...emptyProject(options),
-    characters: [max, mia],
+    elements: [max, mia, street, room],
     scenes: [
       {
         id: newId(),
         title: 'The meeting',
-        background: { kind: 'builtin', name: 'street' },
-        cast: [{ characterId: max.id, x: 560, facing: 'right' }, { characterId: mia.id, x: 1100, facing: 'left' }],
+        placeId: street.id,
+        placed: [{ elementId: max.id, x: 560, facing: 'right' }, { elementId: mia.id, x: 1100, facing: 'left' }],
         duration: null,
         transition: 'cut',
         clips: [
-          { id: 'walk-in', type: 'action', characterId: max.id, action: 'walkTo', toX: 840, start: { at: 0 }, duration: 2.2 },
+          { id: 'walk-in', type: 'action', elementId: max.id, action: 'walkTo', toX: 840, start: { at: 0 }, duration: 2.2 },
           { id: 'shot-1', type: 'camera', shot: 'wide', start: { at: 0 }, duration: 2.6, ease: 0 },
           line('hello', max.id, 'Mia! You will never guess what I just built.', { at: 2.4 }),
-          { id: 'max-wave', type: 'action', characterId: max.id, action: 'wave', start: { at: 0, line: 'hello' }, duration: 1.4 },
-          { id: 'max-happy', type: 'expression', characterId: max.id, expression: 'happy', start: { at: 0, line: 'hello' }, duration: 4 },
+          { id: 'max-wave', type: 'action', elementId: max.id, action: 'wave', start: { at: 0, line: 'hello' }, duration: 1.4 },
+          { id: 'max-happy', type: 'expression', elementId: max.id, expression: 'happy', start: { at: 0, line: 'hello' }, duration: 4 },
           { id: 'shot-2', type: 'camera', shot: 'medium', target: max.id, start: { at: 0, line: 'hello' }, duration: 3, ease: 0.6 },
           line('guess', mia.id, 'Please tell me it is not another robot.', { at: 0.3, line: 'hello', edge: 'end' }),
           { id: 'shot-3', type: 'camera', shot: 'close', target: mia.id, start: { at: 0, line: 'guess' }, duration: 3, ease: 0 },
-          { id: 'mia-worried', type: 'expression', characterId: mia.id, expression: 'worried', start: { at: 0, line: 'guess' }, duration: 3.5 },
-          { id: 'mia-no', type: 'action', characterId: mia.id, action: 'shakeHead', start: { at: 0.8, line: 'guess' }, duration: 1.4 },
+          { id: 'mia-worried', type: 'expression', elementId: mia.id, expression: 'worried', start: { at: 0, line: 'guess' }, duration: 3.5 },
+          { id: 'mia-no', type: 'action', elementId: mia.id, action: 'shakeHead', start: { at: 0.8, line: 'guess' }, duration: 1.4 },
         ],
       },
       {
         id: newId(),
         title: 'The reveal',
-        background: { kind: 'builtin', name: 'room' },
-        cast: [{ characterId: max.id, x: 840, facing: 'right' }, { characterId: mia.id, x: 1090, facing: 'left' }],
+        placeId: room.id,
+        placed: [{ elementId: max.id, x: 840, facing: 'right' }, { elementId: mia.id, x: 1090, facing: 'left' }],
         duration: null,
         transition: 'fade',
         clips: [
           line('better', max.id, 'Better. I built a whole cartoon studio!', { at: 0.6 }),
-          { id: 'max-cheer', type: 'action', characterId: max.id, action: 'cheer', start: { at: 1.2, line: 'better' }, duration: 1.8 },
-          { id: 'max-joy', type: 'expression', characterId: max.id, expression: 'happy', start: { at: 0 }, duration: 7 },
+          { id: 'max-cheer', type: 'action', elementId: max.id, action: 'cheer', start: { at: 1.2, line: 'better' }, duration: 1.8 },
+          { id: 'max-joy', type: 'expression', elementId: max.id, expression: 'happy', start: { at: 0 }, duration: 7 },
           line('wow', mia.id, 'Wait. Does that mean we are in it?', { at: 0.4, line: 'better', edge: 'end' }),
-          { id: 'mia-gasp', type: 'expression', characterId: mia.id, expression: 'surprised', start: { at: 0, line: 'wow' }, duration: 4 },
-          { id: 'mia-think', type: 'action', characterId: mia.id, action: 'think', start: { at: 0, line: 'wow' }, duration: 2.2 },
+          { id: 'mia-gasp', type: 'expression', elementId: mia.id, expression: 'surprised', start: { at: 0, line: 'wow' }, duration: 4 },
+          { id: 'mia-think', type: 'action', elementId: mia.id, action: 'think', start: { at: 0, line: 'wow' }, duration: 2.2 },
           { id: 'shot-4', type: 'camera', shot: 'medium', target: mia.id, start: { at: 0, line: 'wow' }, duration: 2.5, ease: 0.5 },
         ],
       },
@@ -126,20 +149,21 @@ export function starterProject(options: NewProjectOptions): Project {
 /** Ten seconds of constant movement with a beep and flash every second, for measuring exports. */
 export function syncTestProject(shape: Project['shape'], resolution: Project['resolution']): Project {
   const walker = makeCharacter('Test');
+  const street = makePlace('street');
   return {
     ...emptyProject({ name: 'Sync test', shape, resolution }),
     syncTest: true,
-    characters: [walker],
+    elements: [walker, street],
     scenes: [{
       id: 'sync',
       title: 'Sync test',
-      background: { kind: 'builtin', name: 'street' },
-      cast: [{ characterId: walker.id, x: 330, facing: 'right' }],
+      placeId: street.id,
+      placed: [{ elementId: walker.id, x: 330, facing: 'right' }],
       duration: 10,
       transition: 'cut',
       clips: [
-        { id: 'walk', type: 'action', characterId: walker.id, action: 'walkTo', toX: 1110, start: { at: 0 }, duration: 5.4 },
-        { id: 'wave', type: 'action', characterId: walker.id, action: 'wave', start: { at: 6.1 }, duration: 3.1 },
+        { id: 'walk', type: 'action', elementId: walker.id, action: 'walkTo', toX: 1110, start: { at: 0 }, duration: 5.4 },
+        { id: 'wave', type: 'action', elementId: walker.id, action: 'wave', start: { at: 6.1 }, duration: 3.1 },
         { id: 'wide', type: 'camera', shot: 'wide', target: walker.id, start: { at: 0 }, duration: 0.5, ease: 0 },
         { id: 'push', type: 'camera', shot: 'medium', target: walker.id, start: { at: 0.5 }, duration: 9, ease: 9 },
       ],

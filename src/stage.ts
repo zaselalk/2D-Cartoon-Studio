@@ -1,23 +1,45 @@
 import { autoDetectRenderer, Container, Graphics, ImageSource, Sprite, Texture, type Renderer } from 'pixi.js';
-import { makeBackdrop, type Backdrop } from './backgrounds';
-import type { Project, Scene } from './document/schema';
-import { backgroundRect, evaluate, type CameraPose } from './evaluate';
-import { formatOf, type Format } from './project';
-import { Puppet } from './puppet';
 import { assetUrl } from './api';
+import { type Backdrop, makeBackdrop, plainBackdrop } from './backgrounds';
+import type { Project, Scene } from './document/schema';
+import { findElement } from './elements';
+import { placeOf } from './elements/place';
+import { LAYERS, type Layer, type Pose } from './elements/types';
+import { stackWords, type View, VIEWS } from './elements/views';
+import type { CameraPose } from './elements/world';
+import { backgroundRect, evaluate } from './evaluate';
+import { formatOf, type Format } from './project';
 
 /** Centre of the sync light in design units. The export check samples this spot. */
 export const syncLight = (format: Format) => ({ x: format.viewWidth - 110, y: 110, radius: 46 });
 
+/** Layers that fill the frame instead of moving with the camera. */
+const FIXED: ReadonlySet<Layer> = new Set(['behindAll', 'overAll', 'words']);
+
+/** Pictures a project needs for drawing its scenes. */
+function picturesIn(project: Project): Set<string> {
+  const used = new Set<string>();
+  const add = (elementId: string) => {
+    const element = findElement(project, elementId);
+    if ((element?.kind === 'thing' || element?.kind === 'picture') && element.assetId) used.add(element.assetId);
+  };
+  for (const scene of project.scenes) {
+    const place = placeOf(project, scene);
+    if (place?.base.kind === 'image') used.add(place.base.assetId);
+    place?.pieces.forEach((piece) => add(piece.elementId));
+    scene.placed.forEach((entry) => add(entry.elementId));
+  }
+  return used;
+}
+
 /** Draws a project at any time onto its own canvas. */
 export class Stage {
   private readonly scene = new Container();
-  private readonly world = new Container();
   private readonly backdropLayer = new Container();
-  private readonly castLayer = new Container();
+  private readonly layers = Object.fromEntries(LAYERS.map((name) => [name, new Container()])) as Record<Layer, Container>;
   private readonly light = new Graphics();
   private readonly fade: Graphics;
-  private readonly puppets = new Map<string, { look: string; puppet: Puppet }>();
+  private readonly views = new Map<string, { look: string; view: View }>();
   private readonly backdrops = new Map<string, Backdrop>();
   private readonly pictures = new Map<string, Texture>();
   private project: Project | null = null;
@@ -26,8 +48,7 @@ export class Stage {
   private constructor(private readonly renderer: Renderer, readonly format: Format) {
     this.scene.scale.set(format.scale);
     this.fade = new Graphics().rect(0, 0, format.viewWidth, format.viewHeight).fill(0x000000);
-    this.world.addChild(this.backdropLayer, this.castLayer);
-    this.scene.addChild(this.world, this.fade, this.light);
+    this.scene.addChild(this.backdropLayer, ...LAYERS.map((name) => this.layers[name]), this.fade, this.light);
   }
 
   static async create(format: Format): Promise<Stage> {
@@ -62,10 +83,9 @@ export class Stage {
   /** Loads any pictures the project needs, then switches to it. Later calls win over slower earlier ones. */
   async setProject(project: Project): Promise<void> {
     this.latest = project;
-    const used = new Set(project.scenes.flatMap((s) => (s.background.kind === 'image' ? [s.background.assetId] : [])));
-    await Promise.all([...used].filter((id) => !this.pictures.has(id)).map(async (id) => {
+    await Promise.all([...picturesIn(project)].filter((id) => !this.pictures.has(id)).map(async (id) => {
       const asset = project.assets.find((a) => a.id === id);
-      if (!asset) throw new Error('A scene uses a background picture that is no longer in the project.');
+      if (!asset) throw new Error('A scene uses a picture that is no longer in the project.');
       const response = await fetch(assetUrl(project.id, asset));
       if (!response.ok) throw new Error(`Could not load the picture "${asset.name}".`);
       const bitmap = await createImageBitmap(await response.blob());
@@ -82,8 +102,10 @@ export class Stage {
     const pose = evaluate(this.project, t);
     const camera = heldCamera ?? pose.camera;
     const { viewWidth, viewHeight } = this.format;
-    this.world.scale.set(camera.zoom);
-    this.world.position.set(viewWidth / 2 - camera.x * camera.zoom, viewHeight / 2 - camera.y * camera.zoom);
+    for (const layer of [this.backdropLayer, ...LAYERS.filter((name) => !FIXED.has(name)).map((name) => this.layers[name])]) {
+      layer.scale.set(camera.zoom);
+      layer.position.set(viewWidth / 2 - camera.x * camera.zoom, viewHeight / 2 - camera.y * camera.zoom);
+    }
 
     const backdrop = this.backdropFor(this.project, pose.scene);
     if (this.backdropLayer.children[0] !== backdrop.root) {
@@ -92,12 +114,14 @@ export class Stage {
     }
     backdrop.update?.(camera, pose.cloudShift);
 
-    this.castLayer.removeChildren();
-    for (const character of pose.characters) {
-      const puppet = this.puppetFor(this.project, character.id);
-      puppet.apply(character);
-      this.castLayer.addChild(puppet.root);
+    for (const name of LAYERS) this.layers[name].removeChildren();
+    for (const element of pose.elements) {
+      if ('alpha' in element && element.alpha <= 0) continue;
+      const view = this.viewFor(this.project, element);
+      view.apply(element, camera);
+      this.layers[element.layer].addChild(view.root);
     }
+    stackWords(this.layers.words, this.format);
 
     this.fade.alpha = pose.fade;
     this.fade.visible = pose.fade > 0;
@@ -113,31 +137,39 @@ export class Stage {
     if (this.destroyed) return;
     this.destroyed = true;
     this.scene.destroy({ children: true });
-    for (const { puppet } of this.puppets.values()) if (!puppet.root.destroyed) puppet.root.destroy({ children: true });
+    for (const { view } of this.views.values()) if (!view.root.destroyed) view.root.destroy({ children: true });
     for (const { root } of this.backdrops.values()) if (!root.destroyed) root.destroy({ children: true });
     for (const texture of this.pictures.values()) texture.destroy(true);
     this.renderer.destroy();
   }
 
-  private puppetFor(project: Project, id: string): Puppet {
-    const look = project.characters.find((c) => c.id === id)!.look;
-    const key = JSON.stringify(look);
-    const existing = this.puppets.get(id);
-    if (existing?.look === key) return existing.puppet;
-    existing?.puppet.root.destroy({ children: true });
-    const puppet = new Puppet(look);
-    this.puppets.set(id, { look: key, puppet });
-    return puppet;
+  /** Whether a point of the frame, in design units, is on some words that were just drawn. */
+  wordsContain(id: string, x: number, y: number): boolean {
+    const root = this.views.get(id)?.view.root;
+    const { scale } = this.format;
+    return !!root?.parent && root.getBounds().containsPoint(x * scale, y * scale);
+  }
+
+  private viewFor(project: Project, pose: Pose): View {
+    const { lookOf, make } = VIEWS[pose.kind];
+    const known = this.views.get(pose.id);
+    const context = { project, format: this.format, picture: (id: string | undefined) => (id === undefined ? undefined : this.pictures.get(id)) };
+    const look = `${pose.kind}/${lookOf(pose, context)}`;
+    if (known?.look === look) return known.view;
+    known?.view.root.destroy({ children: true });
+    const view = make(pose, context);
+    this.views.set(pose.id, { look, view });
+    return view;
   }
 
   private backdropFor(project: Project, scene: Scene): Backdrop {
-    const { background } = scene;
-    const key = background.kind === 'builtin' ? background.name : `${background.assetId}@${background.ground}`;
+    const background = placeOf(project, scene)?.base ?? { kind: 'builtin' as const, name: 'street' as const };
+    const key = JSON.stringify(background);
     let backdrop = this.backdrops.get(key);
     if (!backdrop) {
-      if (background.kind === 'builtin') {
-        backdrop = makeBackdrop(background.name);
-      } else {
+      if (background.kind === 'builtin') backdrop = makeBackdrop(background.name);
+      else if (background.kind === 'color') backdrop = plainBackdrop(background.sky, background.ground);
+      else {
         const rect = backgroundRect(project, scene);
         const sprite = new Sprite(this.pictures.get(background.assetId)!);
         sprite.position.set(rect.x, rect.y);

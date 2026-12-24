@@ -1,32 +1,35 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Asking, Who } from '../ai/Asking';
 import { useAi } from '../ai/store';
 import { useTask } from '../ai/tasks';
-import { VoiceChoice } from '../ai/VoiceChoice';
 import { changeScene, make, MAKE, sceneTask } from '../ai/work';
 import {
-  addAsset, addToCast, anchorClip, canFollow, duplicateScene, findClip, findScene, isTakeStale, moveClip, moveScene,
-  patchClip, placeOf, removeCharacter, removeFromCast, removeScene, setLineText, STAGE_RANGE, trimClip, updateCharacter, updateScene,
+  addAsset, addToScene, anchorClip, canFollow, changePieceHere, duplicateScene, findClip, findScene, isTakeStale, moveClip, moveScene,
+  patchClip, positionAt, removeScene, setLineText, setPlace, STAGE_RANGE, trimClip, updateScene,
 } from '../document/edit';
 import { layoutProject, layoutScene } from '../document/layout';
-import { type Asset, type Character, type ClipOf, type Look, MOUTH_SHAPES, type Project, type Scene } from '../document/schema';
-import { editMouth, mouthIndex, shapeAt, splitMouth, usualGround } from '../document/takes';
-import { Icon, type IconName } from '../Icon';
+import { type Asset, type ClipOf, MOUTH_SHAPES, type PlaceElement, type Project, type Scene } from '../document/schema';
+import { editMouth, mouthIndex, shapeAt, splitMouth } from '../document/takes';
+import { abilitiesOf, elementsOf, findElement, isStaged, nameOf } from '../elements';
+import { placeOf } from '../elements/place';
+import { Icon } from '../Icon';
 import { type Player, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
-import { Choice, Color, Field, FileButton, NumberField, Slider, Toggle } from './fields';
-import {
-  ACTION_LABELS, BACKGROUND_LABELS, BUILD_LABELS, clipLabel, EXPRESSION_LABELS, HAIR_LABELS, MOUTH_LABELS, nameOf, SHOT_LABELS, TYPE_LABELS,
-} from './labels';
+import { ElementSettings, PlacedSettings } from './ElementSettings';
+import { Choice, Field, FileButton, NumberField, Panel, Slider, Toggle } from './fields';
+import { ACTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
 import { withAction } from './newClips';
 import type { Selection } from './selection';
-import { AUDIO_TYPES, IMAGE_TYPES, importAudio, importImage } from './uploads';
+import { ABILITY_OF } from './tracks';
+import { AUDIO_TYPES, importAudio } from './uploads';
 
 interface Props {
   open: OpenProject;
   project: Project;
   player: Player;
   selection: Selection;
+  /** The scene at the playhead. */
+  sceneId: string;
   onSelect: (selection: Selection) => void;
   onError: (error: unknown) => void;
   /** A line just added, whose text is ready to be typed. */
@@ -38,24 +41,16 @@ interface Props {
 export function Inspector(props: Props) {
   const { project, selection } = props;
   if (selection.kind === 'music') return <MusicSettings {...props} />;
-  if (selection.kind === 'character') {
-    const character = project.characters.find((c) => c.id === selection.characterId);
-    return character ? <CharacterSettings key={character.id} {...props} character={character} /> : null;
+  if (selection.kind === 'element') {
+    const element = findElement(project, selection.elementId);
+    const here = findScene(project, props.sceneId) ?? project.scenes[0];
+    return element ? <ElementSettings key={element.id} {...props} element={element} pieceId={selection.pieceId} scene={here} /> : null;
   }
   const scene = findScene(project, selection.sceneId);
   if (!scene) return null;
   return selection.kind === 'scene'
     ? <SceneSettings key={scene.id} {...props} scene={scene} />
     : <ClipSettings key={`${scene.id}/${selection.clipId}`} {...props} scene={scene} clipId={selection.clipId} />;
-}
-
-function Panel({ title, icon, children }: { title: string; icon: IconName; children: ReactNode }) {
-  return (
-    <section className="inspector panel" aria-label={`${title} settings`}>
-      <h2 className={icon}><Icon name={icon} />{title}</h2>
-      {children}
-    </section>
-  );
 }
 
 // --- Clips -------------------------------------------------------------------
@@ -65,16 +60,18 @@ function ClipSettings({ open, project, player, scene, clipId, freshLine, onDelet
   const placed = layoutScene(scene, project.activeLanguage).clips.find((c) => c.clip.id === clipId);
   if (!clip || !placed) return null;
   const merge = (field: string) => `${clipId}-${field}`;
-  const cast = scene.cast.map((c): [string, string] => [c.characterId, nameOf(project, c.characterId)]);
   const lines = scene.clips.filter((c) => c.type === 'dialogue' && canFollow(scene, clipId, c.id));
   const { line, edge = 'start', at } = clip.start;
 
   return (
     <Panel title={TYPE_LABELS[clip.type]} icon={clip.type}>
-      {'characterId' in clip && (
+      {'elementId' in clip && (
         <Choice
-          label="Character" value={clip.characterId} options={cast}
-          onChange={(characterId) => open.update((p) => patchClip(p, scene.id, clipId, clip.type, { characterId }))}
+          label={clip.type === 'show' || clip.type === 'move' ? 'What' : 'Who'} value={clip.elementId}
+          options={project.elements
+            .filter((e) => e.id === clip.elementId || (abilitiesOf(e)[ABILITY_OF[clip.type]] && (!isStaged(e) || scene.placed.some((c) => c.elementId === e.id))))
+            .map((e): [string, string] => [e.id, e.name || 'No name'])}
+          onChange={(elementId) => open.update((p) => patchClip(p, scene.id, clipId, clip.type, { elementId }))}
         />
       )}
       {clip.type === 'dialogue' && <LineSettings open={open} project={project} player={player} start={placed.start} sceneId={scene.id} clip={clip} fresh={freshLine === clip.id} />}
@@ -85,6 +82,14 @@ function ClipSettings({ open, project, player, scene, clipId, freshLine, onDelet
           onChange={(expression) => open.update((p) => patchClip(p, scene.id, clipId, 'expression', { expression }))}
         />
       )}
+      {clip.type === 'show' && (
+        <>
+          <Choice label="Comes in with" value={clip.enter} options={EFFECT_LABELS} onChange={(enter) => open.update((p) => patchClip(p, scene.id, clipId, 'show', { enter }))} />
+          <Choice label="Leaves with" value={clip.exit} options={EFFECT_LABELS} onChange={(exit) => open.update((p) => patchClip(p, scene.id, clipId, 'show', { exit }))} />
+          <p className="note">In this scene, {nameOf(project, clip.elementId) || 'it'} is only seen during clips like this one. Without any, it is there all the time.</p>
+        </>
+      )}
+      {clip.type === 'move' && <MoveSettings open={open} project={project} scene={scene} clip={clip} start={placed.start} />}
       {clip.type === 'camera' && <CameraSettings open={open} project={project} scene={scene} clip={clip} />}
       {clip.type === 'sound' && (
         <Slider
@@ -214,7 +219,7 @@ function ActionSettings({ open, project, scene, clip, start }: {
     <>
       <Choice
         label="Action" value={clip.action} options={ACTION_LABELS}
-        onChange={(action) => patch(withAction(clip, action, placeOf(project, scene.id, clip.characterId, start - 0.001) ?? 960))}
+        onChange={(action) => patch(withAction(clip, action, positionAt(project, scene.id, clip.elementId, start - 0.001)?.x ?? 960))}
       />
       {clip.action === 'walkTo' && (
         <Slider label="Walks to" value={clip.toX ?? 960} min={min} max={max} step={5} onChange={(toX) => patch({ toX }, `${clip.id}-x`)} />
@@ -222,6 +227,21 @@ function ActionSettings({ open, project, scene, clip, start }: {
       {clip.action === 'turn' && (
         <Choice label="Turns to face" value={clip.facing ?? 'left'} options={{ left: 'Left', right: 'Right' }} onChange={(facing) => patch({ facing })} />
       )}
+    </>
+  );
+}
+
+function MoveSettings({ open, project, scene, clip, start }: { open: OpenProject; project: Project; scene: Scene; clip: ClipOf<'move'>; start: number }) {
+  const before = positionAt(project, scene.id, clip.elementId, start - 0.001) ?? { x: 960, y: 0 };
+  const size = scene.placed.find((c) => c.elementId === clip.elementId)?.scale ?? 1;
+  const patch = (change: Partial<ClipOf<'move'>>, merge: string) =>
+    open.update((p) => patchClip(p, scene.id, clip.id, 'move', change), `${clip.id}-${merge}`);
+  return (
+    <>
+      <Slider label="Moves to" value={clip.toX ?? before.x} min={-200} max={2120} step={5} onChange={(toX) => patch({ toX }, 'x')} />
+      <Slider label="Height above the ground" value={clip.toY ?? before.y} min={0} max={900} step={5} onChange={(toY) => patch({ toY }, 'y')} />
+      <Slider label="Size" value={clip.toScale ?? size} min={0.1} max={4} step={0.05} onChange={(toScale) => patch({ toScale }, 'scale')} />
+      <p className="note">You can also move the playhead into this clip and drag it in the picture.</p>
     </>
   );
 }
@@ -236,7 +256,12 @@ function CameraSettings({ open, project, scene, clip }: { open: OpenProject; pro
       <Choice label="Shot" value={clip.shot} options={SHOT_LABELS} onChange={(shot) => patch({ shot })} />
       <Choice
         label="Looks at" value={follow}
-        options={[['', 'Everyone'], ...scene.cast.map((c): [string, string] => [c.characterId, nameOf(project, c.characterId)]), ['#place', 'A fixed place']]}
+        options={[
+          ['', 'Everyone'],
+          ...scene.placed.filter((c) => ['character', 'thing'].includes(findElement(project, c.elementId)?.kind ?? ''))
+            .map((c): [string, string] => [c.elementId, nameOf(project, c.elementId) || 'No name']),
+          ['#place', 'A fixed place'],
+        ]}
         onChange={(value) => patch(value === '#place' ? { target: undefined, x: 960 } : { target: value || undefined, x: undefined })}
       />
       {follow === '#place' && (
@@ -252,28 +277,11 @@ function CameraSettings({ open, project, scene, clip }: { open: OpenProject; pro
 
 // --- Scenes ------------------------------------------------------------------
 
-function SceneSettings({ open, project, scene, onSelect, onError }: Props & { scene: Scene }) {
-  const [busy, setBusy] = useState(false);
+function SceneSettings({ open, project, scene, onSelect }: Props & { scene: Scene }) {
   const index = project.scenes.indexOf(scene);
-  const [min, max] = STAGE_RANGE[project.shape];
-  const { background } = scene;
   const change = (fn: (s: Scene) => Scene, merge?: string) => open.update((p) => updateScene(p, scene.id, fn), merge);
-  const pictures = project.assets.filter((a) => a.kind === 'image');
-  const outside = project.characters.filter((c) => !scene.cast.some((x) => x.characterId === c.id));
-  // Photos and paintings usually have their floor a little lower in wide frames.
-  const ground = background.kind === 'image' ? background.ground : usualGround(project.shape);
-
-  const usePicture = async (file: File) => {
-    setBusy(true);
-    try {
-      const asset = await importImage(project.id, file);
-      open.update((p) => updateScene(addAsset(p, asset), scene.id, (s) => ({ ...s, background: { kind: 'image', assetId: asset.id, ground } })));
-    } catch (error) {
-      onError(error);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const place = placeOf(project, scene);
+  const outside = project.elements.filter((e) => isStaged(e) && !scene.placed.some((x) => x.elementId === e.id));
 
   return (
     <Panel title="Scene" icon="scene">
@@ -285,23 +293,12 @@ function SceneSettings({ open, project, scene, onSelect, onError }: Props & { sc
         />
       </Field>
       <Choice
-        label="Background"
-        value={background.kind === 'builtin' ? background.name : `#${background.assetId}`}
-        options={[...(Object.entries(BACKGROUND_LABELS) as [string, string][]), ...pictures.map((a): [string, string] => [`#${a.id}`, a.name])]}
-        onChange={(value) => change((s) => ({
-          ...s,
-          background: value.startsWith('#')
-            ? { kind: 'image', assetId: value.slice(1), ground }
-            : { kind: 'builtin', name: value as keyof typeof BACKGROUND_LABELS },
-        }))}
+        label="Background" value={scene.placeId}
+        options={elementsOf(project, 'place').map((e): [string, string] => [e.id, e.name || 'No name'])}
+        onChange={(placeId) => open.update((p) => setPlace(p, scene.id, placeId))}
       />
-      <FileButton accept={IMAGE_TYPES} disabled={busy} onFile={usePicture}>{busy ? 'Adding…' : 'Use my own picture'}</FileButton>
-      {background.kind === 'image' && (
-        <Slider
-          label="Floor height in picture" value={1 - background.ground} min={0.05} max={0.6} step={0.01}
-          onChange={(v) => change((s) => ({ ...s, background: { ...background, ground: +(1 - v).toFixed(2) } }), `${scene.id}-ground`)}
-        />
-      )}
+      {place && <div className="buttons"><button onClick={() => onSelect({ kind: 'element', elementId: place.id })}><Icon name="scene" />Change this background</button></div>}
+      {place && place.pieces.length > 0 && <PiecesHere open={open} project={project} scene={scene} place={place} />}
       {index > 0 && (
         <Choice
           label="Comes in with" value={scene.transition} options={{ cut: 'A cut', fade: 'A fade through black' }}
@@ -323,27 +320,20 @@ function SceneSettings({ open, project, scene, onSelect, onError }: Props & { sc
       )}
 
       <h3>In this scene</h3>
-      {scene.cast.length === 0 && <p className="note">Nobody yet.</p>}
-      {scene.cast.map((entry) => {
-        const patch = (next: Partial<typeof entry>, merge?: string) => change((s) => ({
-          ...s, cast: s.cast.map((c) => (c.characterId === entry.characterId ? { ...c, ...next } : c)),
-        }), merge);
-        const name = nameOf(project, entry.characterId);
-        return (
-          <fieldset key={entry.characterId} className="cast">
-            <legend>{name}</legend>
-            <Slider label="Starts at" value={entry.x} min={min} max={max} step={5} onChange={(x) => patch({ x }, `${scene.id}-${entry.characterId}-x`)} />
-            <div className="buttons">
-              <button onClick={() => patch({ facing: entry.facing === 'left' ? 'right' : 'left' })}>Faces {entry.facing}</button>
-              <button onClick={() => open.update((p) => removeFromCast(p, scene.id, entry.characterId))} aria-label={`Remove ${name} from this scene`}>Remove</button>
-            </div>
+      {scene.placed.length === 0 && <p className="note">Nothing yet.</p>}
+      {scene.placed.map((entry) => {
+        const element = findElement(project, entry.elementId);
+        return element && (
+          <fieldset key={element.id} className="cast">
+            <legend><button className="link" onClick={() => onSelect({ kind: 'element', elementId: element.id })}>{element.name || 'No name'}</button></legend>
+            <PlacedSettings open={open} project={project} scene={scene} entry={entry} element={element} />
           </fieldset>
         );
       })}
       {outside.length > 0 && (
         <Choice
-          label="Bring in" value="" options={[['', 'Choose…'], ...outside.map((c): [string, string] => [c.id, c.name])]}
-          onChange={(id) => { if (id) open.update((p) => addToCast(p, scene.id, id)); }}
+          label="Bring in" value="" options={[['', 'Choose…'], ...outside.map((c): [string, string] => [c.id, c.name || 'No name'])]}
+          onChange={(id) => { if (id) open.update((p) => addToScene(p, scene.id, id)); }}
         />
       )}
 
@@ -360,6 +350,32 @@ function SceneSettings({ open, project, scene, onSelect, onError }: Props & { sc
         <button className="danger" disabled={project.scenes.length === 1} onClick={() => open.update((p) => removeScene(p, scene.id))}>Delete</button>
       </div>
     </Panel>
+  );
+}
+
+/** What this scene changes about the pieces of a background it may share with others. */
+function PiecesHere({ open, project, scene, place }: { open: OpenProject; project: Project; scene: Scene; place: PlaceElement }) {
+  return (
+    <details className="pieces-here">
+      <summary>Pieces of the background, in this scene only</summary>
+      {place.pieces.map((piece) => {
+        const here = scene.pieces?.[piece.id];
+        const moved = here?.x !== undefined || here?.y !== undefined;
+        const change = (to: NonNullable<typeof here>, merge?: string) =>
+          open.update((p) => changePieceHere(p, scene.id, piece.id, to), merge && `${scene.id}-${piece.id}-${merge}`);
+        return (
+          <fieldset key={piece.id} className="cast">
+            <Toggle label={nameOf(project, piece.elementId) || 'No name'} value={!here?.hidden} onChange={(shown) => (
+              shown && !moved ? open.update((p) => changePieceHere(p, scene.id, piece.id, null)) : change({ hidden: !shown }))}
+            />
+            {!here?.hidden && (
+              <Slider label="Position here" value={here?.x ?? piece.x} min={0} max={1920} step={5} onChange={(x) => change({ x }, 'x')} />
+            )}
+            {moved && <div className="buttons"><button onClick={() => open.update((p) => changePieceHere(p, scene.id, piece.id, null))}>Put it back</button></div>}
+          </fieldset>
+        );
+      })}
+    </details>
   );
 }
 
@@ -382,53 +398,6 @@ function AskAi({ open, project, sceneId }: { open: OpenProject; project: Project
         <Who ai={ai} project={project} job="director" />
       </Asking>
     </form>
-  );
-}
-
-// --- Characters --------------------------------------------------------------
-
-function CharacterSettings({ open, project, character }: Props & { character: Character }) {
-  const { id, look } = character;
-  const patch = (change: Partial<Look>, merge?: string) =>
-    open.update((p) => updateCharacter(p, id, (c) => ({ ...c, look: { ...c.look, ...change } })), merge && `${id}-${merge}`);
-  const scenes = project.scenes.filter((s) => s.cast.some((c) => c.characterId === id)).length;
-  return (
-    <Panel title="Character" icon="character">
-      <Field label="Name">
-        <input
-          type="text" value={character.name} maxLength={80}
-          onChange={(e) => { const name = e.target.value; open.update((p) => updateCharacter(p, id, (c) => ({ ...c, name })), `${id}-name`); }}
-        />
-      </Field>
-      <Choice label="Hair" value={look.hairStyle} options={HAIR_LABELS} onChange={(hairStyle) => patch({ hairStyle })} />
-      <Choice label="Build" value={look.build} options={BUILD_LABELS} onChange={(build) => patch({ build })} />
-      <Slider label="Height" value={look.height} min={0.5} max={1.25} step={0.01} onChange={(height) => patch({ height }, 'height')} />
-      <div className="colors">
-        <Color label="Skin" value={look.skin} onChange={(skin) => patch({ skin }, 'skin')} />
-        <Color label="Hair" value={look.hair} onChange={(hair) => patch({ hair }, 'hair')} />
-        <Color label="Top" value={look.top} onChange={(top) => patch({ top }, 'top')} />
-        <Color label="Trousers" value={look.bottom} onChange={(bottom) => patch({ bottom }, 'bottom')} />
-        <Color label="Shoes" value={look.shoes} onChange={(shoes) => patch({ shoes }, 'shoes')} />
-      </div>
-      <Toggle label="Glasses" value={look.glasses} onChange={(glasses) => patch({ glasses })} />
-      <Toggle label="Beard" value={look.beard} onChange={(beard) => patch({ beard })} />
-      <VoiceSettings open={open} project={project} character={character} />
-      <p className="note">In {scenes} of {project.scenes.length} {project.scenes.length === 1 ? 'scene' : 'scenes'}.</p>
-      <div className="buttons">
-        <button className="danger" onClick={() => open.update((p) => removeCharacter(p, id))}>Delete with all their clips</button>
-      </div>
-    </Panel>
-  );
-}
-
-function VoiceSettings({ open, project, character }: { open: OpenProject; project: Project; character: Character }) {
-  const { value: ai, error } = useAi();
-  return (
-    <>
-      <h3>Voice</h3>
-      {error && <p className="bad">{error}</p>}
-      {ai && <VoiceChoice open={open} project={project} character={character} ai={ai} />}
-    </>
   );
 }
 

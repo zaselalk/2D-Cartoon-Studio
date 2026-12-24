@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -74,6 +74,26 @@ describe('project storage', () => {
     await send('PUT', `/projects/${p.id}`, p);
     expect((await readdir(join(root, 'projects', p.id))).sort()).toEqual(['backups', 'project.json']);
     expect(await readdir(join(root, 'projects', p.id, 'backups'))).toHaveLength(1);
+  });
+
+  it('upgrades an older cartoon when it is opened, and sets the original aside before the first save', async () => {
+    const folder = join(root, 'projects', 'old-one');
+    await mkdir(folder, { recursive: true });
+    const { elements: _, ...rest } = project();
+    const original = JSON.stringify({
+      ...rest, id: 'old-one', version: 1, characters: [],
+      scenes: [{ id: 's', title: 'One', background: { kind: 'builtin', name: 'room' }, cast: [], clips: [], duration: 3, transition: 'cut' }],
+    });
+    await writeFile(join(folder, 'project.json'), original);
+    expect(await (await fetch(`${base}/projects`)).json()).toHaveLength(1);
+    const p = await (await fetch(`${base}/projects/old-one`)).json();
+    expect(p).toMatchObject({ version: 2, elements: [{ kind: 'place', base: { name: 'room' } }] });
+    // Looking is not enough to change the file.
+    expect(await readdir(folder)).toEqual(['project.json']);
+    expect((await send('PUT', '/projects/old-one', { ...p, name: 'New' })).status).toBe(200);
+    expect((await send('PUT', '/projects/old-one', { ...p, revision: p.revision + 1, name: 'Newer' })).status).toBe(200);
+    expect(await readFile(join(folder, 'project.v1.json'), 'utf8')).toBe(original);
+    expect(JSON.parse(await readFile(join(folder, 'project.json'), 'utf8'))).toMatchObject({ version: 2, name: 'Newer' });
   });
 
   it('rejects invalid projects, and a damaged one does not hide the rest', async () => {

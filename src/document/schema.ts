@@ -4,7 +4,8 @@
  */
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = 1;
+/** Older versions are upgraded by migrate.ts when they are read. */
+export const SCHEMA_VERSION = 2;
 
 const id = z.string().min(1).max(80);
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
@@ -21,6 +22,13 @@ export const SHOTS = ['wide', 'medium', 'close'] as const;
 export const BACKGROUNDS = ['street', 'night', 'room'] as const;
 export const HAIR_STYLES = ['short', 'long', 'bun', 'curly', 'bald'] as const;
 export const BUILDS = ['slim', 'average', 'stocky'] as const;
+export const ELEMENT_KINDS = ['character', 'narrator', 'thing', 'picture', 'text', 'place'] as const;
+export const TEXT_STYLES = ['title', 'date', 'fact', 'label'] as const;
+export const TEXT_POSITIONS = ['top', 'middle', 'bottom'] as const;
+/** How a full-screen picture moves while it is shown. */
+export const PICTURE_MOTIONS = ['still', 'zoomIn', 'zoomOut', 'panLeft', 'panRight'] as const;
+/** How something comes into view or leaves it. */
+export const EFFECTS = ['none', 'fade', 'pop', 'slide'] as const;
 
 const assetSchema = z.object({
   id,
@@ -58,13 +66,71 @@ export const aiChoiceSchema = z.object({
   voice: z.string().trim().min(1).max(200).optional(),
 });
 
-const characterSchema = z.object({
+/** How far down a picture the floor is, as a fraction. */
+const ground = z.number().min(0.4).max(0.95);
+/** Height above the ground, in world units. */
+const lift = z.number().min(-1500).max(3000);
+const scale = z.number().min(0.05).max(20);
+
+/**
+ * Everything a cartoon is made of shares these. Each kind adds what only it needs,
+ * and `src/elements` says what each kind can do and how it is posed and drawn.
+ */
+const elementBase = {
   id,
   name: z.string().max(80),
-  look: lookSchema,
-  /** Without one, the character speaks with the voice job's choice. */
-  voice: aiChoiceSchema.optional(),
+  /** Who or what it is. For things, pictures and places, also what to paint. */
+  about: z.string().max(1000).optional(),
+};
+
+/** Without one, a speaker uses the voice job's choice. */
+const voice = aiChoiceSchema.optional();
+
+/** A thing standing in a place, such as a tree behind the characters. */
+const pieceSchema = z.object({
+  id,
+  elementId: id,
+  x: worldX,
+  y: lift,
+  scale,
+  flip: z.boolean(),
+  /** 0 is where the characters are. Up to 1 is far away and shifts less with the camera; below 0 is in front of them. */
+  depth: z.number().min(-0.6).max(0.95),
 });
+
+const elementSchema = z.discriminatedUnion('kind', [
+  z.object({ ...elementBase, kind: z.literal('character'), look: lookSchema, voice }),
+  z.object({ ...elementBase, kind: z.literal('narrator'), voice }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('thing'),
+    /** Its picture, usually with a see-through background. Until there is one, a labelled stand-in is shown. */
+    assetId: id.optional(),
+    /** Compared with an adult, who is 1. */
+    height: z.number().min(0.02).max(20),
+    /** Width compared with height, for the stand-in. */
+    ratio: z.number().min(0.1).max(10),
+  }),
+  z.object({ ...elementBase, kind: z.literal('picture'), assetId: id.optional(), motion: z.enum(PICTURE_MOTIONS) }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('text'),
+    /** The words per language. `source` is what a translation was made from. */
+    versions: z.record(z.string(), z.object({ text: z.string().max(300), source: z.string().max(300).optional() })),
+    style: z.enum(TEXT_STYLES),
+    position: z.enum(TEXT_POSITIONS),
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('place'),
+    base: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('builtin'), name: z.enum(BACKGROUNDS) }),
+      z.object({ kind: z.literal('image'), assetId: id, /** Where the characters' feet go. */ ground }),
+      z.object({ kind: z.literal('color'), sky: color, ground: color }),
+    ]),
+    pieces: z.array(pieceSchema),
+  }),
+]);
 
 /**
  * When a clip begins: `at` seconds into the scene, or, with `line`, `at` seconds
@@ -97,14 +163,14 @@ const clipSchema = z.discriminatedUnion('type', [
   z.object({
     ...clipBase,
     type: z.literal('dialogue'),
-    characterId: id,
+    elementId: id,
     /** The same line per language code. Its length comes from the active language's take. */
     versions: z.record(z.string(), lineVersionSchema),
   }),
   z.object({
     ...clipBase,
     type: z.literal('action'),
-    characterId: id,
+    elementId: id,
     duration: seconds,
     action: z.enum(ACTIONS),
     /** Destination for walkTo. */
@@ -115,7 +181,7 @@ const clipSchema = z.discriminatedUnion('type', [
   z.object({
     ...clipBase,
     type: z.literal('expression'),
-    characterId: id,
+    elementId: id,
     duration: seconds,
     expression: z.enum(EXPRESSIONS),
   }),
@@ -126,9 +192,28 @@ const clipSchema = z.discriminatedUnion('type', [
     /** Seconds spent moving into this shot; 0 cuts. The shot then holds until the next camera clip. */
     ease: seconds,
     shot: z.enum(SHOTS),
-    /** Character to follow. Without one the shot frames the whole cast, or `x` if given. */
+    /** Who or what to follow. Without one the shot frames all the characters, or `x` if given. */
     target: id.optional(),
     x: worldX.optional(),
+  }),
+  z.object({
+    ...clipBase,
+    /** When something is in view. Without any, it is there for the whole scene. */
+    type: z.literal('show'),
+    elementId: id,
+    duration: seconds,
+    enter: z.enum(EFFECTS),
+    exit: z.enum(EFFECTS),
+  }),
+  z.object({
+    ...clipBase,
+    /** Glides a thing somewhere else. What is left out stays as it was. */
+    type: z.literal('move'),
+    elementId: id,
+    duration: seconds,
+    toX: worldX.optional(),
+    toY: lift.optional(),
+    toScale: scale.optional(),
   }),
   z.object({
     ...clipBase,
@@ -139,25 +224,30 @@ const clipSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
+/** An element in a scene, and how it is when the scene starts. */
+const placedSchema = z.object({
+  elementId: id,
+  x: worldX,
+  facing,
+  /** Only for things: height above the ground, and size compared with the element's own. */
+  y: lift.optional(),
+  scale: scale.optional(),
+  /** Things and pictures: whether they cover the characters. */
+  layer: z.enum(['behind', 'front']).optional(),
+});
+
 const sceneSchema = z.object({
   id,
   title: z.string().max(200),
-  background: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('builtin'), name: z.enum(BACKGROUNDS) }),
-    z.object({
-      kind: z.literal('image'),
-      assetId: id,
-      /** Where the characters' feet go, as a fraction down the picture. */
-      ground: z.number().min(0.4).max(0.95),
-    }),
-  ]),
-  cast: z.array(z.object({ characterId: id, x: worldX, facing })),
+  /** The element that is this scene's background. */
+  placeId: id,
+  placed: z.array(placedSchema),
+  /** What this scene changes about pieces of its place, by piece id. */
+  pieces: z.record(z.string(), z.object({ hidden: z.boolean().optional(), x: worldX.optional(), y: lift.optional() })).optional(),
   clips: z.array(clipSchema),
   /** Seconds, or null to end shortly after the last clip. */
   duration: z.number().min(0.5).max(600).nullable(),
   transition: z.enum(['cut', 'fade']),
-  /** What the place looks like, for painting its background. */
-  place: z.string().max(1000).optional(),
 });
 
 const languageSchema = z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/);
@@ -170,7 +260,7 @@ const scriptSchema = z.object({
     id,
     title: z.string().max(200),
     place: z.string().max(1000),
-    lines: z.array(z.object({ id, characterId: id, text: z.string().max(2000) })),
+    lines: z.array(z.object({ id, elementId: id, text: z.string().max(2000) })),
   })),
 });
 
@@ -195,7 +285,7 @@ export const projectSchema = z.object({
   brief: z.string().max(5000),
   /** Shared description of the art style, used when pictures are generated. */
   style: z.string().max(2000),
-  characters: z.array(characterSchema),
+  elements: z.array(elementSchema),
   scenes: z.array(sceneSchema).min(1),
   assets: z.array(assetSchema),
   music: z.object({ assetId: id, volume: z.number().min(0).max(1) }).nullable(),
@@ -213,12 +303,21 @@ export type Project = z.infer<typeof projectSchema>;
 export type Scene = z.infer<typeof sceneSchema>;
 export type Clip = z.infer<typeof clipSchema>;
 export type ClipOf<T extends Clip['type']> = Extract<Clip, { type: T }>;
-export type Character = z.infer<typeof characterSchema>;
+export type Element = z.infer<typeof elementSchema>;
+export type ElementKind = Element['kind'];
+export type ElementOf<K extends ElementKind> = Extract<Element, { kind: K }>;
+export type Character = ElementOf<'character'>;
+/** Elements that can say lines. */
+export type Speaker = ElementOf<'character' | 'narrator'>;
+export type PlaceElement = ElementOf<'place'>;
+export type Piece = PlaceElement['pieces'][number];
+export type Placed = Scene['placed'][number];
 export type Look = z.infer<typeof lookSchema>;
 export type Asset = z.infer<typeof assetSchema>;
 export type MouthShape = (typeof MOUTH_SHAPES)[number];
 export type Expression = (typeof EXPRESSIONS)[number];
 export type Shot = (typeof SHOTS)[number];
+export type Effect = (typeof EFFECTS)[number];
 export type Script = z.infer<typeof scriptSchema>;
 export type Story = z.infer<typeof storySchema>;
 export type AiJob = (typeof AI_JOBS)[number];
