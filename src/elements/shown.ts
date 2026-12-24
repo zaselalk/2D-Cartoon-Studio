@@ -1,7 +1,7 @@
 /** When something is in view, and how far it is through arriving or leaving. */
-import type { ClipOf, Effect } from '../document/schema';
-import type { PlacedClip } from '../document/layout';
-import { ramp } from './world';
+import type { ClipOf, Effect } from '../document/schema.ts';
+import type { PlacedClip } from '../document/layout.ts';
+import { ramp } from './world.ts';
 
 /** Seconds an arrival or departure takes, unless the clip is very short. */
 const EFFECT_LENGTH = 0.35;

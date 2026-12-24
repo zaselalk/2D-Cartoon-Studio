@@ -1,8 +1,12 @@
 /** People: they stand, walk, gesture, feel and speak. */
-import { lineVersion, type PlacedClip } from '../document/layout';
-import type { Character, ClipOf, Expression, MouthShape, Placed } from '../document/schema';
-import type { Kind, PoseContext } from './types';
-import { clamp, envelope, lerp, noise, ramp, seedOf } from './world';
+import { lineVersion, type PlacedClip } from '../document/layout.ts';
+import { type Character, type ClipOf, type Expression, EXPRESSIONS, type MouthShape, type Placed } from '../document/schema.ts';
+import type { Kind, PoseContext } from './types.ts';
+import { clamp, envelope, lerp, noise, ramp, seedOf } from './world.ts';
+
+const ACTION_WORDS: Record<ClipOf<'action'>['action'], string> = {
+  walkTo: 'walk', turn: 'turn round', wave: 'wave', point: 'point', nod: 'nod', shakeHead: 'shake their head', jump: 'jump', cheer: 'cheer', think: 'think with a hand on the chin',
+};
 
 export const THIGH = 95;
 export const SHIN = 95;
@@ -269,4 +273,5 @@ export const character: Kind<'character'> = {
   can: { speak: true, act: true, feel: true },
   staged: true,
   pose: characterPose,
+  told: `People: simple 2D puppets seen from the side, standing on flat ground. All they can do: ${Object.values(ACTION_WORDS).join(', ')}. Their faces can be ${EXPRESSIONS.join(', ')}. Mouths move by themselves while they speak. They cannot hold or touch things, sit, lie down, fight, or change clothes.`,
 };

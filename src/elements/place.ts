@@ -1,8 +1,8 @@
 /** Backgrounds: a base, and any number of things standing in it at different depths. */
-import type { ElementOf, Project, Scene } from '../document/schema';
-import { thingAt, type ThingPose } from './thing';
-import type { Kind } from './types';
-import { groundRise } from './world';
+import type { ElementOf, Project, Scene } from '../document/schema.ts';
+import { thingAt, type ThingPose } from './thing.ts';
+import type { Kind } from './types.ts';
+import { groundRise } from './world.ts';
 
 export const placeOf = (project: Project, scene: Scene): ElementOf<'place'> | undefined =>
   project.elements.find((e): e is ElementOf<'place'> => e.kind === 'place' && e.id === scene.placeId);
@@ -21,4 +21,7 @@ export function piecePoses(project: Project, scene: Scene): ThingPose[] {
   });
 }
 
-export const place: Kind<'place'> = { label: 'Place', icon: 'scene', can: {}, staged: false };
+export const place: Kind<'place'> = {
+  label: 'Place', icon: 'scene', can: {}, staged: false,
+  told: 'Places: the background of a scene, with flat ground at the bottom. It is one painting, or a painting with separate things standing in it. Those can be far away, just behind the people or in front of them, and they shift against each other when the camera moves.',
+};

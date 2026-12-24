@@ -1,7 +1,7 @@
 /** Words on screen, drawn by the studio so that the spelling is always right. */
-import type { ElementOf } from '../document/schema';
-import { shownAt } from './shown';
-import type { Kind, PoseContext } from './types';
+import type { ElementOf } from '../document/schema.ts';
+import { shownAt } from './shown.ts';
+import type { Kind, PoseContext } from './types.ts';
 
 export interface TextPose {
   kind: 'text';
@@ -27,4 +27,7 @@ function textPose(element: ElementOf<'text'>, { clips, t, duration, language }: 
   return { kind: 'text', id: element.id, layer: 'words', text, style: element.style, position: element.position, alpha, pop, slide };
 }
 
-export const text: Kind<'text'> = { label: 'Text', icon: 'text', can: { show: true }, staged: true, pose: textPose };
+export const text: Kind<'text'> = {
+  label: 'Text', icon: 'text', can: { show: true }, staged: true, pose: textPose,
+  told: 'Words on screen: a title, a date or number, a fact in a box, or a small label, at the top, middle or bottom of the frame, over everything else. A few words at a time.',
+};

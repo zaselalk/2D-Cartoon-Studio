@@ -61,7 +61,7 @@ export function DrawingSettings({ open, project, element, children }: Props & { 
         </Asking>
       )}
       {!drawing && <p className="note">Uses the name and the description above. {assetId ? 'Your picture stays until you choose to keep the drawing.' : 'You see it before it is used.'}</p>}
-      {!drawing && artOf(element) === 'painted' && <p className="note">This sounds better painted, which the studio cannot do yet. A drawing can stand in until then.</p>}
+      {!drawing && artOf(element) === 'painted' && <p className="note">This sounds better painted: see Picture below.</p>}
     </Section>
   );
 }

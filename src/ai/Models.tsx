@@ -4,6 +4,7 @@ import { rememberWriter } from '../api';
 import { Dialog } from '../Dialog';
 import { updateElement } from '../document/edit';
 import { AI_JOBS, type AiChoice, type AiJob, type Art, type ElementOf, JOB_KINDS, type Project } from '../document/schema';
+import { keepScripted } from '../document/storyboard';
 import { speakersOf } from '../elements';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
@@ -55,7 +56,7 @@ export function Models({ open, project, ai, onServices }: { open: OpenProject; p
           This cartoon has {list([
             `${plural(needs.lines, 'line')} for ${plural(needs.speakers, 'voice')} in ${list(needs.languages.map(languageName))}`,
             ...(needs.places ? [`${plural(needs.places, 'background')} to paint`] : []),
-            ...(needs.drawn ? [`${plural(needs.drawn, 'thing')} to draw`] : []), ...(needs.painted ? [`${plural(needs.painted, 'thing')} to paint`] : []),
+            ...(needs.drawn ? [`${plural(needs.drawn, 'thing')} to draw`] : []), ...(needs.painted ? [`${plural(needs.painted, 'thing')} or ${needs.painted === 1 ? 'picture' : 'pictures'} to paint`] : []),
           ])}.
         </p>
         {alone ? (
@@ -179,7 +180,7 @@ const ARTS: Record<Art, string> = { drawn: 'Draw', painted: 'Paint' };
 /** For each thing without a picture, whether AI should draw it with shapes or paint it. */
 function Things({ open, project }: { open: OpenProject; project: Project }) {
   const things = thingsToMake(project);
-  const set = (thing: ElementOf<'thing'>, art: Art) => open.update((p) => updateElement(p, thing.id, 'thing', (e) => {
+  const set = (thing: ElementOf<'thing'>, art: Art) => open.update((p) => updateElement(keepScripted(p, thing.id), thing.id, 'thing', (e) => {
     const { art: _, ...rest } = e;
     // Agreeing with the suggestion is not a choice, so it can still follow a new description.
     return suggestedArt(e).art === art ? rest : { ...rest, art };
@@ -206,7 +207,7 @@ function Things({ open, project }: { open: OpenProject; project: Project }) {
             })}
           </ul>
         )}
-      <p className="note">To draw a thing, select it in the timeline and choose Create with AI. Painting them is not possible yet; until then, use a drawing or your own picture.</p>
+      <p className="note">They are made with the voices and backgrounds, after the storyboard. Shapes can be changed later in words; a painting shows more detail but has to be painted again to change it.</p>
     </section>
   );
 }

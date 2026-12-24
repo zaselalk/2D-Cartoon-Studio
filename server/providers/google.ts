@@ -86,6 +86,7 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
       id: 'google',
       label: 'Google AI Studio',
       about: 'Gemini models straight from Google: writing, voices and pictures. Has a free tier.',
+      noSearch: 'Google does not allow what its search finds to be kept and turned into something else, so the studio does not use it.',
       fields: [{
         key: 'apiKey', label: 'API key', kind: 'secret', required: true,
         help: 'Create one at aistudio.google.com/apikey. On the free tier, Google may use what you send to improve its products.',

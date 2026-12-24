@@ -12,13 +12,14 @@ import { type Candidate, inDollars, rank, skillOf, suggest } from './suggest';
 import type { AiState, ModelInfo } from './types';
 
 export const JOBS: Record<AiJob, { title: string; about: string; /** Completes "a model for…". */ doing: string; /** What one request makes. */ each: string; later?: string }> = {
+  researcher: { title: 'Researcher', about: 'Finds facts on the web and sorts your notes into facts', doing: 'finding facts', each: 'a subject', later: 'Needed for a cartoon about something real' },
   writer: { title: 'Writer', about: 'Writes the script', doing: 'writing the script', each: 'a script' },
   director: { title: 'Director', about: 'Turns it into scenes, moves and shots', doing: 'planning scenes', each: 'a storyboard' },
   translator: { title: 'Translator', about: 'Puts the lines into other languages', doing: 'translating', each: 'a language', later: 'Needed once you add a language' },
   voice: { title: 'Voice', about: 'Speaks the lines', doing: 'speaking the lines', each: 'for all the lines' },
   background: { title: 'Background artist', about: 'Paints the places', doing: 'painting backgrounds', each: 'a picture' },
   drawer: { title: 'Drawing artist', about: 'Draws things and changes them: Create with AI and Change with AI', doing: 'drawing things', each: 'a drawing', later: 'Needed once you add a thing' },
-  illustrator: { title: 'Illustrator', about: 'Will paint detailed things and full-screen pictures', doing: 'painting things', each: 'a picture', later: 'Not used yet: the studio cannot paint things so far' },
+  illustrator: { title: 'Illustrator', about: 'Paints detailed things and full-screen pictures', doing: 'painting things and pictures', each: 'a picture', later: 'Needed once there is a detailed thing or a full-screen picture' },
 };
 
 /** Opens the models for a job, or all of the cartoon's when no job is named. */

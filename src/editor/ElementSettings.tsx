@@ -1,13 +1,16 @@
 /** The settings of one element, and of how it is placed in the scene being worked on. */
 import { useEffect, useRef, useState } from 'react';
+import { Asking, Who } from '../ai/Asking';
+import { WithModel } from '../ai/ChooseModel';
+import { artOf } from '../ai/needs';
 import { useAi } from '../ai/store';
 import { VoiceChoice } from '../ai/VoiceChoice';
-import { assetSource } from '../ai/work';
+import { assetSource, make, MAKE } from '../ai/work';
 import {
   addAsset, addNewPiece, addPiece, describeElement, scenesWith, setWords, STAGE_RANGE, updateElement, updatePiece, updatePlaced,
 } from '../document/edit';
 import type { Asset, Element, ElementKind, ElementOf, Look, Placed, PlaceElement, Project, Scene, Speaker } from '../document/schema';
-import { usualGround } from '../document/takes';
+import { acceptArt, usualGround } from '../document/takes';
 import { newId } from '../document/templates';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS, nameOf } from '../elements';
 import { Icon } from '../Icon';
@@ -122,7 +125,7 @@ function OwnPicture({ project, onError, onPicture, children }: Pick<Props, 'proj
 function PictureChoice({ open, project, element, onError, hint }: Props & { element: ElementOf<'thing' | 'picture'>; hint: string }) {
   const pictures = project.assets.filter((a) => a.kind === 'image');
   const use = (p: Project, assetId: string | undefined) =>
-    updateElement(p, element.id, element.kind, ({ assetId: _, ...e }) => (assetId ? { ...e, assetId } : e) as typeof element);
+    updateElement(p, element.id, element.kind, ({ assetId: _, rough: __, ...e }: ElementOf<'thing' | 'picture'> & { rough?: string }) => (assetId ? { ...e, assetId } : e) as typeof element);
   const source = assetSource(project, element.assetId);
   const drawn = element.kind === 'thing' && !!element.drawing;
   return (
@@ -137,6 +140,26 @@ function PictureChoice({ open, project, element, onError, hint }: Props & { elem
       <OwnPicture project={project} onError={onError} onPicture={(asset) => open.update((p) => use(addAsset(p, asset), asset.id))}>Use my own picture</OwnPicture>
       <p className="note">{source ? hint : drawn ? `If you add one, it is shown instead of the drawing. ${hint}` : `A labelled box stands in until there is a drawing or picture. ${hint}`}</p>
     </>
+  );
+}
+
+/** Has AI paint a thing or picture from its description. */
+function PaintIt({ open, project, element }: Pick<Props, 'open' | 'project'> & { element: ElementOf<'thing' | 'picture'> }) {
+  const { value: ai } = useAi();
+  if (!ai) return null;
+  const { id, name, about, kind, assetId } = element;
+  const paint = () => {
+    // Asking for a painting settles how it is made.
+    if (kind === 'thing') open.update((p) => updateElement(p, id, 'thing', (e) => ({ ...e, art: 'painted' })));
+    void make(open, [{ kind: 'element', elementId: id }]);
+  };
+  return (
+    <Asking open={open} task={MAKE} busy="Painting it…">
+      <WithModel open={open} project={project} ai={ai} job="illustrator">
+        <div className="buttons"><button disabled={!name.trim() && !about?.trim()} onClick={paint}><Icon name="ai" />{assetId ? 'Paint it again' : 'Paint with AI'}</button></div>
+        <Who ai={ai} project={project} job="illustrator" />
+      </WithModel>
+    </Asking>
   );
 }
 
@@ -201,7 +224,9 @@ function ThingSettings(props: For<'thing'>) {
       <DrawingSettings key={id} open={open} project={props.project} element={element}>
         <About open={open} element={element} label="What it looks like" placeholder="A shiny red sports car, seen from the side" />
       </DrawingSettings>
-      <Section id="own-picture" title="Own picture" closed note={assetId ? 'In use' : 'None'}>
+      <Section id="own-picture" title="Picture" closed={!assetId && artOf(element) === 'drawn'} note={assetId ? 'In use' : 'None'}>
+        <PaintIt {...props} />
+        {element.rough && <p className="rough"><b>Look at this one.</b> {element.rough} <button className="link" onClick={() => open.update((p) => acceptArt(p, id))}>It looks fine</button></p>}
         <PictureChoice {...props} hint="PNG or WebP pictures with a see-through background work best." />
       </Section>
     </>
@@ -213,6 +238,7 @@ function PictureSettings(props: For<'picture'>) {
   return (
     <>
       <About open={open} element={element} label="What it shows" placeholder="Workers carving stone steps into the side of a cliff" />
+      <PaintIt {...props} />
       <PictureChoice {...props} hint="It fills the whole frame, and its edges may be cut off to fit." />
       <Choice label="While it is shown" value={element.motion} options={MOTION_LABELS} onChange={(motion) => open.update((p) => updateElement(p, element.id, 'picture', (e) => ({ ...e, motion })))} />
     </>

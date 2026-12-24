@@ -1,5 +1,5 @@
 /** Measurements and small sums shared by everything that is posed or drawn. */
-import type { PlacedClip } from '../document/layout';
+import type { PlacedClip } from '../document/layout.ts';
 
 /** Middle of the painted world; distant layers shift relative to this point. */
 export const WORLD_CENTER = { x: 960, y: 540 };

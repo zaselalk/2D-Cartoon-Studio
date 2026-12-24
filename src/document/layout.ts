@@ -72,12 +72,17 @@ export function layoutScene(scene: Scene, language: string): { clips: PlacedClip
   const clips = scene.clips
     .map((clip): PlacedClip => {
       const start = startOf(clip);
-      const duration = clipDuration(clip, language);
+      const last = clip.type === 'show' ? byId.get(clip.until?.line ?? '') : undefined;
+      const left = last ? startOf(last) - start : 0;
+      const duration = left > 0.1 ? left : clipDuration(clip, language);
       return { clip, start, duration, end: start + duration };
     })
     .sort((a, b) => a.start - b.start);
-  const wanted = scene.duration ?? Math.max(MIN_SCENE, ...clips.map((c) => c.end + TAIL));
-  return { clips, duration: Math.max(1, Math.round(wanted * FPS)) / FPS };
+  /** What stays until the scene ends cannot also decide when that is. */
+  const stays = ({ clip }: PlacedClip) => clip.type === 'show' && !!clip.until && clip.until.line === undefined;
+  const wanted = scene.duration ?? Math.max(MIN_SCENE, ...clips.map((c) => (stays(c) ? c.start + 0.5 : c.end) + TAIL));
+  const duration = Math.max(1, Math.round(wanted * FPS)) / FPS;
+  return { clips: clips.map((c) => (stays(c) && duration > c.start ? { ...c, duration: duration - c.start, end: duration } : c)), duration };
 }
 
 const cache = new WeakMap<Project, Layout>();

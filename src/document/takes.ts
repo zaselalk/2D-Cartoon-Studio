@@ -1,5 +1,5 @@
 /** Voices, mouth shapes, translations and paintings: what AI adds to scenes that already exist. */
-import { elementsOf } from '../elements';
+import { elementsOf, findElement, nameOf } from '../elements';
 import { addAsset, updateElement, updateScene } from './edit';
 import type { Asset, ClipOf, ElementOf, MouthShape, PlaceElement, Project, Scene } from './schema';
 
@@ -143,11 +143,17 @@ export const placesOf = (p: Project): PlaceToPaint[] => elementsOf(p, 'place').f
   return place.about?.trim() && scenes.length > 0 ? [{ place, scenes, painted: place.base.kind === 'image' }] : [];
 });
 
-export const backgroundPrompt = (p: Project, place: string) => `${place}
+/** Pieces are made on their own and put in front, so the painting behind them must not have them too. */
+function apart(p: Project, place: PlaceElement | undefined): string {
+  const names = [...new Set((place?.pieces ?? []).map((x) => nameOf(p, x.elementId)).filter(Boolean))];
+  return names.length ? `Leave these out completely, because they are added later: ${names.join(', ')}. Paint only what is behind and around them.\n\n` : '';
+}
+
+export const backgroundPrompt = (p: Project, place: string, element?: PlaceElement) => `${place}
 
 Style: ${p.style}
 
-This is an empty background for a cartoon, so there are no people, no animals, no text and no frame. Seen straight on from eye level. Flat, open ground fills the bottom ${p.shape === 'widescreen' ? 'fifth' : 'quarter'} of the picture from edge to edge, with nothing standing on it, because characters will be placed there.`;
+${apart(p, element)}This is an empty background for a cartoon, so there are no people, no animals, no text and no frame. Seen straight on from eye level. Flat, open ground fills the bottom ${p.shape === 'widescreen' ? 'fifth' : 'quarter'} of the picture from edge to edge, with nothing standing on it, because characters will be placed there.`;
 
 /** An earlier painting of another place, for new ones to match. */
 export function referencePicture(p: Project, placeId: string): Asset | undefined {
@@ -158,3 +164,46 @@ export function referencePicture(p: Project, placeId: string): Asset | undefined
 export const setPainting = (p: Project, placeId: string, asset: Asset): Project =>
   updateElement(addAsset(p, asset), placeId, 'place', (e) => (
     { ...e, base: { kind: 'image', assetId: asset.id, ground: e.base.kind === 'image' ? e.base.ground : usualGround(p.shape) } }));
+
+// --- Things and pictures -----------------------------------------------------
+
+/** Things and full-screen pictures that are seen somewhere and say what they look like. */
+export const artToMake = (p: Project): ElementOf<'thing' | 'picture'>[] => {
+  const used = new Set(p.scenes.flatMap((s) => {
+    const place = findElement(p, s.placeId);
+    return [...s.placed.map((c) => c.elementId), ...(place?.kind === 'place' ? place.pieces.map((x) => x.elementId) : [])];
+  }));
+  return p.elements.filter((e): e is ElementOf<'thing' | 'picture'> => (e.kind === 'thing' || e.kind === 'picture') && used.has(e.id) && !!(e.about?.trim() || (e.scripted && e.name.trim())));
+};
+export const isMade = (e: ElementOf<'thing' | 'picture'>): boolean => !!e.assetId || (e.kind === 'thing' && !!e.drawing);
+
+const described = (e: ElementOf<'thing' | 'picture'>) => [e.name, e.about].map((x) => x?.trim()).filter(Boolean).join(': ');
+
+export const thingPrompt = (p: Project, thing: ElementOf<'thing'>) => `${described(thing)}
+
+Style: ${p.style}
+
+Only this one thing, whole and complete, seen from the side at eye level and filling most of the picture. Nothing around it or behind it, no people, no text.`;
+
+export const picturePrompt = (p: Project, picture: ElementOf<'picture'>) => `${described(picture)}
+
+Style: ${p.style}
+
+One full-frame picture for a cartoon, with what matters in the middle and well away from the edges. No text, letters, signatures or frame.`;
+
+/** A painting for a thing or picture to match: the place it is seen in, or else any other. */
+export function paintingNear(p: Project, elementId: string): Asset | undefined {
+  const painted = placesOf(p).filter((x) => x.painted);
+  const near = painted.find(({ place, scenes }) => place.pieces.some((x) => x.elementId === elementId) || scenes.some((s) => s.placed.some((c) => c.elementId === elementId))) ?? painted[0];
+  const base = near?.place.base;
+  return base?.kind === 'image' ? p.assets.find((a) => a.id === base.assetId) : undefined;
+}
+
+/** Shows a painting for a thing or picture. `rough` says why its cut-out may look wrong. */
+export const setArt = (p: Project, id: string, asset: Asset, rough?: string): Project => {
+  const kind = findElement(p, id)?.kind;
+  if (kind === 'picture') return updateElement(addAsset(p, asset), id, 'picture', (e) => ({ ...e, assetId: asset.id }));
+  return updateElement(addAsset(p, asset), id, 'thing', ({ rough: _, ...e }) => ({ ...e, assetId: asset.id, ...(rough ? { rough } : {}) }));
+};
+/** The user has looked at a cut-out and is happy with it. */
+export const acceptArt = (p: Project, id: string): Project => updateElement(p, id, 'thing', ({ rough: _, ...e }) => e);

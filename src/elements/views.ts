@@ -49,7 +49,7 @@ const character: Drawing<CharacterPose> = {
 // --- Stand-ins ---------------------------------------------------------------
 
 /** A labelled box for a picture that has not been made yet. */
-function standIn(width: number, height: number, name: string): Container {
+function standIn(width: number, height: number, name: string) {
   const root = new Container();
   const edge = Math.max(3, Math.min(width, height) * 0.02);
   root.addChild(new Graphics().roundRect(0, 0, width, height, Math.min(width, height) * 0.08).fill({ color: 0xffffff, alpha: 0.72 }).stroke({ width: edge, color: INK }));
@@ -58,10 +58,13 @@ function standIn(width: number, height: number, name: string): Container {
     style: { fontFamily: FONT, fontWeight: '700', fontSize: 40, fill: INK, align: 'center', wordWrap: true, wordWrapWidth: Math.max(120, (width / height) * 130) },
   });
   label.anchor.set(0.5);
-  label.scale.set(Math.min((width * 0.84) / label.width, (height * 0.8) / label.height, 2.4));
   label.position.set(width / 2, height / 2);
   root.addChild(label);
-  return root;
+  const fits = Math.min((width * 0.84) / label.width, (height * 0.8) / label.height);
+  /** Something huge would otherwise cover the picture with its name. `scale` is how much the stand-in itself is enlarged. */
+  const write = (scale: number, y = height / 2) => { label.scale.set(Math.min(fits, 1.5 / Math.max(scale, 0.001))); label.y = y; };
+  write(0.6);
+  return { root, write };
 }
 
 // --- Things ------------------------------------------------------------------
@@ -92,8 +95,9 @@ const thing: Drawing<ThingPose> = {
     const holder = new Container();
     const texture = context.picture(assetId);
     const shapes = texture ? undefined : shapesOf(pose, context);
+    const box = texture || shapes ? undefined : standIn((300 * width) / height, 300, name);
     const made = texture ? { body: new Sprite(texture), width: texture.width, height: texture.height }
-      : shapes ? buildDrawing(shapes) : { body: standIn((300 * width) / height, 300, name), width: (300 * width) / height, height: 300 };
+      : shapes ? buildDrawing(shapes) : { body: box!.root, width: (300 * width) / height, height: 300 };
     const finished = !!(texture || shapes);
     // Stands on the middle of its lower edge, so that a pose only has to place and scale it.
     const size = made.height;
@@ -108,6 +112,8 @@ const thing: Drawing<ThingPose> = {
         const scale = (pose.height * pose.pop) / size;
         // Words on a stand-in would be hard to read in a mirror.
         holder.scale.set(scale * (finished ? pose.facing : 1), scale);
+        // The name of something taller than the picture stays below its top edge.
+        box?.write(scale, Math.min(size * 0.9, Math.max(size * 0.35, size - (pose.y - 110) / Math.max(scale, 0.001))));
         shadow.visible = pose.shadow && finished;
         shadow.scale.set(pose.width * pose.pop, Math.min(22, 6 + pose.width * 0.03));
       },
@@ -126,7 +132,7 @@ const picture: Drawing<PicturePose> = {
     const height = texture?.height ?? viewHeight;
     const body = new Container({ pivot: { x: width / 2, y: height / 2 } });
     if (texture) body.addChild(new Sprite(texture));
-    else body.addChild(new Graphics().rect(0, 0, width, height).fill(0xd9d3e6), standIn(width, height, name));
+    else body.addChild(new Graphics().rect(0, 0, width, height).fill(0xd9d3e6), standIn(width, height, name).root);
     root.addChild(body);
     const cover = Math.max(viewWidth / width, viewHeight / height);
     return {

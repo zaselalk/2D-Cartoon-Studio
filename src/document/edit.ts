@@ -120,6 +120,9 @@ export function moveClip(p: Project, sceneId: string, clipId: string, start: num
   });
 }
 
+/** From now on it stays for its own length, instead of until a line or the end of the scene. */
+const withoutUntil = ({ until: _, ...clip }: ClipOf<'show'>): ClipOf<'show'> => clip;
+
 /** Drags one end of a clip to a scene time. Lines are as long as their speech, so they do not resize. */
 export function trimClip(p: Project, sceneId: string, clipId: string, edge: 'start' | 'end', time: number): Project {
   const scene = findScene(p, sceneId);
@@ -130,6 +133,7 @@ export function trimClip(p: Project, sceneId: string, clipId: string, edge: 'sta
   const duration = round(end - start);
   const resized = updateScene(p, sceneId, (s) => updateClipIn(s, clipId, (clip) => {
     if (clip.type === 'dialogue') return clip;
+    if (clip.type === 'show' && edge === 'end') return { ...withoutUntil(clip), duration };
     return clip.type === 'camera' ? { ...clip, duration, ease: Math.min(clip.ease, duration) } : { ...clip, duration };
   }));
   return moveClip(resized, sceneId, clipId, start);
@@ -168,7 +172,9 @@ function removeClipsWhere(p: Project, scene: Scene, gone: (clip: Clip) => boolea
   const placed = placedIn(p, scene);
   return {
     ...scene,
-    clips: scene.clips.filter((c) => !removed.has(c.id)).map((clip) => {
+    clips: scene.clips.filter((c) => !removed.has(c.id)).map((c) => {
+      const clip = c.type === 'show' && c.until?.line !== undefined && removed.has(c.until.line)
+        ? { ...withoutUntil(c), duration: round(placed.find((x) => x.clip.id === c.id)!.duration) } : c;
       if (clip.start.line === undefined || !removed.has(clip.start.line)) return clip;
       // Clips tied to a deleted line stay where they were.
       return { ...clip, start: { at: round(placed.find((c) => c.clip.id === clip.id)!.start) } };
@@ -185,7 +191,8 @@ export function duplicateClip(p: Project, sceneId: string, clipId: string, id = 
   const scene = findScene(p, sceneId);
   const original = scene && placedIn(p, scene).find((c) => c.clip.id === clipId);
   if (!original) return p;
-  return moveClip(addClip(p, sceneId, { ...original.clip, id }), sceneId, id, original.end);
+  const copy = original.clip.type === 'show' ? { ...withoutUntil(original.clip), duration: round(Math.min(3, original.duration)) } : original.clip;
+  return moveClip(addClip(p, sceneId, { ...copy, id }), sceneId, id, original.end);
 }
 
 export function setLineText(p: Project, sceneId: string, clipId: string, text: string): Project {
@@ -299,7 +306,7 @@ export const describeElement = (p: Project, id: string, change: { name?: string;
  * scale, so a car that gets a roof rack grows taller instead of shrinking to fit.
  */
 export const keepDrawing = (p: Project, id: string, drawing: Drawing, changed: boolean): Project =>
-  updateElement(p, id, 'thing', ({ assetId: _, ...e }) => {
+  updateElement(p, id, 'thing', ({ assetId: _, rough: __, ...e }) => {
     const grow = changed && e.drawing ? drawing.view.height / e.drawing.view.height : 1;
     return { ...e, drawing, height: +Math.min(20, Math.max(0.02, e.height * grow)).toFixed(4) };
   });

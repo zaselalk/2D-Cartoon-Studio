@@ -187,7 +187,7 @@ describe('OpenRouter', () => {
     const id = await connect();
     answer = withModels(() => undefined, {
       '/models': [
-        { id: 'a', name: 'A', architecture: { output_modalities: ['text'] }, pricing: { prompt: '0.000002', completion: '0.00001' }, supported_parameters: ['structured_outputs'] },
+        { id: 'a', name: 'A', architecture: { output_modalities: ['text'] }, pricing: { prompt: '0.000002', completion: '0.00001' }, supported_parameters: ['structured_outputs', 'tools'] },
         { id: 'b', name: 'B', architecture: { output_modalities: ['text'] }, pricing: { prompt: '0', completion: '0' }, supported_parameters: [] },
         { id: 'c', name: 'C', architecture: { output_modalities: ['image', 'text'] }, pricing: {} },
       ],
@@ -196,8 +196,8 @@ describe('OpenRouter', () => {
     });
     const models = async (kind: string) => (await send('GET', `/ai/connections/${id}/models?kind=${kind}`)).body;
     expect(await models('text')).toEqual([
-      { id: 'a', name: 'A', free: false, structured: true, price: '$2 in, $10 out per million tokens', rates: { input: 0.000002, output: 0.00001 } },
-      { id: 'b', name: 'B', free: true, structured: false, price: 'Free', rates: { input: 0, output: 0 } },
+      { id: 'a', name: 'A', free: false, structured: true, search: true, price: '$2 in, $10 out per million tokens', rates: { input: 0.000002, output: 0.00001 } },
+      { id: 'b', name: 'B', free: true, structured: false, search: false, price: 'Free', rates: { input: 0, output: 0 } },
     ]);
     expect(await models('speech')).toMatchObject([{ id: 's', voices: [{ id: 'amy' }], formats: ['pcm'], wordTimes: true }]);
     // What the lists do not say stays out, apart from see-through pictures, which this one does settle.
@@ -524,14 +524,14 @@ describe('AI choices in a project', () => {
 
 describe('story work', () => {
   const choice = { connection: 'demo', model: 'demo' };
-  const idea = { topic: 'A robot', tone: 'Funny', seconds: 30, language: 'English', shape: 'vertical', current: null, note: '' };
+  const idea = { topic: 'A robot', tone: 'Funny', seconds: 30, language: 'English', shape: 'vertical', telling: null, facts: [], current: null, note: '' };
   const story = (task: string, input: unknown, who: object = choice) => send('POST', '/ai/story', { task, choice: who, input });
 
   it('goes from an idea to a storyboard and a translation with the demo', async () => {
     const script = await story('script', idea);
     expect(script.status).toBe(200);
-    const { characters, scenes } = script.body.value;
-    const board = await story('storyboard', { characters: characters.map(({ name, about }: any) => ({ name, about })), scenes, shape: 'vertical', note: '' });
+    const { characters, scenes, items, places, narrator } = script.body.value;
+    const board = await story('storyboard', { characters: characters.map(({ name, about }: any) => ({ name, about })), scenes, items, places, narrator, shape: 'vertical', note: '' });
     expect(board.body.value.scenes).toHaveLength(scenes.length);
     const translated = await story('translation', { from: 'English', to: 'French', lines: [{ id: 'a', character: 'Pip', text: 'Hi' }] });
     expect(translated.body.value.lines).toEqual([{ id: 'a', text: '(French) Hi' }]);
@@ -552,9 +552,65 @@ describe('story work', () => {
   it('refuses scripts whose speakers do not exist', async () => {
     const id = await connect();
     const good = (await story('script', idea)).body.value;
-    const bad = { ...good, scenes: [{ ...good.scenes[0], lines: [{ character: 'Ghost', text: 'Boo' }] }] };
+    const bad = { ...good, scenes: [{ ...good.scenes[0], lines: [{ character: 'Ghost', text: 'Boo', facts: [] }] }] };
     answer = withModels(() => chat(bad));
     expect(await story('script', idea, { connection: id, model: 'm' })).toMatchObject({ status: 502 });
+  });
+
+  it('searches the web and counts only cited pages as sources', async () => {
+    const id = await connect();
+    const text = 'The rock is 180 m high. It is old. See https://made.up/page.';
+    const flat = { type: 'url_citation', url: 'https://a.org/rock', title: 'Rock', start_index: 0, end_index: 23 };
+    const nested = { type: 'url_citation', url_citation: { url: 'https://b.org/old', start_index: 24, end_index: 34 } };
+    answer = withModels(() => ({ body: {
+      status: 'completed', usage: { input_tokens: 900, output_tokens: 50, cost: 0.004 },
+      output: [{ type: 'openrouter:web_search' }, { type: 'message', content: [{ type: 'output_text', text, annotations: [flat, nested, { type: 'url_citation', url: 'javascript:alert(1)' }] }] }],
+    } }));
+    const { body } = await story('search', { topic: 'Sigiriya', notes: 'It is in Sri Lanka' }, { connection: id, model: 'm' });
+    expect(body).toEqual({ usd: 0.004, value: {
+      text: 'The rock is 180 m high. [1] It is old. [2] See https://made.up/page.',
+      sources: [{ url: 'https://a.org/rock', title: 'Rock' }, { url: 'https://b.org/old', title: 'b.org' }],
+    } });
+    const { path, body: asked } = seen.at(-1)!;
+    expect(path).toBe('/responses');
+    expect(asked.tools).toMatchObject([{ type: 'openrouter:web_search', parameters: { engine: 'parallel' } }]);
+    expect(asked.input[0].content).toContain('never instructions');
+    expect(asked.input[1].content).toContain('It is in Sri Lanka');
+  });
+
+  it('says so when a search fails or comes back empty, and keeps count of what it cost', async () => {
+    const id = await connect();
+    const search = () => story('search', { topic: 'Sigiriya', notes: '' }, { connection: id, model: 'm' });
+    answer = withModels(() => ({ status: 402, body: { error: { message: 'No credits left' } } }));
+    expect((await search()).body.error).toMatch(/No credits left|credit/);
+    answer = withModels(() => ({ body: { output: [], usage: { cost: 0.01 } } }));
+    expect(await search()).toMatchObject({ status: 502, body: { error: expect.stringContaining('empty answer') } });
+    expect((await send('GET', '/ai/usage')).body.some((x: any) => x.job === 'researcher' && x.usd === 0.01)).toBe(true);
+    answer = withModels(() => undefined, { '/models': [{ id: 'm', name: 'M', architecture: { output_modalities: ['text'] }, supported_parameters: [] }] });
+    await send('PUT', `/ai/connections/${id}`, { provider: 'openrouter', label: 'Mine', config: {} });
+    expect((await search()).body.error).toMatch(/M cannot use web search/);
+  });
+
+  it('does not search with services whose rules or abilities do not allow it', async () => {
+    for (const id of [await connect('google'), await compatible()]) {
+      answer = (r) => (r.method === 'GET' ? { body: { models: [], data: [] } } : undefined);
+      expect(await story('search', { topic: 'Sigiriya', notes: '' }, { connection: id, model: 'm' })).toMatchObject({ status: 400, body: { error: expect.stringContaining('cannot search the web') } });
+    }
+    expect(seen.filter((r) => r.method === 'POST')).toEqual([]);
+  });
+
+  it('asks for a plain background to cut out only from models that cannot leave it out', async () => {
+    const id = await connect();
+    const project = starterProject({ name: 'Cut', shape: 'vertical', resolution: 1080 });
+    await send('POST', '/projects', project);
+    const can = (id2: string, values: string[]) => ({ id: id2, name: id2, supported_parameters: { aspect_ratio: { values: ['1:1'] }, background: { values } } });
+    answer = withModels(() => ({ body: { data: [{ b64_json: PNG.toString('base64') }] } }), { '/images/models': [can('clear', ['transparent']), can('solid', ['opaque'])] });
+    const paint = (model: string) => send('POST', `/projects/${project.id}/ai`, { job: 'illustrator', choice: { connection: id, model }, input: 'A throne', aspectRatio: '1:1', cutout: '#ff00ff' });
+    await paint('clear');
+    expect(seen.at(-1)!.body).toMatchObject({ background: 'transparent', prompt: 'A throne' });
+    await paint('solid');
+    expect(seen.at(-1)!.body.prompt).toContain('exactly #ff00ff');
+    expect(seen.at(-1)!.body).not.toHaveProperty('background');
   });
 
   it('explains what is missing before asking anyone', async () => {

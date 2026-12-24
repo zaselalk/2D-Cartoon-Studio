@@ -1,7 +1,7 @@
 /** Pictures that fill the frame, such as a painted moment a narrator talks about. */
-import type { ElementOf } from '../document/schema';
-import { shownAt } from './shown';
-import type { Kind, PoseContext } from './types';
+import type { ElementOf } from '../document/schema.ts';
+import { shownAt } from './shown.ts';
+import type { Kind, PoseContext } from './types.ts';
 
 export interface PicturePose {
   kind: 'picture';
@@ -35,4 +35,7 @@ function picturePose(element: ElementOf<'picture'>, { project, placed, clips, t,
   };
 }
 
-export const picture: Kind<'picture'> = { label: 'Picture', icon: 'picture', can: { show: true }, staged: true, pose: picturePose };
+export const picture: Kind<'picture'> = {
+  label: 'Picture', icon: 'picture', can: { show: true }, staged: true, pose: picturePose,
+  told: 'Pictures: one painted moment that fills the whole frame and hides the scene while it is shown, slowly zoomed or glided over. Good for what people cannot act out, such as a battle, a building or a crowd. Nothing in it moves by itself.',
+};

@@ -30,6 +30,8 @@ export const TEXT_POSITIONS = ['top', 'middle', 'bottom'] as const;
 export const PICTURE_MOTIONS = ['still', 'zoomIn', 'zoomOut', 'panLeft', 'panRight'] as const;
 /** How something comes into view or leaves it. */
 export const EFFECTS = ['none', 'fade', 'pop', 'slide'] as const;
+/** How a story is told: acted out, by a narrator over pictures, by a host who explains, or a mix. */
+export const TELLINGS = ['acted', 'narrated', 'hosted', 'mixed'] as const;
 
 const assetSchema = z.object({
   id,
@@ -57,9 +59,9 @@ const lookSchema = z.object({
 });
 
 /** The kinds of work AI does, each with its own choice of model. */
-export const AI_JOBS = ['writer', 'director', 'translator', 'voice', 'background', 'drawer', 'illustrator'] as const;
+export const AI_JOBS = ['researcher', 'writer', 'director', 'translator', 'voice', 'background', 'drawer', 'illustrator'] as const;
 export const JOB_KINDS = {
-  writer: 'text', director: 'text', translator: 'text', voice: 'speech', background: 'image',
+  researcher: 'text', writer: 'text', director: 'text', translator: 'text', voice: 'speech', background: 'image',
   /** Things made of shapes, described by a text model, and things and pictures painted by an image model. */
   drawer: 'text', illustrator: 'image',
 } as const;
@@ -86,6 +88,8 @@ const elementBase = {
   name: z.string().max(80),
   /** Who or what it is. For things, pictures and places, also what to paint. */
   about: z.string().max(1000).optional(),
+  /** Came from the script, so it goes again when a new script no longer has it. */
+  scripted: z.literal(true).optional(),
 };
 
 /** Without one, a speaker uses the voice job's choice. */
@@ -119,6 +123,8 @@ const elementSchema = z.discriminatedUnion('kind', [
     ratio: z.number().min(0.1).max(10),
     /** How AI should make its picture. Left out, the studio decides from the description. */
     art: z.enum(['drawn', 'painted']).optional(),
+    /** Why its cut-out may look wrong, until someone has looked at it. */
+    rough: z.string().max(300).optional(),
   }),
   z.object({ ...elementBase, kind: z.literal('picture'), assetId: id.optional(), motion: z.enum(PICTURE_MOTIONS) }),
   z.object({
@@ -213,6 +219,8 @@ const clipSchema = z.discriminatedUnion('type', [
     duration: seconds,
     enter: z.enum(EFFECTS),
     exit: z.enum(EFFECTS),
+    /** Stays until this line begins, or without one until the scene ends, however long the lines before it take. Left out, it stays for `duration`. */
+    until: z.object({ line: id.optional() }).optional(),
   }),
   z.object({
     ...clipBase,
@@ -261,23 +269,75 @@ const sceneSchema = z.object({
 
 const languageSchema = z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/);
 
+/** Something true that a script may use. */
+const factSchema = z.object({
+  id,
+  text: z.string().max(600),
+  from: z.enum(['notes', 'web', 'you']),
+  /** The page that says so. */
+  source: z.object({ url: z.string().max(2000).regex(/^https?:\/\//i), title: z.string().max(300) }).optional(),
+  /** Whether the writer gets it. */
+  use: z.boolean(),
+});
+const factIds = z.array(id).optional();
+
+/** Something to see besides the people, before it is staged. It keeps its id as an element of the cartoon. */
+const scriptItemSchema = z.object({
+  id,
+  kind: z.enum(['thing', 'picture', 'text']),
+  /** For words on screen, the words. */
+  name: z.string().max(300),
+  about: z.string().max(1000),
+  /** Things: compared with an adult, who is 1. */
+  height: z.number().min(0.02).max(20).optional(),
+  /** Words: how they look. */
+  style: z.enum(TEXT_STYLES).optional(),
+  /** Scenes of the script it belongs in. */
+  scenes: z.array(id),
+  facts: factIds,
+});
+
+/** A place in the script, and what it would take to build it from things. */
+const scriptPlaceSchema = z.object({
+  id,
+  name: z.string().max(80),
+  about: z.string().max(1000),
+  /** One painting, or a painting with separate things standing in it. */
+  way: z.enum(['picture', 'pieces']),
+  /** Why that way was suggested. */
+  why: z.string().max(300),
+  pieces: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(1000), height: z.number().min(0.02).max(20) })),
+});
+
 /** What was said and by whom, before it is staged. Line and scene ids carry over to the finished scenes. */
 const scriptSchema = z.object({
   title: z.string().max(80),
+  telling: z.enum(TELLINGS).optional(),
+  narrator: z.object({ id, name: z.string().max(80), about: z.string().max(500) }).optional(),
+  /** Missing on scripts from before things were part of them. */
+  items: z.array(scriptItemSchema).optional(),
+  places: z.array(scriptPlaceSchema).optional(),
   characters: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(500), look: lookSchema })),
   scenes: z.array(z.object({
     id,
     title: z.string().max(200),
+    /** What the place looks like. With `placeId`, the same as that place's own description. */
     place: z.string().max(1000),
-    lines: z.array(z.object({ id, elementId: id, text: z.string().max(2000) })),
+    placeId: id.optional(),
+    lines: z.array(z.object({ id, elementId: id, text: z.string().max(2000), facts: factIds })),
   })),
 });
 
 /** How far a cartoon made from an idea has come. The idea itself is the project's `brief`. */
 const storySchema = z.object({
-  step: z.enum(['idea', 'script', 'models', 'storyboard', 'voices', 'done']),
+  step: z.enum(['idea', 'facts', 'script', 'models', 'storyboard', 'voices', 'done']),
   tone: z.string().max(200),
   seconds: z.number().min(5).max(300),
+  /** How to tell it. Left out, the writer decides. */
+  telling: z.enum(TELLINGS).optional(),
+  /** Whether it is about something real, so that facts come before the script. Left out, the studio goes by the idea. */
+  real: z.boolean().optional(),
+  facts: z.object({ notes: z.string().max(20_000), list: z.array(factSchema).max(100) }).optional(),
   script: scriptSchema.nullable(),
 });
 
@@ -331,6 +391,10 @@ export type Shot = (typeof SHOTS)[number];
 export type Effect = (typeof EFFECTS)[number];
 export type Script = z.infer<typeof scriptSchema>;
 export type Story = z.infer<typeof storySchema>;
+export type Telling = (typeof TELLINGS)[number];
+export type Fact = z.infer<typeof factSchema>;
+export type ScriptItem = z.infer<typeof scriptItemSchema>;
+export type ScriptPlace = z.infer<typeof scriptPlaceSchema>;
 export type Art = NonNullable<ElementOf<'thing'>['art']>;
 export type AiJob = (typeof AI_JOBS)[number];
 export type AiChoice = z.infer<typeof aiChoiceSchema>;

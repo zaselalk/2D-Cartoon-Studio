@@ -1,9 +1,9 @@
 /** What a cartoon asks of its models, worked out from its script, or from its scenes once there are some. */
 import { SHAPES } from '../project';
-import type { Art, ElementOf, Project } from '../document/schema';
-import { scriptSeconds, spokenLines } from '../document/storyboard';
+import type { Art, Element, ElementOf, Project } from '../document/schema';
+import { isReal } from '../document/facts';
+import { elementsOfScript, scriptSeconds, spokenLines } from '../document/storyboard';
 import { allLines, originalLanguage, placesOf } from '../document/takes';
-import { elementsOf } from '../elements';
 import { estimateSpeech } from '../document/layout';
 
 export interface Needs {
@@ -22,6 +22,8 @@ export interface Needs {
   /** Things to be drawn as shapes, and things and full-screen pictures to be painted. */
   drawn: number;
   painted: number;
+  /** Whether it is about something real, so that facts are needed. */
+  real?: boolean;
   /** Such as "9:16". */
   shape: string;
 }
@@ -39,16 +41,26 @@ export function suggestedArt(thing: Pick<ElementOf<'thing'>, 'name' | 'about'>):
 export const artOf = (thing: ElementOf<'thing'>): Art => thing.art ?? suggestedArt(thing).art;
 
 /** Things and pictures that already have a picture need nothing more. */
-export const thingsToMake = (p: Project): ElementOf<'thing'>[] => elementsOf(p, 'thing').filter((e) => !e.assetId && !e.drawing);
+export const thingsToMake = (p: Project): ElementOf<'thing'>[] => withScripted(p).filter((e) => e.kind === 'thing' && !e.assetId && !e.drawing) as ElementOf<'thing'>[];
+
+/** The script to go by while there are no scenes yet. */
+const scriptAhead = (p: Project) => (p.story && ['idea', 'facts', 'script', 'models'].includes(p.story.step) ? p.story.script : null);
+/** All elements, with those the script will add. */
+const withScripted = (p: Project): Element[] => {
+  const coming = scriptAhead(p) ? elementsOfScript(p) : [];
+  return [...p.elements.filter((e) => !coming.some((x) => x.id === e.id)), ...coming];
+};
 
 export function needsOf(p: Project): Needs {
-  const script = p.story && ['idea', 'script', 'models'].includes(p.story.step) ? p.story.script : null;
+  const script = scriptAhead(p);
+  const elements = withScripted(p);
   const things = thingsToMake(p);
   const rest = {
     languages: p.languages,
-    things: elementsOf(p, 'thing').filter((e) => !e.assetId).length,
+    things: elements.filter((e) => e.kind === 'thing' && !e.assetId).length,
     drawn: things.filter((t) => artOf(t) === 'drawn').length,
-    painted: things.filter((t) => artOf(t) === 'painted').length + elementsOf(p, 'picture').filter((e) => !e.assetId).length,
+    painted: things.filter((t) => artOf(t) === 'painted').length + elements.filter((e) => e.kind === 'picture' && !e.assetId).length,
+    ...(isReal(p) ? { real: true } : {}),
     shape: SHAPES[p.shape].ratio.join(':'),
   };
   if (script) {

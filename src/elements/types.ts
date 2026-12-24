@@ -1,10 +1,10 @@
-import type { PlacedClip } from '../document/layout';
-import type { Element, ElementKind, ElementOf, Placed, Project, Scene } from '../document/schema';
+import type { PlacedClip } from '../document/layout.ts';
+import type { Element, ElementKind, ElementOf, Placed, Project, Scene } from '../document/schema.ts';
 import type { IconName } from '../Icon';
-import type { CharacterPose } from './character';
-import type { PicturePose } from './picture';
-import type { TextPose } from './text';
-import type { ThingPose } from './thing';
+import type { CharacterPose } from './character.ts';
+import type { PicturePose } from './picture.ts';
+import type { TextPose } from './text.ts';
+import type { ThingPose } from './thing.ts';
 
 /** From back to front. `behindAll` and `overAll` fill the frame whatever the camera does; `words` go over everything. */
 export const LAYERS = ['far', 'behindAll', 'behind', 'cast', 'front', 'near', 'overAll', 'words'] as const;
@@ -39,6 +39,8 @@ export interface Kind<K extends ElementKind> {
   label: string;
   icon: IconName;
   can: Abilities;
+  /** What AI is told about it: what it is, all it can do, and what it cannot. */
+  told: string;
   /** Whether scenes list it in `placed`. A narrator is only heard, and a place is a scene's background. */
   staged: boolean;
   /** Null while it is out of view. */

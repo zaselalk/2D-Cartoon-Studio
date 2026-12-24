@@ -1,3 +1,4 @@
+import type { Findings } from '../../src/ai/replies.ts';
 import type { AiKind, ModelInfo, ProviderInfo, Used, WordTime } from '../../src/ai/types.ts';
 
 export interface Connection {
@@ -47,6 +48,8 @@ export interface ProviderAdapter {
   test(connection: Connection, signal: AbortSignal): Promise<string>;
   listModels(connection: Connection, kind: AiKind, signal: AbortSignal): Promise<ModelInfo[]>;
   generateText(connection: Connection, request: TextRequest, signal: AbortSignal): Promise<TextResult>;
+  /** Answers after searching the web, with the pages it cites. Only for services whose terms let the studio keep what was found. */
+  search?(connection: Connection, request: TextRequest, signal: AbortSignal): Promise<Findings & { used: Used }>;
   generateSpeech(connection: Connection, request: SpeechRequest, signal: AbortSignal): Promise<SpeechResult>;
   generateImage(connection: Connection, request: ImageRequest, signal: AbortSignal): Promise<ImageResult>;
 }

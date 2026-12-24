@@ -23,6 +23,7 @@ export const TYPE_LABELS: Record<Clip['type'], string> = {
   dialogue: 'Line', action: 'Action', expression: 'Expression', camera: 'Camera', show: 'Show', move: 'Move', sound: 'Sound',
 };
 export const EFFECT_LABELS = { none: 'Nothing, just there', fade: 'A fade', pop: 'A pop', slide: 'A slide' } as const;
+export const TELLING_LABELS = { acted: 'Characters act it out', narrated: 'A narrator, over pictures', hosted: 'A host explains it', mixed: 'A narrator and characters' } as const;
 export const TEXT_STYLE_LABELS = { title: 'Title', date: 'Date or number', fact: 'Fact, in a box', label: 'Label' } as const;
 export const TEXT_POSITION_LABELS = { top: 'Top', middle: 'Middle', bottom: 'Bottom' } as const;
 export const MOTION_LABELS = {

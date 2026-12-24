@@ -122,7 +122,8 @@ describe('suggestions', () => {
   });
 
   it('counts only jobs that something in the studio uses', () => {
-    expect(isNeeded('illustrator', needs)).toBe(false);
+    expect([isNeeded('illustrator', needs), isNeeded('illustrator', { ...needs, painted: 0 })]).toEqual([true, false]);
+    expect([isNeeded('researcher', { ...needs, real: true }), isNeeded('researcher', needs)]).toEqual([true, false]);
     expect([isNeeded('drawer', needs), isNeeded('drawer', { ...needs, things: 0 })]).toEqual([true, false]);
   });
 

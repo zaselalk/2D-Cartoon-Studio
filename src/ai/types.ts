@@ -19,6 +19,10 @@ export interface ProviderInfo {
   label: string;
   about: string;
   fields: ConfigField[];
+  /** Whether it can search the web for the studio. */
+  searches?: boolean;
+  /** Why not, if there is more to say than that the studio does not support it. */
+  noSearch?: string;
   /** Well-known services this provider can reach, to save looking up their address. */
   presets?: { label: string; config: Record<string, string> }[];
 }
@@ -69,6 +73,8 @@ export interface ModelInfo {
   // For suggestions. Undefined always means not known, never no.
   rates?: Rates;
   scores?: Scores;
+  /** Text: whether it can use web search, where the service has that. */
+  search?: boolean;
   /** Text: how many tokens fit in one request. */
   context?: number;
   /** Speech: language codes. */
@@ -144,4 +150,6 @@ export interface AiRunRequest {
   aspectRatio?: string;
   /** File of an earlier picture in the project whose style to match, for models that can. */
   reference?: string;
+  /** For a thing without a background: the plain colour to paint behind it, for models that cannot leave it out. */
+  cutout?: string;
 }

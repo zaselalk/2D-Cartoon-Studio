@@ -1,6 +1,7 @@
 /** Runs AI requests: finds the connection, checks the reply, and stores what comes back. */
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import type { Findings } from '../src/ai/replies.ts';
 import type { AiKind, AiResult, ModelInfo, Price, UsageEntry, Used } from '../src/ai/types.ts';
 import { priceOf } from '../src/ai/usage.ts';
 import { AI_JOBS, aiChoiceSchema, JOB_KINDS, type AiChoice, type AiJob } from '../src/document/schema.ts';
@@ -20,10 +21,13 @@ const runSchema = z.object({
   input: z.string().trim().min(1).max(4000).optional(),
   aspectRatio: z.enum(['9:16', '16:9', '1:1']).optional(),
   reference: z.string().max(100).optional(),
+  /** The thing is needed without a background. Models that cannot leave it out are asked to paint this colour there instead. */
+  cutout: z.string().regex(/^#[0-9a-f]{6}$/).optional(),
 });
 
 const STYLE = 'Flat, colourful 2D cartoon with bold dark outlines and simple shapes';
 const SAMPLES = {
+  researcher: 'In one short sentence, say something true about robots.',
   writer: 'Write one short, funny line for a cartoon character who has just built a robot.',
   director: 'In one short sentence, describe how a cartoon character should act when a robot surprises them.',
   translator: 'Translate into French: "Good morning, robot! Did you sleep well?"',
@@ -162,6 +166,17 @@ export class Ai {
     throw new HttpError(502, `${choice.model} did not answer in the form the studio needs, even after a second try. Try another model.`);
   }
 
+  /** Searches the web. Not every service can. */
+  async search(choice: AiChoice, { system, prompt }: { system: string; prompt: string }, purpose: Purpose, signal: AbortSignal): Promise<{ value: Findings } & Price> {
+    const opened = await this.open(choice, 'text');
+    const { connection, adapter, info } = opened;
+    if (!adapter.search) throw new HttpError(400, `${connection.label} cannot search the web in this studio. Use your notes, or a model from a service that can.`);
+    if (info?.search === false) throw new HttpError(400, `${info.name} cannot use web search. Pick another model for research.`);
+    const { price, text, sources } = await this.metered(opened, choice.model, purpose, signal, () =>
+      adapter.search!(connection, { model: choice.model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }, signal));
+    return { value: { text: text.slice(0, 60_000), sources }, ...price };
+  }
+
   /** Carries out one job. With a project, sound and pictures are saved to it before anything else can go wrong. */
   async run(body: unknown, signal: AbortSignal, projectId?: string): Promise<AiResult> {
     const parsed = runSchema.safeParse(body);
@@ -195,17 +210,21 @@ export class Ai {
         adapter.generateSpeech(connection, { model: choice.model, voice: choice.voice, text: input, info }, signal));
       return { kind, words, ...price, ...await store(type, audio) };
     }
-    const { reference } = parsed.data;
+    const { reference, cutout } = parsed.data;
+    const transparent = job === 'illustrator' && info?.transparent === true;
+    const plain = cutout && !transparent
+      ? `\n\nThe whole background is one flat, even colour, exactly ${cutout}: no ground, shadow, glow, gradient or frame. That colour appears nowhere in the thing itself. The thing is complete, with some of the background on every side.` : '';
+    const wanted = `${input}${plain}`;
     const earlier = reference && projectId !== undefined && info?.references ? await this.projects.asset(projectId, reference) : null;
     const request: ImageRequest = {
       model: choice.model,
       aspectRatio,
       info,
-      transparent: job === 'illustrator' && info?.transparent === true,
+      transparent,
       ...(earlier ? {
-        prompt: `${input}\n\nThe attached picture is from the same cartoon. Match its drawing style and colours exactly, but paint the new place described above.`,
+        prompt: `${wanted}\n\nThe attached picture is from the same cartoon. Match its drawing style, outlines and colours exactly, but paint only what is described above, not what is in that picture.`,
         references: [{ type: earlier.type, data: await readFile(earlier.path) }],
-      } : { prompt: input }),
+      } : { prompt: wanted }),
     };
     const { image, type, price } = await this.metered(opened, choice.model, purpose, signal, () => adapter.generateImage(connection, request, signal));
     return { kind, ...price, ...await store(type, image) };

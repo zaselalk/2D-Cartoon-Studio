@@ -4,6 +4,7 @@ import { ProviderError } from '../errors.ts';
 import { chatBody, chatUsed, readChat } from './chat.ts';
 import { call, callJson } from './http.ts';
 import { knownGoogle } from './knownModels.ts';
+import { readSearch } from './search.ts';
 import { asAudio, asImage, wavSeconds } from './media.ts';
 import type { Connection, ProviderAdapter } from './types.ts';
 import { charged, count } from './used.ts';
@@ -69,6 +70,7 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
       id: 'openrouter',
       label: 'OpenRouter',
       about: 'One key for hundreds of models from many companies: writing, voices and pictures.',
+      searches: true,
       fields: [{
         key: 'apiKey', label: 'API key', kind: 'secret', required: true, placeholder: 'sk-or-…',
         help: 'Create one at openrouter.ai/keys. Setting a credit limit on it is a good idea.',
@@ -96,6 +98,7 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
             rates: { input: dollars(m.pricing?.prompt), output: dollars(m.pricing?.completion) },
             scores: scoresOf(m),
             context: m.context_length ?? undefined,
+            search: !!m.supported_parameters?.includes('tools'),
             ends: m.expiration_date ?? undefined,
           };
         });
@@ -151,6 +154,22 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
         timeoutMs: 240_000,
       });
       return readChat(SERVICE, data);
+    },
+
+    async search(connection, { model, messages }, signal) {
+      const data = await callJson({
+        ...to(connection, '/responses', signal),
+        body: {
+          model, input: messages,
+          // The search service is named because each has its own terms, and this one lets its results be turned into something else.
+          tools: [{ type: 'openrouter:web_search', parameters: { engine: 'parallel', max_results: 6, max_total_results: 24 } }],
+          max_tool_calls: 6,
+        },
+        timeoutMs: 300_000,
+      });
+      const usage = data?.usage;
+      const used = count({ usd: usage?.cost, input: usage?.input_tokens, output: usage?.output_tokens });
+      return charged(used, () => readSearch(SERVICE, data));
     },
 
     async generateSpeech(connection, { model, voice, text, info }, signal) {

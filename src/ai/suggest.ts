@@ -30,7 +30,7 @@ const elo = { near: (best: number) => best - 100, enough: (best: number) => best
 const thinking: Measure = { key: 'thinking', what: 'for thinking', by: 'Artificial Analysis', ...index };
 const picture: Measure = { key: 'picture', what: 'for pictures', by: 'Design Arena', ...elo };
 const MEASURES: Record<AiJob, Measure> = {
-  writer: thinking, director: thinking, translator: thinking, background: picture, illustrator: picture,
+  researcher: thinking, writer: thinking, director: thinking, translator: thinking, background: picture, illustrator: picture,
   voice: { key: 'voice', what: 'for voices', by: 'Design Arena', ...elo },
   drawer: { key: 'svg', what: 'for drawing with shapes', by: 'Design Arena', ...elo },
 };
@@ -63,6 +63,7 @@ export function fitOf(job: AiJob, needs: Needs, m: ModelInfo, today = Date.now()
   if (JOB_KINDS[job] === 'text') {
     if (m.structured === false) fit.cannot.push('It cannot be held to the form the studio needs.');
     if (m.context !== undefined && m.context < ROOM) fit.cannot.push('It cannot take in enough text at once.');
+    if (job === 'researcher') wish(m.search, 'Can search the web', 'The studio cannot search the web with it, so facts come only from your notes.');
     const foreign = needs.languages.slice(1).filter((l) => plainCode(l) !== 'en');
     if (job === 'translator' && foreign.length) fit.beware.push(`How well it writes ${list(foreign.map(languageName))} is not known, so check a few lines.`);
   }
@@ -79,8 +80,9 @@ export function fitOf(job: AiJob, needs: Needs, m: ModelInfo, today = Date.now()
     if (needs.places > 1) wish(!!m.references, 'Can match one painting to another', 'It is not known to match one painting to another, so places may differ in style.');
   }
   if (job === 'illustrator') {
+    if (m.shapes && !m.shapes.includes('1:1')) fit.cannot.push('It cannot make square pictures, which things need.');
     wish(m.transparent, 'Can leave the background see-through', m.transparent === false
-      ? 'It cannot leave the background see-through, so things have to be cut out.' : 'It is not known whether it can leave the background see-through.');
+      ? 'It cannot leave the background see-through, so the studio cuts things out.' : 'It is not known whether it can leave the background see-through.');
   }
   return fit;
 }
@@ -94,6 +96,8 @@ const THINKING = 3000;
 function textFor(job: AiJob, n: Needs): { requests: number; read: number; written: number } | null {
   const words = n.letters / 4;
   switch (job) {
+    // Not counting what the service asks for the searches themselves.
+    case 'researcher': return { requests: n.real ? 2 : 0, read: 8000, written: 1500 };
     case 'writer': return { requests: 1, read: 1500, written: 1000 + words * 1.5 };
     case 'director': return { requests: 1, read: 2500 + words, written: 400 * n.scenes + 150 * n.lines };
     // Scripts such as Sinhala and Tamil take several tokens a word.
@@ -116,7 +120,7 @@ export function costOf(job: AiJob, n: Needs, m: ModelInfo): number | null {
 }
 /** The same for one of whatever is needed, so that models can be compared when nothing is needed yet. */
 const unitCost = (job: AiJob, n: Needs, m: ModelInfo) => costOf(job, {
-  ...n, languages: [n.languages[0], n.languages[1] ?? 'en'], letters: Math.max(400, n.letters), spoken: Math.max(30, n.spoken), places: 1, painted: 1, drawn: 1,
+  ...n, languages: [n.languages[0], n.languages[1] ?? 'en'], letters: Math.max(400, n.letters), spoken: Math.max(30, n.spoken), real: true, places: 1, painted: 1, drawn: 1,
 }, m);
 
 // --- Ranking -----------------------------------------------------------------
@@ -153,9 +157,9 @@ export function skillOf(job: AiJob, { level, offer }: Candidate): string {
 
 // --- Suggestion --------------------------------------------------------------
 
-/** Whether the cartoon has any work for this job yet. Nothing in the studio uses the illustrator so far. */
+/** Whether the cartoon has any work for this job yet. */
 export const isNeeded = (job: AiJob, n: Needs): boolean => ({
-  writer: true, director: true, translator: n.languages.length > 1, voice: true, background: true, drawer: n.things > 0, illustrator: false,
+  researcher: !!n.real, writer: true, director: true, translator: n.languages.length > 1, voice: true, background: true, drawer: n.things > 0, illustrator: n.painted > 0,
 })[job];
 
 /** The best offer for a job, or in words why there is none. */

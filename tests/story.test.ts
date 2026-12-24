@@ -16,7 +16,7 @@ import { starterProject, storyProject } from '../src/document/templates';
 import { evaluate } from '../src/evaluate';
 
 const OPTIONS = { name: 'Untitled cartoon', shape: 'vertical', resolution: 1080 } as const;
-const SCRIPT = demoStory('script', {}) as ScriptReply;
+const SCRIPT = demoStory('script', { topic: 'A robot', facts: [] }) as ScriptReply;
 const scripted = (p: Project = storyProject(OPTIONS)) => applyScript(p, SCRIPT, 'en');
 const directions = (p: Project) => demoStory('storyboard', { ...plainScript(p.story!.script!), shape: p.shape }) as StoryboardReply;
 const staged = (p = scripted(), change: (r: StoryboardReply) => void = () => {}) => {
@@ -47,7 +47,7 @@ describe('script', () => {
     const reply = structuredClone(SCRIPT);
     Object.assign(reply.characters[0], { skin: 'brown', hair: 'ABC', top: 'F2B632' });
     reply.characters.push({ ...reply.characters[0], name: ' pip ' });
-    reply.scenes[0].lines.push({ character: 'Nobody', text: 'Hi' });
+    reply.scenes[0].lines.push({ character: 'Nobody', text: 'Hi', facts: [] });
     const { script } = usable(applyScript(storyProject(OPTIONS), reply, 'en')).story!;
     expect(script!.characters).toHaveLength(2);
     expect(script!.characters[0].look).toMatchObject({ hair: '#aabbcc', top: '#f2b632', height: 0.68 });
@@ -142,7 +142,7 @@ describe('Ask AI about a scene', () => {
     }));
     q = applyTranslation(addLanguage(q, 'fr'), 'fr', [{ id: 'hello', source: 'Mia! You will never guess what I just built.', text: 'Mia !' }]);
     const reply = describeScene(q, q.scenes[0]);
-    const blank = { character: null, text: null, action: null, toX: null, facing: null, expression: null, shot: null, ease: null, anchor: null, edge: null, duration: null };
+    const blank = { character: null, text: null, action: null, toX: null, toY: null, toSize: null, enter: null, exit: null, until: null, facing: null, expression: null, shot: null, ease: null, anchor: null, edge: null, duration: null };
     reply.clips = reply.clips.filter((c) => c.id !== 'guess' && c.anchor !== 'guess').map((c) => (c.id === 'hello' ? { ...c, text: 'New words' } : c));
     reply.clips.push(
       { ...blank, id: 'n1', type: 'dialogue', character: 'mia', text: 'Really?', at: 0.2, anchor: 'hello', edge: 'end' },

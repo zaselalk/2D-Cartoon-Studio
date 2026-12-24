@@ -1,10 +1,10 @@
 /** Cars, trees, animals, a throne: a picture that can be placed, moved and resized. */
-import { ratioOf } from '../document/drawing';
-import type { PlacedClip } from '../document/layout';
-import type { ClipOf, ElementOf, Project } from '../document/schema';
-import { shownAt } from './shown';
-import type { Kind, Layer, PoseContext } from './types';
-import { GROUND, lerp, PERSON, ramp } from './world';
+import { ratioOf } from '../document/drawing.ts';
+import type { PlacedClip } from '../document/layout.ts';
+import type { ClipOf, ElementOf, Project } from '../document/schema.ts';
+import { shownAt } from './shown.ts';
+import type { Kind, Layer, PoseContext } from './types.ts';
+import { GROUND, lerp, PERSON, ramp } from './world.ts';
 
 export interface ThingPose {
   kind: 'thing';
@@ -68,4 +68,7 @@ function thingPose(element: ElementOf<'thing'>, { project, placed, clips, t, dur
   };
 }
 
-export const thing: Kind<'thing'> = { label: 'Thing', icon: 'thing', can: { show: true, move: true }, staged: true, pose: thingPose };
+export const thing: Kind<'thing'> = {
+  label: 'Thing', icon: 'thing', can: { show: true, move: true }, staged: true, pose: thingPose,
+  told: 'Things: anything else that stands in a scene, such as a car, an animal, a tree or a throne. Each can appear, leave, glide somewhere else, rise, grow and shrink, behind the people or in front of them. It moves as one stiff picture: wheels do not turn, legs do not walk, doors do not open.',
+};

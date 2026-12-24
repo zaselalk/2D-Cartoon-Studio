@@ -2,7 +2,8 @@
 import { crc32, deflateSync } from 'node:zlib';
 import type { WordTime } from '../../src/ai/types.ts';
 import { INPUT_MARK } from '../ask.ts';
-import { demoStory } from './demoStory.ts';
+import { demoThing } from './demoPictures.ts';
+import { demoStory, FOUND } from './demoStory.ts';
 import { wavFromPcm } from './media.ts';
 import type { ProviderAdapter } from './types.ts';
 
@@ -61,7 +62,7 @@ function mumble(text: string, voice: string): { audio: Buffer; words: WordTime[]
   return { audio: wavFromPcm(pcm, RATE), words };
 }
 
-function png(width: number, height: number, colorAt: (x: number, y: number) => [number, number, number]): Buffer {
+export function png(width: number, height: number, colorAt: (x: number, y: number) => [number, number, number]): Buffer {
   const rows = Buffer.alloc(height * (1 + width * 3));
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) rows.set(colorAt(x / width, y / height), y * (1 + width * 3) + 1 + x * 3);
@@ -111,6 +112,7 @@ export const demo: ProviderAdapter = {
     const material = messages.find((m) => m.role === 'user')?.content.split(INPUT_MARK)[1];
     return { text: JSON.stringify((material && demoStory(schema.name, JSON.parse(material))) ?? sampleOf(schema.schema)), used: { usd: 0 } };
   },
+  search: async () => ({ ...FOUND, used: { usd: 0 } }),
   generateSpeech: async (_connection, { text, voice }) => ({ ...mumble(text, voice ?? 'middle'), type: 'audio/wav', used: { usd: 0 } }),
-  generateImage: async (_connection, { prompt, aspectRatio }) => ({ image: hills(prompt, aspectRatio), type: 'image/png', used: { usd: 0 } }),
+  generateImage: async (_connection, { prompt, aspectRatio }) => ({ image: demoThing(prompt) ?? hills(prompt, aspectRatio), type: 'image/png', used: { usd: 0 } }),
 };

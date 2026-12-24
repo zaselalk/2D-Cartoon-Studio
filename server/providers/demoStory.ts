@@ -1,9 +1,13 @@
-/** The demo's side of making a story: one sample script, and simple rules in place of a director. */
+/** The demo's side of making a story: two sample scripts, and simple rules in place of a director. */
 import { type Drawing, type DrawingReply, newDrawing, type RedrawingReply } from '../../src/document/drawing.ts';
-import type { SceneReply, ScriptReply, StoryboardReply, StoryInput, StoryTask, TranslationReply } from '../../src/ai/replies.ts';
+import type {
+  AdditionsReply, FactsReply, Findings, ItemsReply, Move, SceneReply, ScriptReply, Show, StoryboardReply, StoryInput, StoryTask, TranslationReply,
+} from '../../src/ai/replies.ts';
 
-const SCRIPT: ScriptReply = {
+const ROBOT: ScriptReply = {
   title: 'The Honest Robot',
+  telling: 'acted',
+  narrator: null,
   characters: [
     {
       name: 'Pip', about: 'A ten-year-old inventor who talks fast and never doubts herself', age: 'child', build: 'slim',
@@ -14,36 +18,199 @@ const SCRIPT: ScriptReply = {
       skin: '#f2c9a0', hair: '#d9d9de', hairStyle: 'short', top: '#4f8a6b', bottom: '#5a4632', shoes: '#3a2b2b', glasses: false, beard: true,
     },
   ],
-  scenes: [
+  items: [],
+  places: [
     {
-      title: 'Big news', place: 'A quiet village street in the morning, small houses with coloured doors, trees and a low garden wall',
-      lines: [
-        { character: 'Pip', text: 'Grandpa! I built a robot that can only tell the truth!' },
-        { character: 'Grandpa Joe', text: 'Oh dear. Did it say anything about my singing?' },
-        { character: 'Pip', text: 'It asked me to hide your guitar.' },
+      name: 'Village street', description: 'A quiet village street in the morning, small houses with coloured doors, trees and a low garden wall', build: 'one picture', why: 'Nothing in it has to move',
+      pieces: [
+        { name: 'House', description: 'A small village house with a coloured door', height: 2.2 }, { name: 'Street tree', description: 'A round green tree with a brown trunk', height: 1.8 },
       ],
     },
     {
-      title: 'The question', place: 'A cosy living room with a big window, a round rug, shelves full of odd inventions and warm light',
+      name: 'Living room', description: 'A cosy living room with a big window, a round rug, shelves full of odd inventions and warm light', build: 'one picture', why: 'Nothing in it has to move',
+      pieces: [{ name: 'Shelf', description: 'A wooden shelf full of odd inventions', height: 1.3 }, { name: 'Armchair', description: 'A soft green armchair', height: 0.6 }],
+    },
+  ],
+  scenes: [
+    {
+      title: 'Big news', place: 'Village street',
       lines: [
-        { character: 'Grandpa Joe', text: 'So where is this honest robot of yours?' },
-        { character: 'Pip', text: 'It left. I asked if I was the best inventor in the world.' },
-        { character: 'Grandpa Joe', text: 'And what did it say?' },
-        { character: 'Pip', text: 'It said the best one built the inventor. That is you, Grandpa.' },
+        { character: 'Pip', text: 'Grandpa! I built a robot that can only tell the truth!', facts: [] },
+        { character: 'Grandpa Joe', text: 'Oh dear. Did it say anything about my singing?', facts: [] },
+        { character: 'Pip', text: 'It asked me to hide your guitar.', facts: [] },
+      ],
+    },
+    {
+      title: 'The question', place: 'Living room',
+      lines: [
+        { character: 'Grandpa Joe', text: 'So where is this honest robot of yours?', facts: [] },
+        { character: 'Pip', text: 'It left. I asked if I was the best inventor in the world.', facts: [] },
+        { character: 'Grandpa Joe', text: 'And what did it say?', facts: [] },
+        { character: 'Pip', text: 'It said the best one built the inventor. That is you, Grandpa.', facts: [] },
       ],
     },
   ],
 };
 
+/** A sample about something real. Its facts are found again by the words after each line. */
+const SIGIRIYA = {
+  title: 'The King on the Rock',
+  telling: 'mixed',
+  narrator: { name: 'Narrator', about: 'Calm and warm, like someone telling a secret by a fire' },
+  characters: [
+    {
+      name: 'King Kashyapa', about: 'A proud king who never stops looking over his shoulder', age: 'adult', build: 'average',
+      skin: '#a86b42', hair: '#1f1a1a', hairStyle: 'long', top: '#b23434', bottom: '#e0b040', shoes: '#6b4a2e', glasses: false, beard: true,
+    },
+  ],
+  items: [
+    { kind: 'thing', name: 'Throne', description: 'An ornate golden throne with red cushions and carved lions', height: 0.85, style: null, scenes: [2], facts: [] },
+    { kind: 'picture', name: 'Lion Gate', description: 'A gate in a huge rock: the head and paws of a giant lion built of brick, with stairs going up between the paws', height: null, style: null, scenes: [3], facts: /paws/ },
+    { kind: 'picture', name: 'Frescoes', description: 'Old paintings of ladies with flowers and golden jewellery on a curved orange rock wall', height: null, style: null, scenes: [3], facts: /Paintings/ },
+    { kind: 'text', name: '477 CE', description: '', height: null, style: 'date', scenes: [1], facts: /477/ },
+    { kind: 'text', name: '495 CE', description: '', height: null, style: 'date', scenes: [3], facts: /with an army/ },
+  ],
+  places: [
+    {
+      name: 'Sigiriya', description: 'A wide green jungle under a warm evening sky, with misty hills far away and a sandy path in front', build: 'pieces', why: 'The camera glides past the rock and the trees',
+      pieces: [
+        { name: 'Sigiriya rock', description: 'A huge, steep orange rock with a flat top and some green on it', height: 2.2 },
+        { name: 'Palm tree', description: 'A green jungle tree with a thin brown trunk', height: 1.5 },
+      ],
+    },
+    {
+      name: 'Palace terrace', description: 'A stone palace terrace high above the jungle, with low walls, red banners and a golden evening sky', build: 'one picture', why: 'Nothing in it has to move',
+      pieces: [{ name: 'Red banner', description: 'A tall red banner on a pole', height: 1.6 }, { name: 'Stone pillar', description: 'A carved stone pillar', height: 1.8 }],
+    },
+  ],
+  scenes: [
+    {
+      title: 'The rock', place: 'Sigiriya',
+      lines: [
+        { character: 'Narrator', text: 'This rock rises 180 metres above the jungle. A king lived on top of it.', facts: /180 metres/ },
+        { character: 'Narrator', text: 'In 477, Kashyapa took the throne from his own father.', facts: /477/ },
+      ],
+    },
+    {
+      title: 'The worried king', place: 'Palace terrace',
+      lines: [
+        { character: 'King Kashyapa', text: 'My brother fled to India. One day he will be back!', facts: /fled/ },
+        { character: 'Narrator', text: 'So the king built his palace where no army could climb.', facts: /on top of the rock/ },
+        { character: 'King Kashyapa', text: 'Let him try. He hates stairs.', facts: null },
+      ],
+    },
+    {
+      title: 'The way up', place: 'Sigiriya',
+      lines: [
+        { character: 'Narrator', text: 'Visitors walked in between the paws of a giant lion.', facts: /paws/ },
+        { character: 'Narrator', text: 'Painted ladies still look down after 1,500 years.', facts: /Paintings/ },
+        { character: 'Narrator', text: 'In 495 his brother came back with an army. The king lost everything. The rock is still there.', facts: /with an army/ },
+      ],
+    },
+  ],
+} as const;
+
+/** What the demo finds on the web, whatever it is asked. */
+export const FOUND: Findings = {
+  text: [
+    'Sigiriya is a rock in the middle of Sri Lanka that rises about 180 metres above the land around it. [1]',
+    'King Kashyapa took the throne from his father, Dhatusena, in 477 CE. [2]',
+    'His brother Moggallana, the rightful heir, fled to India. [2]',
+    'Kashyapa built his palace on top of the rock. [1]',
+    'Visitors entered between the paws of a huge lion built of brick, and only the paws are left today. [1]',
+    'Paintings of women from about 1,500 years ago survive in a sheltered part of the rock. [3]',
+    'Moggallana came back with an army in 495 CE and defeated Kashyapa. [2]',
+    'Sigiriya has been a UNESCO World Heritage Site since 1982. [3]',
+  ].join('\n'),
+  sources: [
+    { url: 'https://example.com/demo/sigiriya-rock', title: 'Demo source: the rock' },
+    { url: 'https://example.com/demo/kashyapa', title: 'Demo source: the kings' },
+    { url: 'https://example.com/demo/world-heritage', title: 'Demo source: world heritage' },
+  ],
+};
+
+function facts({ notes, findings }: StoryInput['facts']): FactsReply {
+  const sentences = notes.split(/\n+|(?<=[.!?])\s+(?=\p{Lu})/u).map((s) => s.replace(/^[-*•\s]+/, '').trim()).filter(Boolean);
+  const found = [...findings.matchAll(/^(.+?) \[(\d+)\]$/gm)];
+  return { facts: [
+    ...sentences.slice(0, 30).map((text) => ({ text: text.slice(0, 500), from: 'notes' as const, source: null })),
+    ...found.map(([, text, n]) => ({ text, from: 'web' as const, source: Number(n) })),
+  ] };
+}
+
+/** Facts come numbered, and not at all for a made-up story. */
+function script({ topic, facts }: { topic: string; facts?: { text: string }[] }): ScriptReply {
+  const given = (facts ?? []).map((f) => f.text);
+  if (!/sigiri/i.test([topic, ...given].join(' '))) return ROBOT;
+  const numbers = (words: RegExp | readonly number[] | null) => (words instanceof RegExp ? given.flatMap((f, i) => (words.test(f) ? [i + 1] : [])).slice(0, 1) : []);
+  return structuredClone({
+    ...SIGIRIYA,
+    items: SIGIRIYA.items.map((x) => ({ ...x, scenes: [...x.scenes], facts: numbers(x.facts) })),
+    places: SIGIRIYA.places.map((x) => ({ ...x, pieces: [...x.pieces] })),
+    characters: [...SIGIRIYA.characters],
+    scenes: SIGIRIYA.scenes.map((s) => ({ ...s, lines: s.lines.map((l) => ({ ...l, facts: numbers(l.facts) })) })),
+  });
+}
+
+/** Things the demo recognises in a script. */
+const KNOWN: [RegExp, string, string, number][] = [
+  [/\blambor?ghinis?\b/i, 'Lamborghini', 'A low yellow sports car', 0.65], [/\bcars?\b/i, 'Car', 'A shiny red car', 0.7], [/\bthrone\b/i, 'Throne', 'An ornate golden throne with red cushions', 0.85],
+  [/\btrees?\b/i, 'Tree', 'A round green tree with a brown trunk', 1.8], [/\bvase\b/i, 'Vase', 'A blue vase with a golden foot', 0.3], [/\bguitar\b/i, 'Guitar', 'An old wooden guitar', 0.5],
+];
+function items({ scenes }: StoryInput['items']): ItemsReply {
+  const found = KNOWN.flatMap(([word, name, description, height]) => {
+    const here = scenes.flatMap((s, i) => (s.lines.some((l) => word.test(l.text)) ? [i + 1] : []));
+    return here.length ? [{ kind: 'thing' as const, name, description, height, style: null, scenes: here, facts: [] }] : [];
+  });
+  return { items: found.filter((x) => x.name !== 'Car' || !found.some((y) => y.name === 'Lamborghini')) };
+}
+
+type Item = StoryInput['storyboard']['items'][number];
+/** The line that speaks of an item, by any longer word they share. */
+const lineOf = (item: Item, lines: { text: string }[]) => {
+  const words = item.name.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [];
+  return lines.findIndex((l) => words.some((w) => l.text.toLowerCase().includes(w.replace(/s$/, ''))));
+};
+const DRIVES = /\b(car|lamborghini|truck|van|bus|boat|train)\b/i;
+
+function shows(wanted: Item[], lines: { text: string }[]): { shows: Show[]; moves: Move[] } {
+  const blank = { delay: 0, place: null, facing: null, lift: null, size: null, front: null, motion: null, position: null };
+  const pictures = wanted.filter((x) => x.kind === 'picture');
+  return {
+    shows: wanted.map((item, i): Show => {
+      const said = lineOf(item, lines);
+      if (item.kind === 'thing') {
+        const drives = DRIVES.test(item.name);
+        return { ...blank, item: item.name, line: drives ? Math.max(1, said + 1) : 0, until: null, enter: 'none', exit: 'none', place: drives ? 'off left' : i % 2 ? 'far left' : 'far right', facing: 'right', lift: 0, size: 1, front: false };
+      }
+      const line = said >= 0 ? said + 1 : item.kind === 'text' ? lines.length : Math.min(lines.length, pictures.indexOf(item) + 1);
+      return {
+        ...blank, item: item.name, line, until: line < lines.length ? line + 1 : null, enter: item.kind === 'text' ? 'pop' : 'fade', exit: 'fade',
+        front: item.kind === 'picture' ? true : null, motion: item.kind === 'picture' ? (pictures.indexOf(item) % 2 ? 'panLeft' : 'zoomIn') : null, position: item.kind === 'text' ? 'top' : null,
+      };
+    }),
+    moves: wanted.filter((x) => x.kind === 'thing' && DRIVES.test(x.name)).map((x): Move => ({ item: x.name, line: Math.max(1, lineOf(x, lines) + 1), delay: 0, seconds: 1.6, to: 'center', lift: null, size: null })),
+  };
+}
+
+const additions = ({ items: wanted, scenes }: StoryInput['additions']): AdditionsReply => {
+  const at = (item: Item) => item.scenes[0] ?? Math.max(0, scenes.findIndex((s) => lineOf(item, s.lines) >= 0)) + 1;
+  const all = scenes.map((s, i) => ({ scene: i + 1, ...shows(wanted.filter((x) => at(x) === i + 1), s.lines) }));
+  return { shows: all.flatMap((s) => s.shows.map((x) => ({ ...x, scene: s.scene }))), moves: all.flatMap((s) => s.moves.map((x) => ({ ...x, scene: s.scene }))) };
+};
+
 type Expression = StoryboardReply['scenes'][number]['lines'][number]['expression'];
 const mood = (text: string): Expression => (/!/.test(text) ? 'happy' : /\?/.test(text) ? 'surprised' : 'neutral');
 
-function storyboard(input: { scenes: { lines: { character: string; text: string }[] }[]; characters: { name: string }[] }): StoryboardReply {
+function storyboard(input: StoryInput['storyboard']): StoryboardReply {
+  const isPerson = (name: string) => input.characters.some((c) => c.name === name);
   const backdrops = ['street', 'room', 'night'] as const;
   return {
     scenes: input.scenes.map((scene, s) => {
       const spoken = [...new Set(scene.lines.map((l) => l.character))];
-      const people = (spoken.length ? spoken : input.characters.map((c) => c.name)).slice(0, 3);
+      const people = (spoken.length ? spoken.filter(isPerson) : input.characters.map((c) => c.name)).slice(0, 3);
+      const place = input.places.find((x) => x.name === scene.place);
+      const first = input.scenes.findIndex((x) => x.place === scene.place) === s;
       const places = people.length === 1 ? ['center'] as const : people.length === 2 ? ['left', 'right'] as const : ['far left', 'center', 'far right'] as const;
       const walksIn = s === 0 && people.length > 1;
       return {
@@ -54,18 +221,22 @@ function storyboard(input: { scenes: { lines: { character: string; text: string 
           line: i + 1,
           pause: i === 0 ? (walksIn ? 1.8 : 0.6) : i === scene.lines.length - 1 ? 0.7 : 0.3,
           expression: mood(line.text),
-          shot: i === 0 ? null : i === scene.lines.length - 1 ? 'close' : i % 2 ? 'medium' : 'wide',
-          shotOn: line.character,
+          shot: people.length === 0 || i === 0 ? null : i === scene.lines.length - 1 ? 'close' : i % 2 ? 'medium' : 'wide',
+          shotOn: isPerson(line.character) ? line.character : people[0] ?? null,
         })),
         actions: [
           ...(walksIn ? [{ character: people[0], action: 'walkTo' as const, line: 0, delay: 0, seconds: 2, to: places[0], facing: null }] : []),
-          ...scene.lines.map((line, i) => ({
+          ...scene.lines.flatMap((line, i) => (!isPerson(line.character) ? [] : [{
             character: line.character, action: /!/.test(line.text) ? 'cheer' as const : /\?/.test(line.text) ? 'think' as const : 'nod' as const,
             line: i + 1, delay: 0.3, seconds: 1.5, to: null, facing: null,
-          })),
+          }])),
         ],
         reactions: scene.lines.flatMap((line, i) => people.filter((c) => c !== line.character).slice(0, 1).map((character) => (
           { character, expression: mood(line.text) === 'happy' ? 'surprised' as const : 'worried' as const, line: i + 1, delay: 0.6, seconds: 1.8 }))),
+        ...shows(input.items.filter((x) => x.scenes.includes(s + 1) || (x.scenes.length === 0 && s === 0)), scene.lines),
+        pieces: place?.build === 'pieces' && first ? place.pieces.map((x, i) => (/tree|bush|plant|banner/i.test(x.name)
+          ? { piece: x.name, place: i % 2 ? 'far right' as const : 'far left' as const, distance: 'near' as const, lift: 0, size: 1 }
+          : { piece: x.name, place: i % 2 ? 'left' as const : 'center' as const, distance: 'far' as const, lift: 0, size: 0.45 })) : [],
       };
     }),
   };
@@ -77,7 +248,7 @@ function scene({ scene: before }: StoryInput['scene']): SceneReply {
   return {
     ...before,
     clips: [...before.clips, {
-      id: `demo-${before.clips.length}`, type: 'camera', character: first?.character ?? before.cast[0]?.character ?? null, text: null, action: null, toX: null,
+      id: `demo-${before.clips.length}`, type: 'camera', character: first?.character ?? before.cast[0]?.character ?? null, text: null, action: null, toX: null, toY: null, toSize: null, enter: null, exit: null, until: null,
       facing: null, expression: null, shot: 'close', ease: 0.4, at: 0, anchor: first?.id ?? null, edge: first ? 'start' : null, duration: 2,
     }],
   };
@@ -125,7 +296,7 @@ function redrawing({ drawing }: { drawing: DrawingReply }): RedrawingReply {
 /** The demo's answer to a piece of story work, or undefined for anything else. */
 export function demoStory(name: string, input: any): unknown {
   const answers: Record<StoryTask, () => unknown> = {
-    script: () => SCRIPT, storyboard: () => storyboard(input), scene: () => scene(input), translation: () => translation(input),
+    search: () => FOUND, facts: () => facts(input), script: () => script(input), items: () => items(input), additions: () => additions(input), storyboard: () => storyboard(input), scene: () => scene(input), translation: () => translation(input),
     drawing: () => CAR, redrawing: () => redrawing(input),
   };
   return Object.hasOwn(answers, name) ? answers[name as StoryTask]() : undefined;
