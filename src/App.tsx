@@ -79,7 +79,7 @@ export function App() {
   return (
     <Home
       onOpen={(opened) => { location.hash = `/project/${opened}`; }}
-      onSyncTest={(shape, resolution) => setOpen(new OpenProject(syncTestProject(shape, resolution), false))}
+      onSyncTest={() => setOpen(new OpenProject(syncTestProject('vertical', 1080), false))}
     />
   );
 }
