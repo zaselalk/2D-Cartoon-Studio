@@ -3,18 +3,20 @@ import { Asking, isDemo } from '../ai/Asking';
 import { languageName, languageOptions } from '../ai/languages';
 import { JOBS, needsModel, OpenModels, WithModel } from '../ai/ChooseModel';
 import { useModels } from '../ai/store';
-import { speaks } from '../ai/suggest';
-import { useTask } from '../ai/tasks';
+import { inDollars, speaks } from '../ai/suggest';
 import type { AiState } from '../ai/types';
 import { CartoonCost } from '../ai/UsagePage';
 import { ArtButtons, useArtPrices } from '../ai/ArtButtons';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { choiceFor } from '../ai/choices';
-import { assetSource, choiceForItem, type Item, jobOfItem, make, MAKE, missingItems, translate, translateTask } from '../ai/work';
+import { MakeButton, MakeList, MakeProblem, QueueBar, requestSummary, useMissing } from '../ai/Making';
+import { usePriceOf } from '../ai/prices';
+import { make, useQueue } from '../ai/queue';
+import { assetSource, type Item, itemKey, jobOfItem, translate, translateTask } from '../ai/work';
 import { describeElement, setVoice } from '../document/edit';
-import type { AiJob, Project } from '../document/schema';
+import type { Project } from '../document/schema';
 import { DrawingView } from '../DrawingView';
-import { acceptArt, addLanguage, allLines, artToMake, isMade, linesToTranslate, linesToVoice, originalLanguage, placesOf, removeLanguage, showLanguage, wordsToTranslate } from '../document/takes';
+import { acceptArt, addLanguage, allLines, artToMake, isMade, linesToTranslate, linesToVoice, originalLanguage, type PlacedLine, placesOf, removeLanguage, showLanguage, wordsToTranslate } from '../document/takes';
 import { elementsOf, nameOf, speakersOf } from '../elements';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
@@ -22,83 +24,43 @@ import type { OpenProject } from '../projectStore';
 interface Props { open: OpenProject; project: Project; ai: AiState }
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
-
-const UNITS: Partial<Record<AiJob, string>> = { voice: 'voice', background: 'background', drawer: 'drawing', illustrator: 'painting' };
-
-/** How many requests go where, so that nobody is surprised by the bill. */
-function requestSummary(project: Project, ai: AiState, items: Item[]): { free: boolean; missing: boolean; parts: string[] } {
-  const groups = new Map<string, { item: Item; count: number }>();
-  for (const item of items) {
-    const { connection, model } = choiceForItem(project, item);
-    const key = `${jobOfItem(project, item)}/${connection}/${model}`;
-    groups.set(key, { item, count: (groups.get(key)?.count ?? 0) + 1 });
-  }
-  let free = true;
-  let missing = false;
-  const parts = [...groups.values()].map(({ item, count }) => {
-    const { connection, model } = choiceForItem(project, item);
-    const service = ai.connections.find((c) => c.id === connection);
-    free &&= !!service?.builtIn;
-    missing ||= !service;
-    return `${plural(count, UNITS[jobOfItem(project, item)]!)} from ${!service ? 'a service that is not set up here' : service.builtIn ? 'the demo' : `${model} (${service.label})`}`;
-  });
-  return { free, missing, parts };
-}
+const voiceItem = ({ scene, clip }: PlacedLine): Item => ({ kind: 'voice', sceneId: scene.id, clipId: clip.id });
 
 /** Voices for every line, translations, backgrounds, things and pictures. */
 export function VoicesAndArt({ open, project, ai }: Props) {
-  const items = missingItems(project);
-  const task = useTask(open, MAKE);
-  const making = !!task?.running;
+  const items = useMissing(open, project);
+  const asked = useQueue(open).jobs.some((j) => j.state !== 'failed');
   const openModels = useContext(OpenModels);
-  const { free, missing, parts } = requestSummary(project, ai, items);
-  /** Work for which no model was chosen yet, such as painting things in a cartoon from before that was possible. */
-  const [undecided] = [...new Set(items.map((item) => jobOfItem(project, item)))].filter((job) => needsModel(ai, project, job));
+  const usd = usePriceOf(project, ai)(items);
+  /** Some work may have no model yet, such as painting things in a cartoon from before that was possible. */
+  const { free, missing, undecided, parts } = requestSummary(project, ai, items);
   const [player] = useState(() => new Audio());
   useEffect(() => () => player.pause(), [player]);
 
   return (
     <div className="making">
       <section className="make-all">
-        <Asking open={open} task={MAKE} busy="Making voices and art…">
-          {items.length === 0
-            ? !task?.error && linesToTranslate(project, project.activeLanguage).length === 0 && <p className="good">Every line has a voice{placesOf(project).length + artToMake(project).length > 0 && ', and everything described has its picture'}.</p>
+        {items.length === 0
+            ? asked ? <p className="note">Everything that is missing has been asked for.</p> : linesToTranslate(project, project.activeLanguage).length === 0 && <p className="good">Every line has a voice{placesOf(project).length + artToMake(project).length > 0 && ', and everything described has its picture'}.</p>
             : undecided ? <WithModel open={open} project={project} ai={ai} job={undecided}>{null}</WithModel> : (
               <div className="make-row">
-                <button className="primary" disabled={missing} onClick={() => void make(open, items)}>
+                <button className="primary" disabled={missing} onClick={() => make(open, items)}>
                   <Icon name="ai" />Make everything that is missing
                 </button>
                 <p className="note">
-                  Sends <b>{plural(items.length, 'request')}</b>: {parts.join(', ')}. {free ? 'Free.' : 'Your service may charge for each one.'}
+                  Sends <b>{plural(items.length, 'request')}</b>: {parts.join(', ')}. {free ? 'Free.' : usd ? `Costs ${inDollars(usd)}.` : 'Your service may charge for each one.'}
                   {openModels && <> <button type="button" className="link" onClick={() => openModels()}>Change models</button></>}
                 </p>
               </div>
             )}
-        </Asking>
-        {task?.error && <p className="note">Whatever was finished before this is kept.</p>}
         <CartoonCost projectId={project.id} />
       </section>
       <Languages open={open} project={project} ai={ai} />
       <Cast open={open} project={project} ai={ai} />
-      <Lines open={open} project={project} making={making} player={player} />
-      <Places open={open} project={project} making={making} />
-      <ArtList open={open} project={project} ai={ai} making={making} />
-    </div>
-  );
-}
-
-/** Replaces what is already there, after a change of voice, model or style. Says the price in requests first. */
-function RedoAll({ open, items, making, label }: { open: OpenProject; items: Item[]; making: boolean; label: string }) {
-  const [asking, setAsking] = useState(false);
-  if (items.length < 2) return null;
-  return (
-    <div className="buttons">
-      {asking && !making ? (
-        <>
-          <button className="primary" onClick={() => { setAsking(false); void make(open, items); }}>Replace them with {items.length} requests</button>
-          <button onClick={() => setAsking(false)}>Keep them</button>
-        </>
-      ) : <button disabled={making} onClick={() => setAsking(true)}>{label}</button>}
+      <Lines open={open} project={project} ai={ai} player={player} />
+      <Places open={open} project={project} ai={ai} />
+      <ArtList open={open} project={project} ai={ai} />
+      <QueueBar open={open} />
     </div>
   );
 }
@@ -149,6 +111,8 @@ function Cast({ open, project, ai }: Props) {
   const model = models?.find((m) => m.id === choice.model);
   const voices = model?.voices ?? [];
   const speakers = speakersOf(project);
+  const missing = useMissing(open, project);
+  const lines = linesToVoice(project);
   if (speakers.length === 0) return null;
   const mixed = () => open.update((p) => speakers.reduce(
     (next, c, i) => setVoice(next, c.id, { connection: choice.connection, model: choice.model, voice: voices[i % voices.length].id }), p));
@@ -162,19 +126,25 @@ function Cast({ open, project, ai }: Props) {
         <div className="buttons"><button onClick={mixed}>Give everyone a different voice</button></div>
       )}
       <ul className="voices">
-        {speakers.map((c) => (
+        {speakers.map((c) => {
+          const theirs = lines.filter(({ clip }) => clip.elementId === c.id).map(voiceItem).filter((item) => missing.some((m) => itemKey(m) === itemKey(item)));
+          return (
           <li key={c.id}>
             <b>{c.name || 'No name'}</b>
             {c.about && <small>{c.about}</small>}
             <VoiceChoice open={open} project={project} speaker={c} ai={ai} />
+            {theirs.length > 0 && theirs.length < lines.length && (
+              <div className="buttons"><button disabled={requestSummary(project, ai, theirs).missing} onClick={() => make(open, theirs)}><Icon name="ai" />Make {plural(theirs.length, 'missing line')}</button></div>
+            )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );
 }
 
-function Lines({ open, project, making, player }: Omit<Props, 'ai'> & { making: boolean; player: HTMLAudioElement }) {
+function Lines({ open, project, ai, player }: Props & { player: HTMLAudioElement }) {
   const lines = allLines(project);
   const waiting = new Set(linesToVoice(project).map(({ clip }) => clip.id));
   const language = project.activeLanguage;
@@ -182,15 +152,12 @@ function Lines({ open, project, making, player }: Omit<Props, 'ai'> & { making: 
   return (
     <section>
       <h2>Lines</h2>
-      <RedoAll
-        open={open} making={making} label="Make all voices again"
-        items={lines.filter(({ clip }) => clip.versions[language]?.text.trim() && clip.versions[language].take).map(({ scene, clip }) => ({ kind: 'voice', sceneId: scene.id, clipId: clip.id }))}
-      />
+      <MakeList open={open} project={project} ai={ai} what="voice" items={lines.filter(({ clip }) => clip.versions[language]?.text.trim()).map(voiceItem)} />
       <ul className="takes">
         {lines.map(({ scene, clip }) => {
           const version = clip.versions[language];
           const source = assetSource(project, version?.take?.assetId);
-          const item: Item = { kind: 'voice', sceneId: scene.id, clipId: clip.id };
+          const item = voiceItem({ scene, clip });
           return (
             <li key={`${scene.id}/${clip.id}`}>
               <button
@@ -201,9 +168,8 @@ function Lines({ open, project, making, player }: Omit<Props, 'ai'> & { making: 
               </button>
               <p dir="auto"><b>{nameOf(project, clip.elementId)}</b> {version?.text.trim() ? version.text : <i className="note">Not translated yet</i>}</p>
               <small>{!version?.text.trim() ? '' : !version.take ? 'No voice yet' : waiting.has(clip.id) ? 'Words changed since' : `${version.take.duration.toFixed(1)} s`}</small>
-              <button disabled={making || !version?.text.trim()} onClick={() => void make(open, [item])} title="One request">
-                {version?.take ? 'Make again' : 'Make'}
-              </button>
+              <MakeButton open={open} project={project} item={item} disabled={!version?.text.trim()}>{version?.take ? 'Make again' : 'Make'}</MakeButton>
+              <MakeProblem open={open} project={project} item={item} />
             </li>
           );
         })}
@@ -212,7 +178,7 @@ function Lines({ open, project, making, player }: Omit<Props, 'ai'> & { making: 
   );
 }
 
-function Places({ open, project, making }: Omit<Props, 'ai'> & { making: boolean }) {
+function Places({ open, project, ai }: Props) {
   const places = placesOf(project);
   const without = elementsOf(project, 'place').filter((e) => !e.about?.trim() && project.scenes.some((s) => s.placeId === e.id));
   return (
@@ -225,9 +191,10 @@ function Places({ open, project, making }: Omit<Props, 'ai'> & { making: boolean
           onChange={(e) => { const style = e.target.value; open.update((p) => ({ ...p, style }), 'style'); }}
         />
       </label>
-      <RedoAll open={open} making={making} label="Paint them all again" items={places.filter((x) => x.painted).map(({ place }) => ({ kind: 'picture', placeId: place.id }))} />
+      <MakeList open={open} project={project} ai={ai} what="background" items={places.map(({ place }) => ({ kind: 'picture', placeId: place.id }))} />
       <ul className="places">
         {places.map(({ place, scenes, painted }) => {
+          const item: Item = { kind: 'picture', placeId: place.id };
           return (
             <li key={place.id}>
               <span className="place-picture">
@@ -243,9 +210,8 @@ function Places({ open, project, making }: Omit<Props, 'ai'> & { making: boolean
                     open.update((p) => describeElement(p, place.id, { about: next }), `place-${place.id}`);
                   }}
                 />
-                <div className="buttons">
-                  <button disabled={making} onClick={() => void make(open, [{ kind: 'picture', placeId: place.id }])} title="One request">{painted ? 'Paint again' : 'Paint'}</button>
-                </div>
+                <MakeProblem open={open} project={project} item={item} />
+                <div className="buttons"><MakeButton open={open} project={project} item={item}>{painted ? 'Paint again' : 'Paint'}</MakeButton></div>
               </div>
             </li>
           );
@@ -265,7 +231,7 @@ function Places({ open, project, making }: Omit<Props, 'ai'> & { making: boolean
 }
 
 /** Things and full-screen pictures, each made once however often it is seen. */
-function ArtList({ open, project, ai, making }: Props & { making: boolean }) {
+function ArtList({ open, project, ai }: Props) {
   const all = artToMake(project);
   const prices = useArtPrices(project, ai);
   if (all.length === 0) return null;
@@ -275,7 +241,7 @@ function ArtList({ open, project, ai, making }: Props & { making: boolean }) {
     <section>
       <h2>Things and pictures</h2>
       <p className="note">Each one is made once and used wherever it is seen. Paintings follow the art style above.</p>
-      <RedoAll open={open} making={making || all.some((e) => blocked(e.id))} label="Make them all again" items={all.filter(isMade).map((e) => item(e.id))} />
+      <MakeList open={open} project={project} ai={ai} what={all.every((e) => e.kind === 'picture') ? 'picture' : all.every((e) => e.kind === 'thing') ? 'thing' : 'thing or picture'} items={all.map((e) => item(e.id))} />
       <ul className="places">
         {all.map((e) => {
           const source = assetSource(project, e.assetId);
@@ -297,8 +263,9 @@ function ArtList({ open, project, ai, making }: Props & { making: boolean }) {
                     <b>Look at this one.</b> {e.rough} You can make it again, or keep it. <button className="link" onClick={() => open.update((p) => acceptArt(p, e.id))}>It looks fine</button>
                   </p>
                 )}
+                <MakeProblem open={open} project={project} item={item(e.id)} />
                 <div className="buttons">
-                  <button disabled={making || blocked(e.id)} onClick={() => void make(open, [item(e.id)])} title={blocked(e.id) ? `Choose a model for ${JOBS[job].doing} first` : 'One request'}>{isMade(e) ? 'Make again' : 'Make'}</button>
+                  <MakeButton open={open} project={project} item={item(e.id)} disabled={blocked(e.id)} title={blocked(e.id) ? `Choose a model for ${JOBS[job].doing} first` : undefined}>{isMade(e) ? 'Make again' : 'Make'}</MakeButton>
                   {e.kind === 'thing' && <ArtButtons open={open} thing={e} prices={prices} />}
                 </div>
               </div>

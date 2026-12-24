@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createProject } from './api';
+import { WaitButton } from './Busy';
 import { Dialog } from './Dialog';
 import { blankProject, starterProject, storyProject, UNTITLED } from './document/templates';
 import { formatOf, RESOLUTIONS, SHAPES, type Resolution, type Shape } from './project';
@@ -79,7 +80,7 @@ export function NewCartoon({ onClose, onOpen }: { onClose: () => void; onOpen: (
         {error && <p className="bad" role="alert">{error}</p>}
         <div className="setup-end">
           <p className="note">{width} × {height} pixels, 30 frames per second</p>
-          <button className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create cartoon'}</button>
+          <WaitButton waiting={busy} className="primary">Create cartoon</WaitButton>
         </div>
       </form>
     </Dialog>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AiSettings } from './ai/AiSettings';
 import { duplicateProject, listProjects, type ProjectSummary, removeProject, restoreProject } from './api';
+import { WaitButton } from './Busy';
 import { Icon } from './Icon';
 import { NewCartoon } from './NewCartoon';
 import { drawPosters, knownPoster } from './pictures';
@@ -26,7 +27,8 @@ function when(iso: string): string {
 export function Home({ onOpen, onUsage, onSyncTest }: Props) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  /** What is being done, and to which cartoon. */
+  const [busy, setBusy] = useState('');
   const [removed, setRemoved] = useState<ProjectSummary | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [showAi, setShowAi] = useState(false);
@@ -42,15 +44,15 @@ export function Home({ onOpen, onUsage, onSyncTest }: Props) {
     return () => stop.abort();
   }, [projects]);
 
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true);
+  const run = async (what: string, work: () => Promise<unknown>) => {
+    setBusy(what);
     setError('');
     try {
       await work();
     } catch (reason) {
       setError(message(reason));
     } finally {
-      setBusy(false);
+      setBusy('');
     }
   };
 
@@ -83,18 +85,18 @@ export function Home({ onOpen, onUsage, onSyncTest }: Props) {
                 <small>{when(p.updatedAt)}</small>
               </button>
               <span className="card-tools">
-                <button
-                  className="quiet" disabled={busy} title="Duplicate" aria-label={`Duplicate ${p.name}`}
-                  onClick={() => run(async () => { await duplicateProject(p.id); await refresh(); })}
+                <WaitButton
+                  waiting={busy === `duplicate ${p.id}`} className="quiet" disabled={!!busy} title="Duplicate" aria-label={`Duplicate ${p.name}`}
+                  onClick={() => run(`duplicate ${p.id}`, async () => { await duplicateProject(p.id); await refresh(); })}
                 >
                   <Icon name="copy" />
-                </button>
-                <button
-                  className="quiet" disabled={busy} title="Delete" aria-label={`Delete ${p.name}`}
-                  onClick={() => run(async () => { await removeProject(p.id); setRemoved(p); await refresh(); })}
+                </WaitButton>
+                <WaitButton
+                  waiting={busy === `delete ${p.id}`} className="quiet" disabled={!!busy} title="Delete" aria-label={`Delete ${p.name}`}
+                  onClick={() => run(`delete ${p.id}`, async () => { await removeProject(p.id); setRemoved(p); await refresh(); })}
                 >
                   <Icon name="trash" />
-                </button>
+                </WaitButton>
               </span>
             </li>
           ))}
@@ -109,7 +111,7 @@ export function Home({ onOpen, onUsage, onSyncTest }: Props) {
         <div className="toasts">
           <p role="status">
             Deleted “{removed.name}”.
-            <button className="link" onClick={() => run(async () => { await restoreProject(removed.id); setRemoved(null); await refresh(); })}>Undo</button>
+            <WaitButton waiting={busy === 'restore'} className="link" onClick={() => run('restore', async () => { await restoreProject(removed.id); setRemoved(null); await refresh(); })}>Undo</WaitButton>
             <button className="quiet" onClick={() => setRemoved(null)} aria-label="Dismiss"><Icon name="close" /></button>
           </p>
         </div>

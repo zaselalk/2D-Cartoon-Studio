@@ -1,4 +1,4 @@
-import type { Used } from '../src/ai/types.ts';
+import type { Refusal, Used } from '../src/ai/types.ts';
 
 /** An error whose message is meant for the person using the studio. */
 export class HttpError extends Error {
@@ -14,8 +14,24 @@ export class HttpError extends Error {
 /** A provider refused or failed. `providerStatus` is what it answered, or 0 when it never did. */
 export class ProviderError extends HttpError {
   readonly providerStatus: number;
-  constructor(providerStatus: number, message: string) {
+  /** How long the service asked to be left alone. */
+  readonly waitMs?: number;
+  constructor(providerStatus: number, message: string, waitMs?: number) {
     super(502, message);
     this.providerStatus = providerStatus;
+    this.waitMs = waitMs;
+  }
+}
+
+/** Whether the next request would fail for the same reason. */
+export function refusalOf(error: unknown): Refusal | undefined {
+  if (!(error instanceof ProviderError)) return undefined;
+  switch (error.providerStatus) {
+    case 401: return 'key';
+    case 402: return 'credit';
+    case 429: case 503: return 'limited';
+    // One that took too long was sent, and says nothing about the next.
+    case 0: return error.used ? undefined : 'unreachable';
+    default: return undefined;
   }
 }

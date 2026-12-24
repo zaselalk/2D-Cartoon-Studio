@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useState } from 'react';
+import { Waits } from '../Busy';
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="f"><span>{label}</span>{children}</label>;
@@ -80,17 +81,17 @@ export function Color({ label, value, onChange }: { label: string; value: string
 }
 
 /** A button that opens the file picker. */
-export function FileButton({ accept, disabled, onFile, children, className, title }: {
-  accept: string; disabled?: boolean; onFile: (file: File) => void; children: ReactNode; className?: string; /** Says what it does when it only shows an icon. */ title?: string;
+export function FileButton({ accept, waiting, onFile, children, className, title }: {
+  accept: string; /** While a file is being added. */ waiting?: boolean; onFile: (file: File) => void; children: ReactNode; className?: string; /** Says what it does when it only shows an icon. */ title?: string;
 }) {
   return (
-    <label className={`file ${className ?? ''}`} aria-disabled={disabled} title={title}>
-      {children}
+    <label className={`file ${waiting === undefined ? '' : 'waits '}${className ?? ''}`} aria-busy={waiting} title={title}>
+      {waiting === undefined ? children : <Waits waiting={waiting}>{children}</Waits>}
       <input
         type="file"
         aria-label={title}
         accept={accept}
-        disabled={disabled}
+        disabled={waiting}
         onChange={(e) => {
           const file = e.target.files?.[0];
           // Cleared so choosing the same file again still counts.

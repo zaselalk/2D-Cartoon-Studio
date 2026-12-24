@@ -191,10 +191,14 @@ Style: ${p.style}
 
 One full-frame picture for a cartoon, with what matters in the middle and well away from the edges. No text, letters, signatures or frame.`;
 
+/** The places a thing or picture is seen in, or is a piece of. */
+export const placesShowing = (p: Project, elementId: string): string[] => elementsOf(p, 'place').filter((place) =>
+  place.pieces.some((x) => x.elementId === elementId) || p.scenes.some((s) => s.placeId === place.id && s.placed.some((c) => c.elementId === elementId))).map((place) => place.id);
+
 /** A painting for a thing or picture to match: the place it is seen in, or else any other. */
 export function paintingNear(p: Project, elementId: string): Asset | undefined {
   const painted = placesOf(p).filter((x) => x.painted);
-  const near = painted.find(({ place, scenes }) => place.pieces.some((x) => x.elementId === elementId) || scenes.some((s) => s.placed.some((c) => c.elementId === elementId))) ?? painted[0];
+  const near = painted.find(({ place }) => placesShowing(p, elementId).includes(place.id)) ?? painted[0];
   const base = near?.place.base;
   return base?.kind === 'image' ? p.assets.find((a) => a.id === base.assetId) : undefined;
 }

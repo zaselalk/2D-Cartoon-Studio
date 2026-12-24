@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isOutdated, migrate } from '../src/document/migrate.ts';
 import { projectSchema, type Project } from '../src/document/schema.ts';
 import { HttpError } from './errors.ts';
@@ -29,8 +30,20 @@ function parse(input: unknown): Project {
   throw new HttpError(400, `The project file is not valid at ${issue.path.join('.') || 'the top level'}: ${issue.message}`);
 }
 
+/** Windows refuses to replace a file while another program looks at it, such as a virus scanner, which is over in a moment. */
+async function replace(from: string, to: string): Promise<void> {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      if (tries >= 8 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      await sleep(15 * tries);
+    }
+  }
+}
+
 export class ProjectStore {
-  /** Saves to one project run one after another, so the revision check cannot race. */
+  /** Reading and saving one project take turns, so the revision check cannot race and no read is in the way of a save. */
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly root: string;
 
@@ -78,7 +91,11 @@ export class ProjectStore {
     return listed.flatMap((p) => (p ? [{ id: p.id, name: p.name, spending: p.spending }] : []));
   }
 
-  async load(id: string): Promise<Project> {
+  load(id: string): Promise<Project> {
+    return this.inTurn(id, () => this.read(id));
+  }
+
+  private async read(id: string): Promise<Project> {
     const file = join(this.folder(id), 'project.json');
     const text = await readFile(file, 'utf8').catch((error) => {
       throw isMissing(error) ? new HttpError(404, 'That project does not exist.') : error;
@@ -106,7 +123,7 @@ export class ProjectStore {
     return this.inTurn(id, async () => {
       const project = parse(input);
       if (project.id !== id) throw new HttpError(400, 'The project id does not match.');
-      const current = await this.load(id);
+      const current = await this.read(id);
       if (current.revision !== project.revision) {
         throw new HttpError(409, 'This project was changed in another window. Reload to get the latest version.');
       }
@@ -121,7 +138,7 @@ export class ProjectStore {
   /** Copies a project with its pictures and sounds, but not its backups. */
   duplicate(id: string): Promise<{ id: string }> {
     return this.inTurn(id, async () => {
-      const project = await this.load(id);
+      const project = await this.read(id);
       const copy = `${id.replace(/-[a-z0-9]{8}$/, '')}-${randomUUID().slice(0, 8)}`;
       await mkdir(this.folder(copy));
       await cp(join(this.folder(id), 'assets'), join(this.folder(copy), 'assets'), { recursive: true }).catch((error) => {
@@ -159,7 +176,7 @@ export class ProjectStore {
     const temporary = `${file}.${randomUUID().slice(0, 8)}.tmp`;
     try {
       await writeFile(temporary, JSON.stringify(project, null, 2));
-      await rename(temporary, file);
+      await replace(temporary, file);
     } finally {
       await rm(temporary, { force: true });
     }

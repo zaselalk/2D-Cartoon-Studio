@@ -1,4 +1,5 @@
 import { Fragment, memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { QueueBar } from '../ai/Making';
 import { moveClip, trimClip } from '../document/edit';
 import { FPS, layoutProject, type PlacedScene } from '../document/layout';
 import type { Clip, Project } from '../document/schema';
@@ -10,6 +11,7 @@ import type { OpenProject } from '../projectStore';
 import { clipLabel, MOUTH_LABELS } from './labels';
 import { type Item, type Row, rowsOf } from './rows';
 import type { Selection } from './selection';
+import { Unvoiced } from './Unvoiced';
 
 const LANE = 26;
 /** Width of the track names, as in the stylesheet. */
@@ -234,6 +236,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
           <button className="quiet" onClick={() => zoomBy(1.5)} aria-label="Zoom in" title="Zoom in (Ctrl + wheel)"><Icon name="plus" /></button>
         </span>
       </div>
+      <QueueBar open={open} />
       <div className="tracks" ref={scroller}>
         <div className="labels">
           <div className="ruler" />
@@ -312,6 +315,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
                   </button>
                 );
               })}
+              {row.type === 'dialogue' && <Unvoiced open={open} project={project} items={row.items} zoom={zoom} laneHeight={LANE} />}
             </div>
             {row === spoken && spokenItem && take && (
               <div className="row mouth-row" style={{ height: LANE }}>

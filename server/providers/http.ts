@@ -97,7 +97,8 @@ export async function call({ service, url, key, keyHeader, body, timeoutMs = 60_
     if (response.ok) return { headers: response.headers, body: answer };
 
     // These two mean the request was not carried out, so asking again cannot charge twice.
-    const wait = askedWait(response.headers.get('retry-after')) ?? 1000 * 2 ** (attempt - 1);
+    const asked = askedWait(response.headers.get('retry-after'));
+    const wait = asked ?? 1000 * 2 ** (attempt - 1);
     if ((response.status === 429 || response.status === 503) && attempt < TRIES && wait <= LONGEST_WAIT_MS) {
       await sleep(wait, undefined, { signal }).catch(() => { throw new HttpError(499, 'Cancelled.'); });
       continue;
@@ -105,7 +106,7 @@ export async function call({ service, url, key, keyHeader, body, timeoutMs = 60_
     const reason = explanation(answer);
     // Google answers 400 for a wrong key.
     const status = /API key (not valid|expired)/i.test(reason) ? 401 : response.status;
-    throw new ProviderError(status, hide(describe(service, status, reason)));
+    throw new ProviderError(status, hide(describe(service, status, reason)), asked ?? undefined);
   }
 }
 

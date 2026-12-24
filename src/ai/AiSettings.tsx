@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { removeConnection, saveConnection, testConnection } from '../api';
+import { WaitButton } from '../Busy';
 import { Dialog } from '../Dialog';
 import { forgetModels, refreshAi, useAi } from './store';
 import type { AiState, ConnectionInfo, ProviderInfo } from './types';
@@ -56,6 +57,7 @@ function Connection({ ai, connection, onEdit }: { ai: AiState; connection: Conne
     }
   };
   const remove = async () => {
+    setState({ busy: true });
     try {
       await removeConnection(connection.id);
       forgetModels(connection.id);
@@ -69,12 +71,12 @@ function Connection({ ai, connection, onEdit }: { ai: AiState; connection: Conne
       <span className="about"><b>{connection.label}</b><small>{about}</small></span>
       {!connection.builtIn && (removing ? (
         <span className="buttons">
-          <button className="danger" onClick={remove}>Remove it and its key</button>
+          <WaitButton waiting={!!state.busy} className="danger" onClick={remove}>Remove it and its key</WaitButton>
           <button onClick={() => setRemoving(false)}>Keep</button>
         </span>
       ) : (
         <span className="buttons">
-          <button onClick={test} disabled={state.busy} title="Free: checks the address and key only">{state.busy ? 'Testing…' : 'Test'}</button>
+          <WaitButton waiting={!!state.busy} onClick={test} title="Free: checks the address and key only">Test</WaitButton>
           <button onClick={onEdit}>Edit</button>
           <button className="danger" onClick={() => setRemoving(true)}>Remove</button>
         </span>
@@ -171,7 +173,7 @@ function ConnectionForm({ ai, old, onDone }: { ai: AiState; old?: ConnectionInfo
       )}
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="buttons">
-        <button className="primary" disabled={busy}>{busy ? 'Checking…' : 'Save and test'}</button>
+        <WaitButton waiting={busy} className="primary">Save and test</WaitButton>
         <button type="button" onClick={() => onDone()}>{savedId && !old ? 'Close' : 'Cancel'}</button>
       </div>
     </form>

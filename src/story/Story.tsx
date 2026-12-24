@@ -6,7 +6,9 @@ import { languageOptions } from '../ai/languages';
 import { OpenModels } from '../ai/ChooseModel';
 import { Models, ModelsDialog, useWriter, WriterChoice } from '../ai/Models';
 import { useAi } from '../ai/store';
-import { makeStoryboard, writeScript } from '../ai/work';
+import { requestSummary, useMissing } from '../ai/Making';
+import { make } from '../ai/queue';
+import { type Item, makeStoryboard, writeScript } from '../ai/work';
 import { rememberWriter } from '../api';
 import { isReal } from '../document/facts';
 import type { AiJob, Project, Telling } from '../document/schema';
@@ -16,7 +18,7 @@ import { TELLING_LABELS } from '../editor/labels';
 import { Icon } from '../Icon';
 import { type OpenProject, SAVE_LABEL, useOpenProject } from '../projectStore';
 import { FactsStep } from './Facts';
-import type { StepProps } from './parts';
+import { plural, type StepProps } from './parts';
 import { ScriptStep } from './Script';
 import { Storyboard } from './Storyboard';
 import { VoicesAndArt } from './VoicesAndArt';
@@ -104,24 +106,38 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
         <div className="step">
           <h1>Give it voices and art</h1>
           <VoicesAndArt {...step} />
-          <footer>
-            <button
-              className="primary"
-              onClick={() => {
-                if (story.step !== 'done') open.update((p) => setStory(p, { step: 'done' }));
-                onEdit();
-              }}
-            >
-              Open in the timeline
-            </button>
-            <small>There you can fine-tune everything and export the video.</small>
-          </footer>
+          <ToTimeline open={open} project={project} ai={step.ai} onOpen={() => {
+            if (story.step !== 'done') open.update((p) => setStory(p, { step: 'done' }));
+            onEdit();
+          }} />
         </div>
       )}
       {showing === 'services' && <AiSettings onClose={() => setShowing(null)} />}
       {showing && showing !== 'services' && <ModelsDialog open={open} project={project} job={showing === 'models' ? undefined : showing} onClose={() => setShowing(null)} />}
     </main>
     </OpenModels>
+  );
+}
+
+/** The way on from voices and art. It says so first if something is still missing. */
+function ToTimeline({ open, project, ai, onOpen }: StepProps & { onOpen: () => void }) {
+  const missing = useMissing(open, project);
+  const count = (kind: Item['kind']) => missing.filter((item) => item.kind === kind).length;
+  const parts = [[count('voice'), 'voice'], [count('picture'), 'background'], [count('element'), 'thing or picture']] as const;
+  const { missing: unknown, undecided } = requestSummary(project, ai, missing);
+  const total = missing.length;
+  return (
+    <footer>
+      {total > 0 && (
+        <p className="still">
+          <b>{parts.filter(([n]) => n > 0).map(([n, what]) => (what === 'thing or picture' && n > 1 ? `${n} things or pictures` : plural(n, what))).join(', ').replace(/, (?=[^,]*$)/, ' and ')} {total === 1 ? 'is' : 'are'} still missing.</b>
+          <small>Lines without a voice are silent, and things not made yet show as labelled boxes.</small>
+        </p>
+      )}
+      {total > 0 && <button className="primary" disabled={unknown || !!undecided} onClick={() => make(open, missing)}><Icon name="ai" />Make {total === 1 ? 'it' : 'them'}</button>}
+      <button className={total > 0 ? '' : 'primary'} onClick={onOpen}>{total > 0 ? 'Open the timeline anyway' : 'Open in the timeline'}</button>
+      {total === 0 && <small>There you can fine-tune everything and export the video. Whatever is still being made goes on.</small>}
+    </footer>
   );
 }
 

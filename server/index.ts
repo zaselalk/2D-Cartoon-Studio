@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { UsageEntry } from '../src/ai/types.ts';
 import { Ai } from './ai.ts';
-import { HttpError } from './errors.ts';
+import { HttpError, ProviderError, refusalOf } from './errors.ts';
 import { lipSync, rhubarbPath } from './lipsync.ts';
 import { ProjectStore } from './projects.ts';
 import { defaultProviders } from './providers/index.ts';
@@ -175,7 +175,10 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
         return;
       }
       res.writeHead(error instanceof HttpError ? error.status : 500, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: error instanceof HttpError ? error.message : 'Something went wrong in the studio server.' }));
+      res.end(JSON.stringify({
+        error: error instanceof HttpError ? error.message : 'Something went wrong in the studio server.',
+        reason: refusalOf(error), waitMs: error instanceof ProviderError ? error.waitMs : undefined,
+      }));
     }
   };
 }

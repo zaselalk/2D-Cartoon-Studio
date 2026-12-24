@@ -1,11 +1,12 @@
 /** The settings of one element, and of how it is placed in the scene being worked on. */
 import { useState } from 'react';
-import { Asking, Who } from '../ai/Asking';
+import { Who } from '../ai/Asking';
 import { WithModel } from '../ai/ChooseModel';
 import { artOf } from '../ai/needs';
 import { useAi } from '../ai/store';
 import { VoiceChoice } from '../ai/VoiceChoice';
-import { assetSource, make, MAKE } from '../ai/work';
+import { MakeButton, MakeProblem } from '../ai/Making';
+import { assetSource, type Item } from '../ai/work';
 import {
   addAsset, addNewPiece, addPiece, arrangePiece, describeElement, pieceIn, scenesWith, setPieceOwn, sharePiece, setWords, STAGE_RANGE, updateElement, updatePiece, updatePlaced,
 } from '../document/edit';
@@ -153,13 +154,13 @@ function OwnPicture({ project, onError, onPicture, children }: Pick<Props, 'proj
   const [busy, setBusy] = useState(false);
   return (
     <FileButton
-      accept={IMAGE_TYPES} disabled={busy}
+      accept={IMAGE_TYPES} waiting={busy}
       onFile={(file) => {
         setBusy(true);
         importImage(project.id, file).then(onPicture).catch(onError).finally(() => setBusy(false));
       }}
     >
-      {busy ? 'Adding…' : children}
+      {children}
     </FileButton>
   );
 }
@@ -190,18 +191,17 @@ function PaintIt({ open, project, element }: Pick<Props, 'open' | 'project'> & {
   const { value: ai } = useAi();
   if (!ai) return null;
   const { id, name, about, kind, assetId } = element;
-  const paint = () => {
-    // Asking for a painting settles how it is made.
-    if (kind === 'thing') open.update((p) => updateElement(p, id, 'thing', (e) => ({ ...e, art: 'painted' })));
-    void make(open, [{ kind: 'element', elementId: id }]);
-  };
+  const item: Item = { kind: 'element', elementId: id };
+  // Asking for a painting settles how it is made.
+  const settle = () => { if (kind === 'thing') open.update((p) => updateElement(p, id, 'thing', (e) => ({ ...e, art: 'painted' }))); };
   return (
-    <Asking open={open} task={MAKE} busy="Painting it…">
-      <WithModel open={open} project={project} ai={ai} job="illustrator">
-        <div className="buttons"><button disabled={!name.trim() && !about?.trim()} onClick={paint}><Icon name="ai" />{assetId ? 'Paint it again' : 'Paint with AI'}</button></div>
-        <Who ai={ai} project={project} job="illustrator" />
-      </WithModel>
-    </Asking>
+    <WithModel open={open} project={project} ai={ai} job="illustrator">
+      <div className="buttons">
+        <MakeButton open={open} project={project} item={item} before={settle} disabled={!name.trim() && !about?.trim()}><Icon name="ai" />{assetId ? 'Paint it again' : 'Paint with AI'}</MakeButton>
+      </div>
+      <MakeProblem open={open} project={project} item={item} />
+      <Who ai={ai} project={project} job="illustrator" />
+    </WithModel>
   );
 }
 

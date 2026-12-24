@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Asking, Who } from '../ai/Asking';
 import { needsModel, WithModel } from '../ai/ChooseModel';
 import { useAi } from '../ai/store';
-import { useTask } from '../ai/tasks';
-import { changeScene, make, MAKE, sceneTask } from '../ai/work';
+import { MakeButton, MakeProblem } from '../ai/Making';
+import { changeScene, type Item, sceneTask } from '../ai/work';
 import {
   addAsset, anchorClip, canFollow, changePieceHere, findClip, findScene, isTakeStale, moveClip, patchClip, pieceIn, positionAt, setLineText, setPlace, STAGE_RANGE, trimClip, updateScene,
 } from '../document/edit';
@@ -155,8 +155,8 @@ function LineSettings({ open, project, player, start, sceneId, clip, fresh }: {
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (fresh) box.current?.select(); }, [fresh]);
   const version = clip.versions[project.activeLanguage];
+  const voice: Item = { kind: 'voice', sceneId, clipId: clip.id };
   const { value: ai } = useAi();
-  const making = !!useTask(open, MAKE)?.running;
   return (
     <>
       <Field label="Says">
@@ -173,13 +173,14 @@ function LineSettings({ open, project, player, start, sceneId, clip, fresh }: {
           : isTakeStale(clip, project.activeLanguage) ? 'The words have changed since this voice was made.' : 'Voiced.'}
       </p>
       {ai && (
-        <Asking open={open} task={MAKE} busy="Making the voice…">
+        <>
           <div className="buttons">
-            <button disabled={making || !version?.text.trim()} onClick={() => void make(open, [{ kind: 'voice', sceneId, clipId: clip.id }])} title="One request to the voice service">
-              <Icon name="ai" />{version?.take ? 'Make the voice again' : 'Make the voice'}
-            </button>
+            <MakeButton open={open} project={project} item={voice} disabled={!version?.text.trim()} title="One request to the voice service">
+              <Icon name="ai" />{version?.take ? 'Make the voice again' : 'Make this voice'}
+            </MakeButton>
           </div>
-        </Asking>
+          <MakeProblem open={open} project={project} item={voice} />
+        </>
       )}
       {version?.take && <MouthSettings open={open} project={project} player={player} sceneId={sceneId} start={start} clip={clip} />}
     </>
@@ -428,7 +429,7 @@ function MusicSettings({ open, project, onError }: Props) {
           open.update((p) => (asset ? use(asset)(p) : { ...p, music: null }));
         }}
       />
-      <FileButton accept={AUDIO_TYPES} disabled={busy} onFile={upload}>{busy ? 'Adding…' : 'Add a music file'}</FileButton>
+      <FileButton accept={AUDIO_TYPES} waiting={busy} onFile={upload}>Add a music file</FileButton>
       {music && (
         <Slider
           label="Volume" percent value={music.volume} min={0} max={1} step={0.02}

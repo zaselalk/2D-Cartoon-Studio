@@ -3,8 +3,8 @@ import { OpenModels } from './ai/ChooseModel';
 import { ModelsDialog } from './ai/Models';
 import { languageName } from './ai/languages';
 import { useAi } from './ai/store';
-import { useTask } from './ai/tasks';
-import { MAKE } from './ai/work';
+import { useMissing } from './ai/Making';
+import { useQueue } from './ai/queue';
 import { saveExport } from './api';
 import { checkExport, type CheckItem } from './checkExport';
 import { addAsset, addClip, duplicateClip, findClip, removeClip } from './document/edit';
@@ -83,7 +83,8 @@ export function Studio({ open, onClose, onStory }: {
   const [showReady, setShowReady] = useState(false);
   const { value: ai } = useAi();
   const findings = useFindings(project, ai, showReady);
-  const making = useTask(open, MAKE);
+  const making = useQueue(open).jobs.some((j) => j.state === 'making');
+  const missing = useMissing(open, project).length;
   const onError = useCallback((error: unknown) => setFailure(message(error)), []);
   const endEditing = useCallback(() => setEditing(null), []);
   const [player] = useState(() => new Player(project, onError));
@@ -303,8 +304,8 @@ export function Studio({ open, onClose, onStory }: {
         <button className="quiet" onClick={() => open.redo()} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
         <span className="group">
           {onStory && <button className="quiet" onClick={onStory} disabled={busy} aria-label="Story" title="Back to the idea, script and storyboard"><Icon name="story" /><span className="roomy">Story</span></button>}
-          <button className="quiet" onClick={() => setShowVoices(true)} aria-label={making?.running ? undefined : 'Voices and art'} title="Make voices, translations and backgrounds">
-            <Icon name="ai" />{making?.running ? `Making ${making.done} of ${making.total}` : <span className="roomy">Voices and art</span>}
+          <button className="quiet" onClick={() => setShowVoices(true)} aria-label={`Voices and art${missing ? `, ${missing} missing` : ''}`} title="Make voices, translations and backgrounds">
+            {making ? <span className="spinner" /> : <Icon name="ai" />}<span className="roomy">Voices and art</span>{missing > 0 && <span className="lacking"><span className="roomy">· </span>{missing}<span className="roomy"> missing</span></span>}
           </button>
           <button className="quiet" onClick={() => setShowModels(true)} aria-label="Models" title="Which AI model does which job in this cartoon"><Icon name="models" /><span className="roomy">Models</span></button>
         </span>

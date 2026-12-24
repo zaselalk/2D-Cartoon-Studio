@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { tryAi } from '../api';
+import { WaitButton } from '../Busy';
 import { type AiChoice, type AiJob, JOB_KINDS } from '../document/schema';
 import { DrawingView } from '../DrawingView';
 import { Combobox } from './Combobox';
@@ -97,9 +98,8 @@ export function TryIt({ ai, job, choice, input }: { ai: AiState; job: AiJob; cho
 
   return (
     <div className="try">
-      {running
-        ? <button onClick={() => { running.abort(); setRunning(null); }}>Cancel</button>
-        : <button onClick={run} disabled={!connection} title={connection?.builtIn ? 'Free' : 'Sends one small request, which your service may charge for'}>Try it</button>}
+      <WaitButton waiting={!!running} onClick={run} disabled={!connection} title={connection?.builtIn ? 'Free' : 'Sends one small request, which your service may charge for'}>Try it</WaitButton>
+      {running && <button className="quiet" onClick={() => { running.abort(); setRunning(null); }}>Cancel</button>}
       {running && <span className="note" role="status">Waiting for {connection?.label}…</span>}
       {error && <p className="bad" role="alert">{error}</p>}
       {result && (

@@ -134,6 +134,9 @@ export interface UsageEntry extends Price {
   ended?: 'failed' | 'cancelled';
 }
 
+/** Why a service turns everything down for now, and not only the request at hand. */
+export type Refusal = 'limited' | 'key' | 'credit' | 'unreachable';
+
 /** What one request usually came to, in dollars, by job and then by model. Only for those asked often enough to tell. */
 export type TypicalUse = Record<string, Record<string, number>>;
 

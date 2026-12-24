@@ -196,6 +196,15 @@ export const missingItems = (p: Project): Item[] => [
   ...artToMake(p).filter((e) => !isMade(e)).map((e): Item => ({ kind: 'element', elementId: e.id })),
 ];
 
+/** Whether there is still something to make for an item asked for earlier. */
+export function isStillThere(p: Project, item: Item, language: string): boolean {
+  if (item.kind === 'voice') {
+    const clip = findScene(p, item.sceneId)?.clips.find((c) => c.id === item.clipId);
+    return clip?.type === 'dialogue' && !!clip.versions[language]?.text.trim();
+  }
+  return !!findElement(p, item.kind === 'picture' ? item.placeId : item.elementId);
+}
+
 const voiceKey = (sceneId: string, clipId: string) => `${sceneId}/${clipId}`;
 export const itemKey = (item: Item) => (item.kind === 'voice' ? voiceKey(item.sceneId, item.clipId) : item.kind === 'picture' ? `place/${item.placeId}` : `element/${item.elementId}`);
 
@@ -305,35 +314,12 @@ async function makeElement(open: OpenProject, item: Extract<Item, { kind: 'eleme
   apply(open, signal, (x) => setArt(x, e.id, asset), merge);
 }
 
-const VOICES_AT_ONCE = 3;
-const DRAWINGS_AT_ONCE = 2;
-export const MAKE = 'make';
-
-/** Makes voices, paintings and drawings. After a failure nothing new is started, but what is under way is kept. */
-export const make = (open: OpenProject, items: Item[]) => tasksOf(open).run(MAKE, async (signal, step) => {
-  const language = now(open).activeLanguage;
-  const merge = `drag:make-${newId()}`;
-  const failures: unknown[] = [];
-  const work = async (queue: Item[]) => {
-    for (let item = queue.shift(); item && !signal.aborted && failures.length === 0; item = queue.shift()) {
-      try {
-        if (item.kind === 'voice') await makeVoice(open, item, language, merge, signal);
-        else if (item.kind === 'picture') await makePicture(open, item, merge, signal);
-        else await makeElement(open, item, merge, signal);
-        step();
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-  };
-  const p = now(open);
-  const of = (...jobs: AiJob[]) => items.filter((i) => jobs.includes(jobOfItem(p, i)));
-  const [voices, drawings] = [of('voice'), of('drawer')];
-  const several = (count: number, queue: Item[]) => Array.from({ length: count }, () => work(queue));
-  // One painting at a time, places first, so that each can be matched to the ones before.
-  await Promise.all([work([...of('background'), ...of('illustrator')]), ...several(VOICES_AT_ONCE, voices), ...several(DRAWINGS_AT_ONCE, drawings)]);
-  if (failures.length) throw failures[0];
-}, items.length);
+/** Makes one voice, painting or drawing and puts it in the cartoon. Everything with the same `merge` is undone together. */
+export async function makeItem(open: OpenProject, item: Item, language: string, merge: string, signal: AbortSignal): Promise<void> {
+  if (item.kind === 'voice') await makeVoice(open, item, language, merge, signal);
+  else if (item.kind === 'picture') await makePicture(open, item, merge, signal);
+  else await makeElement(open, item, merge, signal);
+}
 
 export const assetSource = (p: Project, assetId: string | undefined) => {
   const asset = p.assets.find((a) => a.id === assetId);

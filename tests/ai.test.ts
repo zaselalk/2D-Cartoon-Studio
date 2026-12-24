@@ -336,6 +336,18 @@ describe('OpenRouter', () => {
     expect(seen.filter((r) => r.method === 'POST')).toHaveLength(3);
   });
 
+  it('says when other requests would fail for the same reason', async () => {
+    const reasonFor = async (status: number, headers = {}) => {
+      answer = withModels(() => ({ status, headers, body: { error: { message: 'no' } } }));
+      const { reason, waitMs } = (await run('writer')).body;
+      return [reason, waitMs];
+    };
+    expect(await reasonFor(429, { 'retry-after': '120' })).toEqual(['limited', 120_000]);
+    expect(await reasonFor(401)).toEqual(['key', undefined]);
+    expect(await reasonFor(402)).toEqual(['credit', undefined]);
+    for (const status of [400, 403, 404, 500]) expect(await reasonFor(status)).toEqual([undefined, undefined]);
+  });
+
   it('does not repeat requests that may have been charged', async () => {
     answer = withModels(() => ({ status: 500, body: '<html>oops</html>' }));
     expect((await run('background')).body.error).toBe('OpenRouter is having trouble (500). Try again in a while.');

@@ -68,6 +68,18 @@ describe('project storage', () => {
     expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409]);
   });
 
+  it('saves while the same project is being read', async () => {
+    const p = project();
+    await send('POST', '/projects', p);
+    let reading = true;
+    const readers = Array.from({ length: 6 }, async () => { while (reading) await (await fetch(`${base}/projects/${p.id}`)).text(); });
+    const answers: number[] = [];
+    for (let revision = 0; revision < 40; revision += 1) answers.push((await send('PUT', `/projects/${p.id}`, { ...p, revision })).status);
+    reading = false;
+    await Promise.all(readers);
+    expect(answers.filter((status) => status !== 200)).toEqual([]);
+  });
+
   it('keeps a backup and leaves no temporary files', async () => {
     const p = project();
     await send('POST', '/projects', p);

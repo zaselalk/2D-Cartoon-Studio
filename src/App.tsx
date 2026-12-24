@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { withOwnModels } from './ai/choices';
+import { queueOf } from './ai/queue';
 import { tasksOf } from './ai/tasks';
 import { USAGE_ADDRESS, UsagePage } from './ai/UsagePage';
 import { loadAi, loadProject } from './api';
@@ -12,6 +13,8 @@ import { Studio } from './Studio';
 /** The address says which project is open, so reloading or bookmarking comes back to it. */
 const projectInAddress = () => /^#\/project\/([a-z0-9-]+)$/.exec(location.hash)?.[1] ?? null;
 const usageInAddress = () => location.hash === USAGE_ADDRESS;
+
+const isWorking = (open: OpenProject) => tasksOf(open).anyRunning() || queueOf(open).isBusy();
 
 export function App() {
   const [id, setId] = useState(projectInAddress);
@@ -47,7 +50,10 @@ export function App() {
     );
     return () => {
       cancelled = true;
-      if (opened) tasksOf(opened).cancelAll();
+      if (opened) {
+        tasksOf(opened).cancelAll();
+        queueOf(opened).end();
+      }
       void opened?.flush();
       setOpen(null);
     };
@@ -55,7 +61,7 @@ export function App() {
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (!open?.persistent || (open.getState().save.kind === 'saved' && !tasksOf(open).anyRunning())) return;
+      if (!open?.persistent || (open.getState().save.kind === 'saved' && !isWorking(open))) return;
       void open.flush();
       event.preventDefault();
     };
@@ -64,7 +70,7 @@ export function App() {
   }, [open]);
 
   const goHome = async () => {
-    if (open && tasksOf(open).anyRunning() && !confirm('AI is still working on this cartoon. Leave anyway and stop it?')) return;
+    if (open && isWorking(open) && !confirm('AI is still working on this cartoon. Leave anyway and stop it? Voices and art that are not finished can be taken up again the next time.')) return;
     await open?.flush();
     if (open?.getState().save.kind === 'error' && !confirm('Your latest changes could not be saved. Leave anyway and lose them?')) return;
     setOpen(null);

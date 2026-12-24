@@ -1,5 +1,5 @@
 import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
-import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, TypicalUse, UsageEntry } from './ai/types';
+import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, Refusal, TypicalUse, UsageEntry } from './ai/types';
 import type { AiChoice, Asset, MouthShape, Project } from './document/schema';
 
 export interface ProjectSummary {
@@ -11,7 +11,8 @@ export interface ProjectSummary {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** `reason` is set when other requests to the same service would fail too, and `waitMs` when it said how long to wait. */
+  constructor(message: string, readonly status: number, readonly reason?: Refusal, readonly waitMs?: number) {
     super(message);
   }
 }
@@ -21,10 +22,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(path, init);
   } catch {
-    throw new ApiError('The studio server is not answering. Is "npm run dev" still running?', 0);
+    throw new ApiError('The studio server is not answering. Is "npm run dev" still running?', 0, 'unreachable');
   }
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(body?.error ?? `The studio server answered ${response.status}.`, response.status);
+  if (!response.ok) throw new ApiError(body?.error ?? `The studio server answered ${response.status}.`, response.status, body?.reason, body?.waitMs);
   return body as T;
 }
 

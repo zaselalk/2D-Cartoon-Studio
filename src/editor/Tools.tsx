@@ -12,9 +12,10 @@ import { AUDIO_TYPES } from './uploads';
 
 export function Tools({ project, scene, chosen, commands, onSound }: {
   project: Project; /** The scene at the playhead. */ scene: Scene; /** The selected element, or the one a selected clip is about. */ chosen: string | undefined;
-  commands: Commands; onSound: (file: File) => void;
+  commands: Commands; onSound: (file: File) => Promise<void>;
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [adding, setAdding] = useState(false);
   const actor = actorFor(project, scene, chosen);
   const name = actor?.name || 'No name';
   const actors = actorsIn(project, scene);
@@ -42,7 +43,7 @@ export function Tools({ project, scene, chosen, commands, onSound }: {
         <div role="group" aria-label="Add to the scene at the playhead">
           <small>Scene</small>
           <button className="camera" onClick={() => commands.add('camera', chosen ?? scene.placed[0]?.elementId)} title="Camera: add a shot at the playhead"><Icon name="camera" /><span>Camera</span></button>
-          <FileButton accept={AUDIO_TYPES} onFile={onSound} className="sound" title="Sound: add a file at the playhead"><Icon name="sound" /><span>Sound</span></FileButton>
+          <FileButton accept={AUDIO_TYPES} waiting={adding} onFile={(file) => { setAdding(true); void onSound(file).finally(() => setAdding(false)); }} className="sound" title="Sound: add a file at the playhead"><Icon name="sound" /><span>Sound</span></FileButton>
         </div>
       </div>
       {menu && <Menu menu={menu} onClose={() => setMenu(null)} />}
