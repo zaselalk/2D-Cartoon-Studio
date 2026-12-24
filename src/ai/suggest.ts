@@ -157,6 +157,23 @@ export function rank(job: AiJob, needs: Needs, offers: Offer[]): Candidate[] {
     || (scoreOf(b) ?? 0) - (scoreOf(a) ?? 0) || (a.usd ?? Infinity) - (b.usd ?? Infinity) || a.offer.model.name.localeCompare(b.offer.model.name));
 }
 
+export interface Stars { /** Out of five, or null when nobody has tested it. */ stars: number | null; /** What the number says and where it comes from. */ why: string }
+
+/** Test results as one number, so that models can be told apart at a glance. Five is the best of the user's own models that can do the job. */
+export function starsOf(job: AiJob, needs: Needs, offers: Offer[], model: ModelInfo): Stars {
+  const { key, what, by, near, enough } = MEASURES[job];
+  const score = model.scores?.[key];
+  if (score === undefined) return { stars: null, why: `Nobody has published test results ${what} for this model, so try it first.` };
+  const others = offers.filter((o) => !o.connection.builtIn && fitOf(job, needs, o.model).cannot.length === 0).flatMap((o) => o.model.scores?.[key] ?? []);
+  const best = Math.max(score, ...others);
+  const [four, three] = [near(best), enough(best)];
+  const stars = score >= four ? 5 - (best - score) / Math.max(1e-9, best - four) : score >= three ? 4 - (four - score) / (four - three) : Math.max(1, 3 - (three - score) / (four - three));
+  return { stars: Math.round(stars * 10) / 10, why: `Scores ${score} ${what} (${by}). Five stars is the best of your models that can do this, which has ${best}.` };
+}
+
+/** The part of a warning that fits beside a model. */
+export const inShort = (text: string) => text.split(/, so |, which |; |: |, and /)[0].replace(/\.$/, '');
+
 /** What test results say about a model, in a few words. */
 export function skillOf(job: AiJob, { level, offer }: Candidate): string {
   const { key, what } = MEASURES[job];

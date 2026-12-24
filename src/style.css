@@ -115,17 +115,59 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .no-model { display: grid; gap: 8px; padding: 12px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--raised); }
 .later-jobs > summary { cursor: pointer; color: var(--soft); padding: 6px 0; }
 .later-jobs > ul { margin-top: 8px; }
-.voice-box { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
-.voice-box > span { color: var(--soft); line-height: 34px; }
-.job-cards { display: grid; gap: 10px; }
-.job-cards > li { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
-.job-cards header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-.job-cards .tag { color: var(--soft); }
+.total { display: grid; gap: 2px; font-size: 15px; }
+.total small { color: var(--soft); font-size: 13px; }
+.job-rows { display: grid; border: 1px solid var(--line); border-radius: 12px; }
+.job-rows > li { display: grid; grid-template-columns: 136px minmax(0, 1fr) 92px 112px 78px 68px; gap: 6px 10px; align-items: center; padding: 10px 14px; }
+.job-rows > li + li { border-top: 1px solid var(--line); }
+.job-rows .model { overflow-wrap: anywhere; color: var(--soft); }
+.job-rows em { display: block; color: var(--accent); font-size: 12px; font-style: normal; }
+.job-rows .cost { color: var(--soft); font-size: 13px; }
+.job-rows .card-actions, .job-rows .try { display: contents; }
+.job-rows .card-actions > button { grid-column: 5; padding-inline: 8px; }
+.job-rows .try > .waits { grid-column: 6; padding-inline: 8px; }
+.job-rows > li > :is(p, ul, .voice-picker), .job-rows .try > :is(p, .note, .quiet, .result) { grid-column: 2 / -1; }
+.job-rows .try > .quiet { justify-self: start; }
+.stars { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 28px; padding: 0 6px; background: none; font-variant-numeric: tabular-nums; }
+.stars i, .star { color: var(--accent); font-style: normal; }
+.stars .info { margin-left: auto; width: 16px; height: 16px; border: 1px solid var(--edge); border-radius: 50%; font-size: 11px; line-height: 14px; text-align: center; color: var(--soft); }
+.stars[aria-expanded='true'] .info { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.untested { color: var(--soft); font-size: 12px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.job-rows p { font-size: 13px; }
+.warn { color: var(--show); font-size: 13px; }
+.instead { color: var(--soft); }
+.instead .link { margin-left: 8px; }
+.voice-picker { display: grid; gap: 8px; min-width: 0; }
+.voice-now { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.voice-now .current { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; justify-content: start; align-items: baseline; padding: 6px 10px; text-align: left; white-space: normal; }
+.voice-now > input { flex: 1; min-width: 0; }
+.hear { flex: none; min-width: 34px; padding: 0 8px; }
+.hear.costs { border-style: dashed; }
+.voice-list { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); }
+.voice-list .find { display: flex; flex-wrap: wrap; gap: 8px; }
+.voice-list .find input { flex: 1 1 150px; min-width: 0; }
+.voice-list ul { display: grid; gap: 2px; max-height: 300px; overflow: auto; list-style: none; }
+.voice-list li { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border: 0; border-radius: 7px; }
+.voice-list li > button:first-child { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; justify-content: start; align-items: baseline; padding: 5px 8px; background: none; text-align: left; white-space: normal; }
+.voice-list li > button:first-child:hover { background: var(--hover); }
+.voice-list li.chosen b { color: var(--accent); }
+.voice-list em { color: var(--accent); font-size: 12px; font-style: normal; }
+.voice-picker small, .idea small { color: var(--soft); }
+.chips { display: flex; gap: 4px; }
+.usual-voice { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.sounds { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
+.idea { display: flex; gap: 8px; align-items: center; padding: 8px; border-radius: 8px; background: var(--raised); }
+.idea > span { flex: 1; min-width: 0; display: grid; }
+@media (max-width: 720px) {
+  .job-rows > li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .job-rows .job { grid-column: 1; } .job-rows .stars { grid-column: 2 / 4; grid-row: 1; justify-self: end; }
+  .job-rows .model { grid-column: 1; } .job-rows .cost { grid-column: 2 / 4; justify-self: end; }
+  .job-rows .card-actions > button { grid-column: 2; } .job-rows .try > .waits { grid-column: 3; }
+  .job-rows > li > :is(p, ul, .voice-picker), .job-rows .try > :is(p, .note, .quiet, .result) { grid-column: 1 / -1; }
+}
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .card-actions > .try { display: contents; }
-.uses { display: flex; align-items: center; gap: 8px; }
-.uses .icon { flex: none; color: var(--good); }
-.proposal { display: grid; gap: 6px; padding-left: 12px; border-left: 3px solid var(--accent); }
 .reasons { display: grid; gap: 3px; color: var(--soft); font-size: 13px; list-style: none; }
 .reasons .beware { color: var(--show); }
 .things { display: grid; gap: 10px; }
@@ -348,7 +390,7 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .make-row p { flex: 1 1 260px; }
 .make-row .primary { min-height: 40px; }
 .voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-.voices li { display: grid; align-content: start; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.voices > li { display: grid; align-content: start; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .takes li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .takes li:first-child { border-top: 0; }
 .takes b { margin-inline-end: 6px; }

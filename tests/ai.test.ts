@@ -92,6 +92,38 @@ const chat = (content: unknown, cost?: number) => ({
 const withModels = (rest: (r: Seen) => Reply | undefined, lists: Record<string, unknown[]> = {}) => (r: Seen) =>
   (r.method === 'GET' && !r.path.startsWith('/generation') ? { body: { data: lists[r.path] ?? [] } } : rest(r));
 
+describe('hearing a voice', () => {
+  const hear = (choice: object, language = 'en') => send('POST', '/ai/sample', { choice, language });
+  const spoken = () => seen.filter((r) => r.path.endsWith('/audio/speech')).length;
+
+  it('asks once for each voice and language, and then has it on this computer', async () => {
+    answer = withModels(() => ({ body: MP3 }));
+    const choice = { connection: await compatible(), model: 'speaker', voice: 'nova' };
+    expect((await send('GET', '/ai/samples')).body).toEqual([]);
+    const [first, second] = await Promise.all([hear(choice), hear(choice)]);
+    expect([first.status, second.body.data, spoken()]).toEqual([200, first.body.data, 1]);
+    expect((await hear(choice)).body).toMatchObject({ usd: 0, data: MP3.toString('base64') });
+    expect(spoken()).toBe(1);
+    await hear(choice, 'si');
+    await hear({ ...choice, voice: 'echo' });
+    expect(spoken()).toBe(3);
+    expect(seen.filter((r) => r.path.endsWith('/audio/speech'))[1].body.input).toMatch(/[\u0D80-\u0DFF]/);
+    const { body } = await send('GET', '/ai/samples');
+    expect(body).toHaveLength(3);
+    expect(body).toContainEqual({ source: choice.connection, model: 'speaker', voice: 'nova', language: 'en' });
+  });
+
+  it('keeps nothing when it failed, so that it can be tried again', async () => {
+    answer = withModels(() => ({ status: 400, body: { error: { message: 'No such voice' } } }));
+    const choice = { connection: await compatible(), model: 'speaker', voice: 'nobody' };
+    expect((await hear(choice)).body.error).toMatch(/No such voice/);
+    answer = withModels(() => ({ body: MP3 }));
+    expect((await hear(choice)).status).toBe(200);
+    expect((await send('POST', '/ai/sample', { choice, language: '../x' })).status).toBe(400);
+    expect((await hear({ ...choice, connection: 'gone' })).status).toBe(400);
+  });
+});
+
 describe('AI settings', () => {
   it('starts with the free demo for every job and saves nothing until asked', async () => {
     const { body } = await send('GET', '/ai');
@@ -402,7 +434,7 @@ describe('Google AI Studio', () => {
     const [current, older] = await models('speech');
     expect(current.voices).toHaveLength(32);
     expect(current.voices[0]).toEqual({ id: 'voice_1', name: 'Ogre', note: 'Your own voice' });
-    expect(current.voices.at(-1)).toEqual({ id: 'lib-1', name: 'Nora', note: 'female, en-GB', language: 'en-GB' });
+    expect(current.voices.at(-1)).toEqual({ id: 'lib-1', name: 'Nora', gender: 'female', language: 'en-GB' });
     expect(older.voices).toHaveLength(30);
   });
 

@@ -1,10 +1,10 @@
 /** What a cartoon asks of its models, worked out from its script, or from its scenes once there are some. */
 import { SHAPES } from '../project';
-import type { Art, Element, ElementOf, Project } from '../document/schema';
+import type { AiJob, Art, Element, ElementOf, Project } from '../document/schema';
 import { isReal } from '../document/facts';
 import { elementsOf, findElement } from '../elements';
 import { elementsOfScript, scriptSeconds, spokenLines } from '../document/storyboard';
-import { allLines, clothesToDraw, originalLanguage, placesOf } from '../document/takes';
+import { allLines, clothesToDraw, linesToTranslate, linesToVoice, originalLanguage, placesOf, wordsToTranslate } from '../document/takes';
 import { estimateSpeech } from '../document/layout';
 
 export interface Needs {
@@ -69,6 +69,36 @@ const withScripted = (p: Project): Element[] => {
   const coming = scriptAhead(p) ? elementsOfScript(p) : [];
   return [...p.elements.filter((e) => !coming.some((x) => x.id === e.id)), ...coming];
 };
+
+/** Whether a job still has work in this cartoon, has done it, or has none yet. */
+export type JobState = 'now' | 'done' | 'later';
+export function stateOf(p: Project, job: AiJob, n: Needs = needsOf(p)): JobState {
+  const ahead = !!scriptAhead(p);
+  const lines = allLines(p).length > 0 && !ahead;
+  const has = (left: boolean, any: boolean): JobState => (left ? 'now' : any ? 'done' : 'later');
+  switch (job) {
+    case 'researcher': return has(!!n.real && !p.story?.script && !p.story?.facts?.list.length, !!n.real);
+    case 'writer': return has(!p.story?.script && !lines, true);
+    case 'director': return has(!lines, true);
+    case 'translator': return has(n.languages.length > 1 && (ahead || waitingLanguages(p).length > 0), n.languages.length > 1);
+    case 'voice': return has(!lines || n.languages.some((l) => linesToVoice({ ...p, activeLanguage: l }).length > 0), true);
+    case 'background': return has(ahead || n.places === 0 || unpainted(p) > 0, true);
+    case 'drawer': return has(n.drawn > 0, n.things > 0);
+    case 'illustrator': return has(n.painted > 0, p.elements.some((e) => (e.kind === 'thing' || e.kind === 'picture') && e.assetId));
+  }
+}
+const waitingLanguages = (p: Project) => p.languages.filter((l) => linesToTranslate(p, l).length + wordsToTranslate(p, l).length > 0);
+const unpainted = (p: Project) => placesOf(p).filter((x) => !x.painted).length;
+
+/** The same needs, counting only what is not made yet, for saying what the rest will cost. */
+export function needsLeft(p: Project, job: AiJob, n: Needs = needsOf(p)): Needs {
+  if (scriptAhead(p) || allLines(p).length === 0) return n;
+  if (job === 'background') return { ...n, places: unpainted(p) };
+  if (job === 'translator') return { ...n, languages: [n.languages[0], ...waitingLanguages(p)] };
+  if (job !== 'voice') return n;
+  const texts = n.languages.flatMap((l) => linesToVoice({ ...p, activeLanguage: l }).map(({ clip }) => clip.versions[l].text));
+  return { ...n, languages: [n.languages[0]], lines: texts.length, letters: texts.join('').length, spoken: texts.reduce((sum, t) => sum + estimateSpeech(t), 0) };
+}
 
 export function needsOf(p: Project): Needs {
   const script = scriptAhead(p);

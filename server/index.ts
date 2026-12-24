@@ -11,6 +11,7 @@ import { HttpError, ProviderError, refusalOf } from './errors.ts';
 import { lipSync, rhubarbPath } from './lipsync.ts';
 import { ProjectStore } from './projects.ts';
 import { defaultProviders } from './providers/index.ts';
+import { SampleStore } from './samples.ts';
 import { SettingsStore } from './settings.ts';
 import { runStory } from './story.ts';
 import { typicalUse, UsageLog } from './usage.ts';
@@ -55,6 +56,7 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
   const settings = new SettingsStore(settingsFolder, providers);
   const usage = new UsageLog(settingsFolder);
   const ai = new Ai(settings, projects, usage);
+  const samples = new SampleStore(settingsFolder, ai, settings);
 
   /** The studio's record, along with what cartoons noted themselves before there was one. */
   async function listUsage(projectId: string | null): Promise<UsageEntry[]> {
@@ -101,6 +103,10 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
       }
       case 'POST lipsync':
         return lipSync(rhubarbPath(root), await readJson(req), signal);
+      case 'GET samples':
+        return samples.list();
+      case 'POST sample':
+        return samples.get(await readJson(req), signal);
       case 'POST try':
         return ai.run(await readJson(req), signal);
       default:

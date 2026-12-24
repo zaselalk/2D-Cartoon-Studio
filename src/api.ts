@@ -1,4 +1,5 @@
 import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
+import type { SampleOf } from './ai/samples';
 import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, Refusal, TypicalUse, UsageEntry } from './ai/types';
 import type { AiChoice, Asset, MouthShape, Project } from './document/schema';
 
@@ -67,6 +68,10 @@ const callAi = <T>(path: string, request: unknown, signal: AbortSignal) =>
 
 /** One sample request whose answer is only shown, not kept. */
 export const tryAi = (request: AiRunRequest, signal: AbortSignal) => callAi<AiResult>('/api/ai/try', request, signal);
+
+/** A voice saying a sentence. Made once for each voice and language, and free from then on. */
+export const hearVoice = (choice: AiChoice, language: string, signal: AbortSignal) => callAi<{ type: string; data: string } & Price>('/api/ai/sample', { choice, language }, signal);
+export const listSamples = () => call<SampleOf[]>('/api/ai/samples');
 
 /** The same, but the sound or picture is stored with the project as soon as it arrives. */
 export const runAi = (projectId: string, request: AiRunRequest, signal: AbortSignal) =>

@@ -133,6 +133,8 @@ const elementBase = {
   scripted: z.literal(true).optional(),
 };
 
+/** How a speaker should sound. */
+const sounds = z.object({ gender: z.enum(['female', 'male']).optional(), tone: z.string().max(80).optional() }).optional();
 /** Without one, a speaker uses the voice job's choice. */
 const voice = aiChoiceSchema.optional();
 
@@ -152,12 +154,12 @@ const pieceSchema = z.object({
 
 const elementSchema = z.discriminatedUnion('kind', [
   z.object({
-    ...elementBase, kind: z.literal('character'), look: lookSchema, voice,
+    ...elementBase, kind: z.literal('character'), look: lookSchema, voice, sounds,
     /** Drawn by AI. Each takes the place of what the look says about it. */
     parts: partsSchema.optional(),
     wears,
   }),
-  z.object({ ...elementBase, kind: z.literal('narrator'), voice }),
+  z.object({ ...elementBase, kind: z.literal('narrator'), voice, sounds }),
   z.object({
     ...elementBase,
     kind: z.literal('thing'),
@@ -369,11 +371,11 @@ const scriptPlaceSchema = z.object({
 const scriptSchema = z.object({
   title: z.string().max(80),
   telling: z.enum(TELLINGS).optional(),
-  narrator: z.object({ id, name: z.string().max(80), about: z.string().max(500) }).optional(),
+  narrator: z.object({ id, name: z.string().max(80), about: z.string().max(500), sounds }).optional(),
   /** Missing on scripts from before things were part of them. */
   items: z.array(scriptItemSchema).optional(),
   places: z.array(scriptPlaceSchema).optional(),
-  characters: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(500), look: lookSchema, wears })),
+  characters: z.array(z.object({ id, name: z.string().max(80), about: z.string().max(500), look: lookSchema, wears, sounds })),
   /** What the idea asks to see, with what shows it in the script, if anything does. */
   asked: z.array(z.object({ what: z.string().max(120), by: id.optional() })).max(20).optional(),
   scenes: z.array(z.object({
@@ -451,6 +453,7 @@ export type Asset = z.infer<typeof assetSchema>;
 export type MouthShape = (typeof MOUTH_SHAPES)[number];
 export type Expression = (typeof EXPRESSIONS)[number];
 export type Facing = (typeof FACINGS)[number];
+export type Sounds = NonNullable<z.infer<typeof sounds>>;
 export type CaptionLook = (typeof CAPTION_LOOKS)[number];
 export type Shot = (typeof SHOTS)[number];
 export type Effect = (typeof EFFECTS)[number];

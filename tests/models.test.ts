@@ -5,8 +5,8 @@ import { demo } from '../server/providers/demo';
 import { knownGoogle } from '../server/providers/knownModels';
 import { needsModel } from '../src/ai/ChooseModel';
 import { demoChoice, chooseModels, choiceFor, withOwnModels } from '../src/ai/choices';
-import { artOf, needsOf, type Needs, suggestedArt } from '../src/ai/needs';
-import { type Aim, costOf, fitOf, suggest, type Suggestion, isNeeded, rank, skillOf } from '../src/ai/suggest';
+import { artOf, needsLeft, needsOf, type Needs, stateOf, suggestedArt } from '../src/ai/needs';
+import { type Aim, costOf, fitOf, suggest, type Suggestion, inShort, isNeeded, rank, skillOf, starsOf } from '../src/ai/suggest';
 import type { AiState, ConnectionInfo, ModelInfo } from '../src/ai/types';
 import { AI_JOBS, type AiJob, type ElementKind, type ElementOf, projectSchema } from '../src/document/schema';
 import { blankProject, makeElement as makeIn, starterProject, storyProject } from '../src/document/templates';
@@ -119,6 +119,29 @@ describe('suggestions', () => {
     expect(ranked.at(-1)!.cannot).toHaveLength(1);
     expect(skillOf('drawer', ranked[0])).toBe('among your best for drawing with shapes (1500)');
     expect(rank('drawer', needs, [])).toEqual([]);
+  });
+
+  it('gives stars by how close a model comes to the best of them', () => {
+    const offers = [model('top', { scores: { svg: 1500 } }), model('near', { scores: { svg: 1450 } }), model('fair', { scores: { svg: 1300 } }), model('weak', { scores: { svg: 200 } }), model('new')]
+      .map((m) => ({ connection: service, model: m }));
+    expect(offers.map((o) => starsOf('drawer', needs, offers, o.model).stars)).toEqual([5, 4.5, 3.5, 1, null]);
+  });
+
+  it('shortens a warning to what is wrong', () => {
+    expect(inShort('Its voices are not listed, so you have to type the name of one.')).toBe('Its voices are not listed');
+    expect(inShort('Sinhala, Tamil and Hindi is not among its languages.')).toBe('Sinhala, Tamil and Hindi is not among its languages');
+  });
+
+  it('knows which jobs are done, and prices only what is left', () => {
+    const p = starterProject(options);
+    expect((['writer', 'director', 'voice', 'translator'] as const).map((job) => stateOf(p, job))).toEqual(['done', 'done', 'now', 'later']);
+    const blank = storyProject(options);
+    expect((['writer', 'director', 'voice', 'background'] as const).map((job) => stateOf(blank, job))).toEqual(['now', 'now', 'now', 'now']);
+    const all = needsLeft(p, 'voice');
+    const spoken = { ...p, scenes: p.scenes.map((s) => ({ ...s, clips: s.clips.map((c) => (c.type !== 'dialogue' ? c
+      : { ...c, versions: { ...c.versions, en: { ...c.versions.en, take: { text: c.versions.en.text, assetId: 'a', duration: 1, mouth: [] } } } })) })) } as unknown as typeof p;
+    expect(all.letters).toBe(needsOf(p).letters);
+    expect([needsLeft(spoken, 'voice').letters, stateOf(spoken, 'voice')]).toEqual([0, 'done']);
   });
 
   it('counts only jobs that something in the studio uses', () => {

@@ -7,8 +7,8 @@ import { inDollars, speaks } from '../ai/suggest';
 import type { AiState } from '../ai/types';
 import { CartoonCost } from '../ai/UsagePage';
 import { ArtButtons, useArtPrices } from '../ai/ArtButtons';
-import { VoiceChoice } from '../ai/VoiceChoice';
-import { choiceFor } from '../ai/choices';
+import { useVoiceIdeas, VoiceChoice } from '../ai/VoiceChoice';
+import { choiceFor, voiceFor } from '../ai/choices';
 import { Earlier } from '../ai/Earlier';
 import { MakeAgain, MakeButton, MakeList, MakeProblem, QueueBar, requestSummary, useMissing } from '../ai/Making';
 import { usePriceOf } from '../ai/prices';
@@ -119,9 +119,13 @@ function Cast({ open, project, ai }: Props) {
   const speakers = speakersOf(project);
   const missing = useMissing(open, project);
   const lines = linesToVoice(project);
+  const ideas = useVoiceIdeas(project);
   if (speakers.length === 0) return null;
-  const mixed = () => open.update((p) => speakers.reduce(
-    (next, c, i) => setVoice(next, c.id, { connection: choice.connection, model: choice.model, voice: voices[i % voices.length].id }), p));
+  const suited = speakers.every((c) => { const now = voiceFor(project, c); return now.connection === choice.connection && now.model === choice.model && now.voice === ideas.get(c.id)?.voice.id; });
+  const useIdeas = () => open.update((p) => speakers.reduce((next, c) => {
+    const idea = ideas.get(c.id);
+    return idea ? setVoice(next, c.id, { connection: choice.connection, model: choice.model, voice: idea.voice.id }) : next;
+  }, p));
   return (
     <section>
       <h2>Who sounds like what</h2>
@@ -129,7 +133,7 @@ function Cast({ open, project, ai }: Props) {
         <p className="bad">{model.name} does not list {languageName(project.activeLanguage)} among its languages. Choose another voice model before making these lines.</p>
       )}
       {voices.length > 1 && speakers.length > 1 && (
-        <div className="buttons"><button onClick={mixed}>Give everyone a different voice</button></div>
+        <div className="make-row"><button disabled={suited} onClick={useIdeas}>{suited ? 'Everyone has the suggested voice' : 'Use the suggested voices'}</button><p className="note">Chosen by how each should sound. Lines that are already spoken keep their voice until you make them again.</p></div>
       )}
       <ul className="voices">
         {speakers.map((c) => {

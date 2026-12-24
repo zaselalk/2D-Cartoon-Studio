@@ -9,14 +9,22 @@ import { charged, count } from './used.ts';
 
 const SERVICE = 'Google AI Studio';
 
+/** From the voice tables at docs.cloud.google.com/text-to-speech/docs/gemini-tts and .../chirp3-hd, which agree. The others are male. */
+const FEMALE = new Set('Achernar Aoede Autonoe Callirrhoe Despina Erinome Gacrux Kore Laomedeia Leda Pulcherrima Sulafat Vindemiatrix Zephyr'.split(' '));
 /** The voices every speech model has, with Google's own one-word descriptions. */
-const STUDIO_VOICES: VoiceInfo[] = Object.entries({
+export const STUDIO_VOICES: VoiceInfo[] = Object.entries({
   Zephyr: 'Bright', Puck: 'Upbeat', Charon: 'Informative', Kore: 'Firm', Fenrir: 'Excitable', Leda: 'Youthful', Orus: 'Firm',
   Aoede: 'Breezy', Callirrhoe: 'Easy-going', Autonoe: 'Bright', Enceladus: 'Breathy', Iapetus: 'Clear', Umbriel: 'Easy-going',
   Algieba: 'Smooth', Despina: 'Smooth', Erinome: 'Clear', Algenib: 'Gravelly', Rasalgethi: 'Informative', Laomedeia: 'Upbeat',
   Achernar: 'Soft', Alnilam: 'Firm', Schedar: 'Even', Gacrux: 'Mature', Pulcherrima: 'Forward', Achird: 'Friendly',
   Zubenelgenubi: 'Casual', Vindemiatrix: 'Gentle', Sadachbia: 'Lively', Sadaltager: 'Knowledgeable', Sulafat: 'Warm',
-}).map(([id, note]) => ({ id, note }));
+}).map(([id, note]) => ({ id, note, gender: FEMALE.has(id) ? 'female' : 'male' }));
+
+/** Services write it as they like. Anything else is left out. */
+const genderOf = (said: unknown): Pick<VoiceInfo, 'gender'> => {
+  const word = String([said].flat()[0] ?? '').toLowerCase();
+  return word === 'female' || word === 'male' ? { gender: word } : {};
+};
 
 /** Speech models from before the voice library know only the studio voices. */
 const hasLibrary = (model: string) => !/^gemini-(2\.5|3\.1)-/.test(model);
@@ -71,7 +79,8 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
     }
     const studio = new Set(STUDIO_VOICES.map((v) => v.id));
     const describe = (v: any): VoiceInfo => ({
-      id: v.id, name: v.display_name || v.id, note: [v.gender, v.accent, v.language_code, v.persona].flat().filter(Boolean).join(', '),
+      id: v.id, name: v.display_name || v.id, note: [v.persona].flat().filter(Boolean).join(', ') || undefined,
+      ...genderOf(v.gender), ...(typeof v.accent === 'string' && v.accent ? { accent: v.accent } : {}),
       ...(typeof [v.language_code].flat()[0] === 'string' ? { language: [v.language_code].flat()[0] } : {}),
     });
     const usable = listed.filter((v) => typeof v?.id === 'string' && !studio.has(v.id));

@@ -8,7 +8,7 @@ import type { OpenProject } from '../projectStore';
 import { chooseModels, demoChoice } from './choices';
 import { needsOf } from './needs';
 import { type Offers, useOffers } from './store';
-import { type Candidate, inDollars, rank, skillOf, suggest } from './suggest';
+import { type Candidate, inDollars, rank, type Stars, starsOf, suggest } from './suggest';
 import type { AiState, ModelInfo } from './types';
 
 export const JOBS: Record<AiJob, { title: string; about: string; /** Completes "a model for…". */ doing: string; /** What one request makes. */ each: string; later?: string }> = {
@@ -51,7 +51,7 @@ const withVoice = (job: AiJob, choice: AiChoice, model: ModelInfo | undefined, n
 /** Services such as OpenRouter list hundreds; past the first few dozen, a name is quicker than scrolling. */
 const SHOWN = 30;
 
-const hasOnlyDemo = (ai: AiState) => ai.connections.every((c) => c.builtIn);
+export const hasOnlyDemo = (ai: AiState) => ai.connections.every((c) => c.builtIn);
 
 /** Every model that can do a job, best first. One click chooses it and closes the list. */
 export function ChooseModel({ open, project, ai, job, onClose, onAll, onServices }: {
@@ -98,8 +98,8 @@ export function ChooseModel({ open, project, ai, job, onClose, onAll, onServices
           {shown.map((c) => (
             <Row
               key={`${c.offer.connection.id}/${c.offer.model.id}`} name={c.offer.model.name} chosen={sameModel(now, choiceOf(c))} suggested={c === top}
-              facts={[real.length > 1 && `Through ${c.offer.connection.label}`, skillOf(job, c), c.usd === null ? 'price not known' : c.usd === 0 ? 'free' : `${inDollars(c.usd)} ${each}`]}
-              warning={c.cannot[0] ?? c.beware[0]} onClick={() => choose(choiceOf(c), c.offer.model)}
+              facts={[real.length > 1 && `Through ${c.offer.connection.label}`, c.usd === null ? 'price not known' : c.usd === 0 ? 'free' : `${inDollars(c.usd)} ${each}`]}
+              rating={starsOf(job, needs, listed, c.offer.model)} warning={c.cannot[0] ?? c.beware[0]} onClick={() => choose(choiceOf(c), c.offer.model)}
             />
           ))}
           {/* Some services do not say which models they have, so a name can be used as typed. */}
@@ -123,14 +123,14 @@ export function ChooseModel({ open, project, ai, job, onClose, onAll, onServices
   );
 }
 
-function Row({ name, facts, warning, chosen, suggested, onClick }: {
-  name: string; facts: (string | false)[]; warning?: string; chosen?: boolean; suggested?: boolean; onClick: () => void;
+function Row({ name, facts, rating, warning, chosen, suggested, onClick }: {
+  name: string; facts: (string | false)[]; rating?: Stars; warning?: string; chosen?: boolean; suggested?: boolean; onClick: () => void;
 }) {
   const text = facts.filter(Boolean).join(' · ');
   return (
     <li>
       <button className={chosen ? 'chosen' : ''} aria-current={chosen || undefined} onClick={onClick}>
-        <span className="line"><b>{name}</b>{suggested && <em>Suggested: good value</em>}{chosen && <em className="now"><Icon name="check" />In use</em>}</span>
+        <span className="line"><b>{name}</b>{rating && <span className={rating.stars === null ? 'untested' : 'star'} title={rating.why}>{rating.stars === null ? 'not tested' : `★ ${rating.stars.toFixed(1)}`}</span>}{suggested && <em>Suggested: good value</em>}{chosen && <em className="now"><Icon name="check" />In use</em>}</span>
         <small>{text.replace(/^./, (c) => c.toUpperCase())}</small>
         {warning && <small className="beware">{warning}</small>}
       </button>

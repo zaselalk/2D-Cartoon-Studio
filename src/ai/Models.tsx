@@ -4,40 +4,46 @@ import { rememberWriter } from '../api';
 import { Dialog } from '../Dialog';
 import { AI_JOBS, type AiChoice, type AiJob, JOB_KINDS, type Project } from '../document/schema';
 import { speakersOf } from '../elements';
-import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import { AiSettings } from './AiSettings';
 import { chooseModels, choiceFor, demoChoice } from './choices';
 import { ArtButtons, ARTS, useArtPrices } from './ArtButtons';
-import { ChooseModel, describeChoice, JOBS, OpenModels, sameModel as same, setModel } from './ChooseModel';
-import { Combobox } from './Combobox';
+import { ChooseModel, describeChoice, hasOnlyDemo, JOBS, OpenModels, sameModel as same, setModel } from './ChooseModel';
 import { languageName } from './languages';
 import { TryIt } from './ModelPicker';
-import { artOf, type Needs, needsOf, suggestionFor, thingsToMake } from './needs';
+import { artOf, type JobState, type Needs, needsLeft, needsOf, stateOf, suggestionFor, thingsToMake } from './needs';
 import { type Offers, useAi, useOffers } from './store';
-import { type Aim, AIMS, fitOf, inDollars, isNeeded, list, plural, suggest, type Suggestion } from './suggest';
+import { type Aim, AIMS, costOf, fitOf, inDollars, inShort, list, type Offer, plural, type Stars, starsOf, suggest, type Suggestion } from './suggest';
 import type { AiState } from './types';
+import { VoicePicker } from './VoicePicker';
 
 export function Models({ open, project, ai, onServices }: { open: OpenProject; project: Project; ai: AiState; onServices: () => void }) {
   const [aim, setAim] = useState<Aim>('value');
   const offers = useOffers(ai.connections);
   const needs = needsOf(project);
-  const alone = ai.connections.every((c) => c.builtIn);
-  const found = AI_JOBS.map((job) => ({ job, needed: isNeeded(job, needs), suggestion: suggest(job, needs, offers.offers[JOB_KINDS[job]], aim) }));
-  const usable = found.flatMap(({ job, needed, suggestion }) => (typeof suggestion === 'string' ? [] : [{ job, needed, suggestion }]));
+  const alone = hasOnlyDemo(ai);
+  const found = AI_JOBS.map((job): Found => {
+    const listed = offers.offers[JOB_KINDS[job]];
+    const state = stateOf(project, job, needs);
+    const chosen = project.ai?.[job];
+    const suggestion = suggest(job, needs, listed, aim);
+    const inUse = chosen ?? (typeof suggestion === 'string' ? undefined : suggestion.choice);
+    const offer = inUse && listed.find((o) => same(inUse, { connection: o.connection.id, model: o.model.id }));
+    const demo = chosen?.connection === 'demo';
+    const usd = demo ? 0 : offer ? costOf(job, needsLeft(project, job, needs), offer.model, offer.usual?.[job]) : null;
+    return { job, state, suggestion, chosen, offer, usd };
+  });
+  const usable = found.flatMap(({ job, suggestion }) => (typeof suggestion === 'string' ? [] : [{ job, suggestion }]));
   const allUsed = usable.length > 0 && usable.every(({ job, suggestion }) => same(project.ai?.[job], suggestion.choice));
-  const counted = usable.filter((x) => x.needed);
-  const total = counted.reduce((sum, x) => sum + (x.suggestion.usd ?? 0), 0);
-  const unpriced = counted.filter((x) => x.suggestion.usd === null).map((x) => JOBS[x.job].title.toLowerCase());
+  const ahead = found.filter((x) => x.state === 'now');
+  const total = ahead.reduce((sum, x) => sum + (x.usd ?? 0), 0);
+  const unpriced = ahead.filter((x) => x.usd === null).map((x) => JOBS[x.job].title.toLowerCase());
 
   const [picking, setPicking] = useState<AiJob | null>(null);
-  const card = ({ job, needed, suggestion }: (typeof found)[number]) => (
-    <JobCard
-      key={job} job={job} project={project} ai={ai} offers={offers} needs={needs} needed={needed}
-      suggestion={alone || offers.loading ? null : suggestion} onChoose={(choice) => setModel(open, job, choice)} onPick={() => setPicking(job)}
-    />
+  const row = (x: Found) => (
+    <JobRow key={x.job} {...x} project={project} ai={ai} offers={offers} needs={needs} onChoose={(choice) => setModel(open, x.job, choice)} onPick={() => setPicking(x.job)} />
   );
-  const later = found.filter((x) => !x.needed);
+  const [done, later] = [found.filter((x) => x.state === 'done'), found.filter((x) => x.state === 'later')];
   const useAll = () => {
     open.update((p) => chooseModels(p, Object.fromEntries(usable.map(({ job, suggestion }) => {
       const now = p.ai?.[job];
@@ -51,13 +57,6 @@ export function Models({ open, project, ai, onServices }: { open: OpenProject; p
   return (
     <div className="models">
       <section className="make-all">
-        <p>
-          This cartoon has {list([
-            `${plural(needs.lines, 'line')} for ${plural(needs.speakers, 'voice')} in ${list(needs.languages.map(languageName))}`,
-            ...(needs.places ? [`${plural(needs.places, 'background')} to paint`] : []),
-            ...(needs.drawn ? [`${plural(needs.drawn, 'drawing')} to make`] : []), ...(needs.painted ? [`${plural(needs.painted, 'thing')} or ${needs.painted === 1 ? 'picture' : 'pictures'} to paint`] : []),
-          ])}.
-        </p>
         {alone ? (
           <div className="make-row">
             <button className="primary" onClick={onServices}>Add an AI service</button>
@@ -65,31 +64,42 @@ export function Models({ open, project, ai, onServices }: { open: OpenProject; p
           </div>
         ) : (
           <>
-            <fieldset className="aims">
-              <legend>Suggest for</legend>
-              {(Object.keys(AIMS) as Aim[]).map((key) => (
-                <label key={key}><input type="radio" name="aim" checked={aim === key} onChange={() => setAim(key)} />{AIMS[key]}</label>
-              ))}
-            </fieldset>
+            {ahead.length > 0 && (
+              <p className="total" role="status">
+                <span>{offers.loading ? 'Looking at your models…' : <><b>{total === 0 && unpriced.length ? 'Price not known' : sentence(inDollars(total))}</b> for what is still to come{unpriced.length > 0 && total > 0 && `, not counting the ${list(unpriced)}`}.</>}</span>
+                <small>{list([
+                  `${plural(needs.lines, 'line')} in ${list(needs.languages.map(languageName))}`,
+                  ...(needs.places ? [plural(needs.places, 'background')] : []),
+                  ...(needs.drawn ? [plural(needs.drawn, 'drawing')] : []), ...(needs.painted ? [plural(needs.painted, 'painting')] : []),
+                ])} in this cartoon. A rough guess.</small>
+              </p>
+            )}
             <div className="make-row">
-              <button className="primary" disabled={offers.loading || usable.length === 0 || allUsed} onClick={useAll}>
-                {offers.loading ? 'Looking at your models…' : allUsed ? 'All suggestions are used' : 'Use all suggestions'}
+              <button className={allUsed ? '' : 'primary'} disabled={offers.loading || usable.length === 0 || allUsed} onClick={useAll}>
+                {allUsed ? 'All suggestions are used' : 'Use all suggestions'}
               </button>
-              {!offers.loading && counted.length > 0 && (
-                <p className="note">
-                  Making the whole cartoon once: {inDollars(total)}{unpriced.length > 0 && `, not counting the ${unpriced.join(' and ')}, whose price is not known`}. A rough guess. Choosing costs nothing.
-                </p>
-              )}
+              <fieldset className="aims">
+                <legend>Suggest for</legend>
+                {(Object.keys(AIMS) as Aim[]).map((key) => (
+                  <label key={key}><input type="radio" name="aim" checked={aim === key} onChange={() => setAim(key)} />{AIMS[key]}</label>
+                ))}
+              </fieldset>
             </div>
           </>
         )}
         {offers.errors.map((e) => <p key={e} className="bad" role="alert">{e}</p>)}
       </section>
-      <ul className="job-cards">{found.filter((x) => x.needed).map(card)}</ul>
+      {ahead.length > 0 && <ul className="job-rows">{ahead.map(row)}</ul>}
+      {done.length > 0 && (
+        <details className="later-jobs" open={ahead.length === 0}>
+          <summary>Already done: {list(done.map((x) => JOBS[x.job].title.toLowerCase()))}</summary>
+          <ul className="job-rows">{done.map(row)}</ul>
+        </details>
+      )}
       {later.length > 0 && (
         <details className="later-jobs">
           <summary>Not needed yet: {list(later.map((x) => JOBS[x.job].title.toLowerCase()))}</summary>
-          <ul className="job-cards">{later.map(card)}</ul>
+          <ul className="job-rows">{later.map(row)}</ul>
         </details>
       )}
       {picking && <ChooseModel open={open} project={project} ai={ai} job={picking} onClose={() => setPicking(null)} onServices={onServices} />}
@@ -99,103 +109,106 @@ export function Models({ open, project, ai, onServices }: { open: OpenProject; p
   );
 }
 
-function JobCard({ job, project, ai, offers, needs, needed, suggestion, onChoose, onPick }: {
-  job: AiJob; project: Project; ai: AiState; offers: Offers; needs: Needs; needed: boolean; suggestion: Suggestion | string | null; onChoose: (choice: AiChoice) => void; onPick: () => void;
+const sentence = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`;
+interface Found {
+  job: AiJob; state: JobState; suggestion: Suggestion | string; chosen: AiChoice | undefined;
+  /** What does the job: the chosen model, or the suggested one until something is chosen. */
+  offer: Offer | undefined;
+  usd: number | null;
+}
+
+/** One job on one line. The number with the star stands for the tests; pressing it says the rest in words. */
+function JobRow({ job, state, suggestion, chosen, offer, usd, project, ai, offers, needs, onChoose, onPick }: Found & {
+  project: Project; ai: AiState; offers: Offers; needs: Needs; onChoose: (choice: AiChoice) => void; onPick: () => void;
 }) {
+  const [telling, setTelling] = useState(false);
   const { title, about, later } = JOBS[job];
-  const voices = job === 'voice' ? offers.offers.speech : [];
-  const chosen = project.ai?.[job];
-  const proposal = suggestion && typeof suggestion !== 'string' ? suggestion : null;
-  const agreed = !!proposal && same(chosen, proposal.choice);
-  const price = proposal && needed && proposal.usd !== null && (proposal.usd > 0 || proposal.free) ? inDollars(proposal.usd) : '';
-  const info = chosen && offers.offers[JOB_KINDS[job]].find((o) => same(chosen, { connection: o.connection.id, model: o.model.id }))?.model;
-  const fit = info && fitOf(job, needs, info);
-  const gone = !!chosen && !info && offers.offers[JOB_KINDS[job]].some((o) => o.connection.id === chosen.connection);
+  const listed = offers.offers[JOB_KINDS[job]];
+  const alone = hasOnlyDemo(ai);
   const known = !chosen || ai.connections.some((c) => c.id === chosen.connection);
-  const alone = ai.connections.every((c) => c.builtIn);
-  /** While a suggestion waits for an answer, it is the one worth trying. */
-  const tried = alone ? demoChoice(job) : agreed || !proposal ? known ? chosen : undefined : proposal.choice;
+  const demo = known && (chosen?.connection === 'demo' || alone);
+  const proposal = !alone && !offers.loading && typeof suggestion !== 'string' ? suggestion : null;
+  const agreed = !!proposal && same(chosen, proposal.choice);
+  const other = chosen && proposal && !agreed ? listed.find((o) => same(proposal.choice, { connection: o.connection.id, model: o.model.id })) : undefined;
+  const gone = !!chosen && known && !demo && !offer && listed.some((o) => o.connection.id === chosen.connection);
+  const fit = offer && fitOf(job, needs, offer.model);
+  // Once it has made something, there is no need to warn about the account.
+  const beware = (fit?.beware ?? []).filter((x) => !(offer?.model.paidOnly && offer.usual && Object.keys(offer.usual).length && /free Google account/.test(x)));
+  const rating = offer && starsOf(job, needs, listed, offer.model);
+  const choice = alone ? demoChoice(job) : known ? chosen ?? proposal?.choice : undefined;
+  const cost = usd === null ? 'price not known' : usd === 0 && !demo && !offer?.model.free ? '' : inDollars(usd);
   const own = job === 'voice' ? speakersOf(project).filter((s) => s.voice) : [];
   const [thing] = thingsToMake(project).filter((t) => artOf(project, t) === (job === 'drawer' ? 'drawn' : 'painted'));
   const sample = (job === 'drawer' || job === 'illustrator') && thing
     ? `${[thing.name, thing.about].filter((x) => x?.trim()).join(': ')}.${job === 'drawer' ? '' : ` Style: ${project.style}. Only this, with nothing around it and no text.`}` : undefined;
+  const id = `about-${job}`;
   return (
     <li>
-      <header>
-        <span className="about"><b>{title}</b><small>{about}</small></span>
-        {!needed && later && <small className="tag">{later}</small>}
-      </header>
-      {alone && known && <p className="note">The demo stands in for this.</p>}
-      {chosen && !(alone && known) && (
-        <p className="uses">
-          <Icon name={known ? 'check' : 'close'} />
-          <span>Uses <b>{describeChoice(ai, offers, job, chosen)}</b>{agreed && ', as suggested'}</span>
+      <span className="job" title={about}><b>{title}</b></span>
+      <span className="model">
+        {!known ? <span className="bad">{chosen!.model}: its service is not set up here</span>
+          : demo ? 'Demo, not real AI'
+            : offer ? <>{offer.model.name}{!chosen && <em>Suggested {proposal && <button type="button" className="link" onClick={() => onChoose(proposal.choice)}>Use it</button>}</em>}</>
+              : chosen ? chosen.model : offers.loading ? 'Looking at your models…' : 'Not chosen'}
+      </span>
+      <button type="button" className="stars" aria-expanded={telling} aria-controls={id} title={rating?.why ?? about} onClick={() => setTelling(!telling)}>
+        {!demo && offer && (rating!.stars === null ? <span className="untested">not tested</span> : <><i aria-hidden="true">★</i>{rating!.stars.toFixed(1)}</>)}
+        <span className="info" aria-hidden="true">i</span><span className="sr">About this choice</span>
+      </button>
+      <span className="cost">{!offers.loading && (demo || offer) && cost}{state === 'done' && !demo && !!usd && ' again'}</span>
+      <span className="card-actions">
+        {!alone && <button onClick={onPick}>{chosen || proposal ? 'Change' : 'Choose'}</button>}
+        {choice && job !== 'voice' && <TryIt ai={ai} job={job} choice={choice} input={sample} />}
+      </span>
+      {gone && <p className="warn">Not on its service's list, so nothing is known about it</p>}
+      {fit?.cannot.map((x) => <p key={x} className="bad" title={x}>{inShort(x)}</p>)}
+      {beware.map((x) => <p key={x} className="warn" title={x}>{inShort(x)}</p>)}
+      {!alone && !offers.loading && typeof suggestion === 'string' && !chosen && <p className="warn">{suggestion}</p>}
+      {other && proposal && (
+        <p className="instead">
+          Suggested: {other.model.name}<Short {...starsOf(job, needs, listed, other.model)} />{proposal.usd !== null && state === 'now' && `, ${inDollars(costOf(job, needsLeft(project, job, needs), other.model, other.usual?.[job]) ?? 0)}`}
+          <button type="button" className="link" title={proposal.why.join('. ')} onClick={() => onChoose(proposal.choice)}>Use it</button>
         </p>
       )}
-      {gone && <p className="note">The service does not list this model, so nothing is known about it. Try it before relying on it.</p>}
-      {fit?.cannot.map((x) => <p key={x} className="bad">{x}</p>)}
-      {!agreed && fit?.beware.map((x) => <p key={x} className="note">{x}</p>)}
-      {own.length > 0 && <p className="note">{own.map((s) => s.name || 'No name').join(' and ')} {own.length === 1 ? 'has a voice of its own' : 'have voices of their own'}, which {own.length === 1 ? 'does' : 'do'} not change with this.</p>}
-      {suggestion === null && !chosen && !alone && <p className="note">Looking at your models…</p>}
-      {typeof suggestion === 'string' && <p className="note">{suggestion}</p>}
-      {proposal && (
-        <div className={agreed ? '' : 'proposal'}>
-          {!agreed && <p>{chosen ? 'Suggested instead' : 'Suggested'}: <b>{describeChoice(ai, offers, job, proposal.choice)}</b>{price && `, ${price}`}</p>}
-          <ul className="reasons">
-            {proposal.why.map((x) => <li key={x}>{x}</li>)}
-            {agreed && price && <li>For this cartoon: {price}</li>}
-            {proposal.beware.map((x) => <li key={x} className="beware">{x}</li>)}
-          </ul>
-        </div>
+      {choice && job === 'voice' && (chosen || alone) && (
+        <VoicePicker key={`${choice.connection}/${choice.model}`} ai={ai} choice={choice} language={project.activeLanguage} onPick={(voice) => onChoose({ ...choice, voice })} />
       )}
-      {chosen && job === 'voice' && !alone && known && (
-        <VoiceBox choice={chosen} offers={voices} onChange={onChoose} />
+      {telling && (
+        <ul className="reasons" id={id}>
+          <li>{about}.{state === 'later' && later && ` ${later}.`}</li>
+          {offer && !demo && ai.connections.length > 2 && <li>Through {offer.connection.label}.</li>}
+          {rating && !demo && <li>{rating.why}</li>}
+          {(agreed || !chosen) && proposal?.why.slice(1).map((x) => <li key={x}>{x}.</li>)}
+          {!(agreed || !chosen) && fit?.good.map((x) => <li key={x}>{x}.</li>)}
+          {[...fit?.cannot ?? [], ...fit?.beware ?? []].map((x) => <li key={x} className="beware">{x}</li>)}
+          {own.length > 0 && <li>{list(own.map((s) => s.name || 'No name'))} {own.length === 1 ? 'has a voice of its own' : 'have voices of their own'}, which {own.length === 1 ? 'does' : 'do'} not change with this.</li>}
+        </ul>
       )}
-      <div className="card-actions">
-        {proposal && !agreed && <button className={chosen ? '' : 'chosen'} onClick={() => onChoose(proposal.choice)}>Use it</button>}
-        {!alone && <button onClick={onPick}>{chosen || proposal ? 'Choose another' : 'Choose a model'}</button>}
-        {tried && <TryIt ai={ai} job={job} choice={tried} input={sample} />}
-      </div>
     </li>
   );
 }
 
-/** Which voice of the chosen model is the cartoon's usual one. */
-function VoiceBox({ choice, offers, onChange }: { choice: AiChoice; offers: Offers['offers']['speech']; onChange: (choice: AiChoice) => void }) {
-  const voices = offers.find((o) => same(choice, { connection: o.connection.id, model: o.model.id }))?.model.voices;
-  return (
-    <div className="voice-box">
-      <span>Voice</span>
-      <Combobox
-        key={choice.model} label="Voice" value={choice.voice ?? ''} placeholder={voices ? 'Choose a voice' : 'Voice name'}
-        options={(voices ?? []).map((v) => ({ id: v.id, label: v.name ?? v.id, note: v.note }))} onPick={(voice) => onChange({ ...choice, voice })}
-      />
-    </div>
-  );
-}
+const Short = ({ stars }: Stars) => (stars === null ? null : <> <i className="star" aria-hidden="true">★</i> {stars.toFixed(1)}</>);
 
 /** For each thing without a picture, whether AI should draw it with shapes or paint it. */
 function Things({ open, project, ai }: { open: OpenProject; project: Project; ai: AiState }) {
   const things = thingsToMake(project);
   const prices = useArtPrices(project, ai);
+  if (things.length === 0) return null;
   return (
     <section className="things">
       <h2>How things are made</h2>
-      {things.length === 0
-        ? <p className="note">No things waiting for a picture. When you add a car, an animal or a throne, you choose here whether it is drawn with simple shapes or painted.</p>
-        : (
-          <ul>
-            {things.map((thing) => {
-              const { art: usual, why } = suggestionFor(project, thing);
-              return (
-                <li key={thing.id}>
-                  <span className="about"><b>{thing.name || 'No name'}</b><small>Suggested: {ARTS[usual].toLowerCase()}, because {why}.</small></span>
-                  <ArtButtons open={open} project={project} thing={thing} prices={prices} />
-                </li>
-              );
-            })}
-          </ul>
-        )}
+      <ul>
+        {things.map((thing) => {
+          const { art: usual, why } = suggestionFor(project, thing);
+          return (
+            <li key={thing.id}>
+              <span className="about"><b>{thing.name || 'No name'}</b><small>Suggested: {ARTS[usual].toLowerCase()}, because {why}.</small></span>
+              <ArtButtons open={open} project={project} thing={thing} prices={prices} />
+            </li>
+          );
+        })}
+      </ul>
       <p className="note">They are made with the voices and backgrounds, after the storyboard. Shapes can be changed later in words; a painting shows more detail but has to be painted again to change it.</p>
     </section>
   );

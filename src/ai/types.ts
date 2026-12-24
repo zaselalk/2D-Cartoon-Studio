@@ -52,7 +52,16 @@ export interface Rates {
 /** Published test results. `thinking` is out of 100 (Artificial Analysis); the others are Elo ratings (Design Arena). */
 export interface Scores { thinking?: number; svg?: number; picture?: number; voice?: number }
 
-export interface VoiceInfo { id: string; name?: string; note?: string; /** The one it is made for, as a code such as "en-GB". Missing when it suits any, or when that is not known. */ language?: string }
+export interface VoiceInfo {
+  id: string; name?: string;
+  /** What it is like, in a word or two. */
+  note?: string;
+  /** Only as the service says. Missing means not known, and is never guessed from the name. */
+  gender?: 'female' | 'male';
+  accent?: string;
+  /** The one it is made for, as a code such as "en-GB". Missing when it suits any, or when that is not known. */
+  language?: string;
+}
 
 export interface ModelInfo {
   id: string;

@@ -63,13 +63,15 @@ export const factsReply = z.object({
 
 export const itemsReply = z.object({ items: z.array(item) });
 
+const sounds = z.object({ gender: z.enum(['female', 'male', 'any']), tone: z.string().describe('One to three words, such as "warm, calm" or "young, excited"') }).describe('How their voice should sound');
+
 export const scriptReply = z.object({
   title: text,
   telling: z.enum(TELLINGS),
-  narrator: z.object({ name: text, about: z.string().describe('How the narrator sounds, in one sentence') }).nullable(),
+  narrator: z.object({ name: text, about: z.string().describe('How the narrator sounds, in one sentence'), sounds }).nullable(),
   characters: z.array(z.object({
     name: text,
-    about: z.string().describe('One sentence on who they are and how they talk'),
+    about: z.string().describe('One sentence on who they are and how they talk'), sounds,
     age: z.enum(['child', 'teen', 'adult']),
     build: z.enum(BUILDS),
     skin: color,
@@ -254,8 +256,8 @@ const plainItem = z.object({
   view: thingView.nullish(), why: maybe,
 });
 const plainScript = z.object({
-  narrator: z.object({ name: short, about: short }).nullable(),
-  characters: z.array(z.object({ name: short, about: short, clothes: maybe, hat: maybe })),
+  narrator: z.object({ name: short, about: short, voice: maybe }).nullable(),
+  characters: z.array(z.object({ name: short, about: short, voice: maybe, clothes: maybe, hat: maybe })),
   items: z.array(plainItem),
   places: z.array(z.object({
     name: short, description: short, build: z.enum(['one picture', 'pieces']), landmark: maybe, scale: maybe, view: z.enum(PLACE_VIEWS).nullish(), light: maybe, pieces: z.array(plainPiece),

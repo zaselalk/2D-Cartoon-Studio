@@ -3,6 +3,7 @@ import type { ModelInfo, Scores } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
 import { chatBody, chatUsed, readChat } from './chat.ts';
 import { call, callJson } from './http.ts';
+import { STUDIO_VOICES } from './google.ts';
 import { knownGoogle } from './knownModels.ts';
 import { readSearch } from './search.ts';
 import { asAudio, asImage, wavSeconds } from './media.ts';
@@ -114,7 +115,7 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
           const voices: string[] | undefined = can.voice?.values ?? listed.get(m.id)?.supported_voices;
           return {
             id: m.id, name: m.name, free, price: free ? 'Free' : undefined,
-            voices: voices?.length ? voices.map((v) => ({ id: v })) : undefined,
+            voices: voices?.length ? voices.map((v) => (m.id.startsWith('google/') ? STUDIO_VOICES.find((x) => x.id === v) : undefined) ?? { id: v }) : undefined,
             formats: can.response_format?.values,
             wordTimes: !!can.timestamp_granularities?.values?.includes('word'),
             // Most are billed by the character. Those with a price for the sound count it in units of their own, known only for Google's.

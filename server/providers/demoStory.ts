@@ -11,11 +11,11 @@ const ROBOT: ScriptReply = {
   narrator: null,
   characters: [
     {
-      name: 'Pip', about: 'A ten-year-old inventor who talks fast and never doubts herself', age: 'child', build: 'slim',
+      name: 'Pip', about: 'A ten-year-old inventor who talks fast and never doubts herself', sounds: { gender: 'female', tone: 'young, excited' }, age: 'child', build: 'slim',
       skin: '#c98a5e', hair: '#2a1a16', hairStyle: 'bun', top: '#f2b632', bottom: '#2f4a7a', shoes: '#8c3b2e', glasses: true, beard: false, clothes: null, hat: null,
     },
     {
-      name: 'Grandpa Joe', about: 'Her calm grandfather, who has seen many inventions fail', age: 'adult', build: 'stocky',
+      name: 'Grandpa Joe', about: 'Her calm grandfather, who has seen many inventions fail', sounds: { gender: 'male', tone: 'calm, old' }, age: 'adult', build: 'stocky',
       skin: '#f2c9a0', hair: '#d9d9de', hairStyle: 'short', top: '#4f8a6b', bottom: '#5a4632', shoes: '#3a2b2b', glasses: false, beard: true, clothes: null, hat: null,
     },
   ],
@@ -65,10 +65,10 @@ const ROBOT: ScriptReply = {
 const SIGIRIYA = {
   title: 'The King on the Rock',
   telling: 'mixed',
-  narrator: { name: 'Narrator', about: 'Calm and warm, like someone telling a secret by a fire' },
+  narrator: { name: 'Narrator', about: 'Calm and warm, like someone telling a secret by a fire', sounds: { gender: 'any', tone: 'calm, warm' } },
   characters: [
     {
-      name: 'King Kashyapa', about: 'A proud king who never stops looking over his shoulder', age: 'adult', build: 'average',
+      name: 'King Kashyapa', about: 'A proud king who never stops looking over his shoulder', sounds: { gender: 'male', tone: 'proud, deep' }, age: 'adult', build: 'average',
       skin: '#a86b42', hair: '#1f1a1a', hairStyle: 'long', top: '#b23434', bottom: '#e0b040', shoes: '#6b4a2e', glasses: false, beard: true, clothes: 'A long red royal coat with gold buttons', hat: 'A golden crown with red stones',
     },
   ],

@@ -9,7 +9,7 @@ import { usedFacts } from './facts';
 import { askedFrom, guideFrom, sightFrom, withoutLandmark } from './guide';
 import { clipDuration, estimateSpeech, layoutScene, type PlacedClip } from './layout';
 import type {
-  Character, Clip, ClipOf, Element, ElementOf, Fact, Look, Piece, Placed, PlaceElement, Project, Scene, Script, ScriptItem, ScriptPlace, Story,
+  Character, Clip, ClipOf, Element, ElementOf, Fact, Look, Piece, Placed, PlaceElement, Project, Scene, Script, ScriptItem, ScriptPlace, Sounds, Story,
 } from './schema';
 import { makeCharacter, makePlace, NEW_LINE, newId, UNTITLED } from './templates';
 
@@ -83,6 +83,13 @@ function placesFrom(reply: ScriptReply, before: ScriptPlace[], items: ScriptItem
   return places;
 }
 
+const soundsFrom = ({ gender, tone }: ScriptReply['characters'][number]['sounds']): { sounds?: Sounds } => {
+  const said = { ...(gender === 'any' ? {} : { gender }), ...(tone.trim() ? { tone: tone.trim().slice(0, 80) } : {}) };
+  return Object.keys(said).length ? { sounds: said } : {};
+};
+/** How someone should sound, as one phrase. */
+const soundsAs = (s: Sounds | undefined) => { const said = [s?.gender, s?.tone].filter(Boolean).join(', '); return said ? { voice: said } : {}; };
+
 /** People, lines, places and things that carry over from the script before keep their ids, and with them their voices and pictures. */
 export function scriptFrom(reply: ScriptReply, before: Script | null, facts: Fact[] = []): Script {
   const characters = reply.characters
@@ -91,11 +98,11 @@ export function scriptFrom(reply: ScriptReply, before: Script | null, facts: Fac
       const [top, hat] = [c.clothes?.trim().slice(0, 300), c.hat?.trim().slice(0, 300)];
       return {
         id: before?.characters.find((x) => same(x.name, c.name))?.id ?? newId(),
-        name: c.name.slice(0, 80), about: c.about.slice(0, 500), look: lookFrom(c), ...(top || hat ? { wears: { ...(top ? { top } : {}), ...(hat ? { hat } : {}) } } : {}),
+        name: c.name.slice(0, 80), about: c.about.slice(0, 500), look: lookFrom(c), ...soundsFrom(c.sounds), ...(top || hat ? { wears: { ...(top ? { top } : {}), ...(hat ? { hat } : {}) } } : {}),
       };
     });
   const narrator = reply.narrator && !characters.some((c) => same(c.name, reply.narrator!.name))
-    ? { id: before?.narrator?.id ?? newId(), name: reply.narrator.name.slice(0, 80), about: reply.narrator.about.slice(0, 500) } : undefined;
+    ? { id: before?.narrator?.id ?? newId(), name: reply.narrator.name.slice(0, 80), about: reply.narrator.about.slice(0, 500), ...soundsFrom(reply.narrator.sounds) } : undefined;
   const speakers = [...characters, ...(narrator ? [narrator] : [])];
   const spoken = before?.scenes.flatMap((s) => s.lines) ?? [];
   const reuse = (speakerId: string, text: string) => {
@@ -152,8 +159,8 @@ export function plainScript(script: Script, facts: Fact[] = []): PlainScript {
   const name = (id: string) => speakersIn(script).find((c) => c.id === id)?.name ?? '';
   const numbers = (ids: string[] | undefined) => (ids ?? []).flatMap((id) => { const n = facts.findIndex((f) => f.id === id); return n < 0 ? [] : [n + 1]; });
   return {
-    narrator: script.narrator ? { name: script.narrator.name, about: script.narrator.about } : null,
-    characters: script.characters.map(({ name: n, about, wears }) => ({ name: n, about, ...(wears?.top ? { clothes: wears.top } : {}), ...(wears?.hat ? { hat: wears.hat } : {}) })),
+    narrator: script.narrator ? { name: script.narrator.name, about: script.narrator.about, ...soundsAs(script.narrator.sounds) } : null,
+    characters: script.characters.map(({ name: n, about, wears, sounds }) => ({ name: n, about, ...soundsAs(sounds), ...(wears?.top ? { clothes: wears.top } : {}), ...(wears?.hat ? { hat: wears.hat } : {}) })),
     items: (script.items ?? []).filter((x) => x.name.trim()).map((x) => plainItem(x, script.scenes.map((s) => s.id), numbers(x.facts))),
     places: (script.places ?? []).filter((x) => script.scenes.some((s) => s.placeId === x.id)).map((x) => ({
       name: x.name, description: x.about, build: x.way === 'pieces' ? 'pieces' as const : 'one picture' as const,
@@ -351,8 +358,8 @@ function elementsFrom(p: Project, script: Script): Element[] {
     return rest;
   };
   return [
-    ...script.characters.map(({ id, name, about: words, look, wears }): Character => ({ ...before(id, 'character'), id, kind: 'character', name, look, ...about(words), ...(wears ? { wears } : {}) })),
-    ...(script.narrator ? [{ ...before(script.narrator.id, 'narrator'), id: script.narrator.id, kind: 'narrator' as const, name: script.narrator.name, scripted: true as const, ...about(script.narrator.about) }] : []),
+    ...script.characters.map(({ id, name, about: words, look, wears, sounds }): Character => ({ ...before(id, 'character'), id, kind: 'character', name, look, ...(sounds ? { sounds } : {}), ...about(words), ...(wears ? { wears } : {}) })),
+    ...(script.narrator ? [{ ...before(script.narrator.id, 'narrator'), id: script.narrator.id, kind: 'narrator' as const, name: script.narrator.name, scripted: true as const, ...(script.narrator.sounds ? { sounds: script.narrator.sounds } : {}), ...about(script.narrator.about) }] : []),
     ...thingsIn(script).map(({ about: words, ...x }): Element => ({ ratio: 1.2, ...before(x.id, 'thing'), ...x, kind: 'thing', scripted: true, ...about(words) })),
     ...(script.items ?? []).filter((x) => x.kind !== 'thing' && x.name.trim()).map(({ id, kind, name, about: words, why, style = 'title' }): Element => {
       if (kind === 'picture') return { motion: 'zoomIn', ...before(id, 'picture'), id, kind, name, scripted: true, ...about(words), ...(why ? { why } : {}) };

@@ -8,7 +8,7 @@ import { layoutScene, lineVersion, type PlacedClip } from './layout';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS } from '../elements';
 import { MOST_EARLIER } from './schema';
 import type {
-  AiChoice, Asset, Character, Clip, ClipOf, Element, ElementKind, ElementOf, Facing, Piece, Placed, Project, Scene,
+  AiChoice, Asset, Character, Clip, ClipOf, Element, ElementKind, ElementOf, Facing, Piece, Placed, Project, Scene, Sounds,
 } from './schema';
 import { shapeOf } from '../elements/thing';
 import { PERSON } from '../elements/world';
@@ -378,6 +378,17 @@ export const setWears = (p: Project, id: string, slot: 'hat' | 'top', words: str
 /** Changes the words of a text in one language. */
 export const setWords = (p: Project, id: string, language: string, words: string): Project =>
   updateElement(p, id, 'text', (e) => ({ ...e, versions: { ...e.versions, [language]: { ...e.versions[language], text: words } } }));
+
+/** Says how someone should sound, in the script too, so that it stays when the storyboard is made again. */
+export function setSounds(p: Project, id: string, sounds: Sounds): Project {
+  const element = findElement(p, id);
+  if (!element || !isSpeaker(element)) return p;
+  const said: Sounds = { ...(sounds.gender ? { gender: sounds.gender } : {}), ...(sounds.tone?.trim() ? { tone: sounds.tone.slice(0, 80) } : {}) };
+  const change = <T extends { id: string }>(x: T): T => (x.id === id ? { ...x, sounds: Object.keys(said).length ? said : undefined } : x);
+  const script = p.story?.script;
+  const next = { ...p, elements: p.elements.map(change) };
+  return script ? { ...next, story: { ...p.story!, script: { ...script, characters: script.characters.map(change), ...(script.narrator ? { narrator: change(script.narrator) } : {}) } } } : next;
+}
 
 export function setVoice(p: Project, id: string, voice: AiChoice | undefined): Project {
   const element = findElement(p, id);

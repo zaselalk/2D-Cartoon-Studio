@@ -7,10 +7,11 @@ import { Combobox } from './Combobox';
 import { useModels } from './store';
 import type { AiResult, AiState, Price } from './types';
 import { exactDollars } from './usage';
+import { VoicePicker } from './VoicePicker';
 
 /** Chooses a service, a model and, for speech, a voice, and tries them out. Only passes on complete choices. */
-export function ModelPicker({ ai, job, value, sample, onChange }: {
-  ai: AiState; job: AiJob; value: AiChoice; sample?: string; onChange: (choice: AiChoice) => void;
+export function ModelPicker({ ai, job, value, language = 'en', idea, onChange }: {
+  ai: AiState; job: AiJob; value: AiChoice; /** For voices. */ language?: string; idea?: string; onChange: (choice: AiChoice) => void;
 }) {
   /** A choice still missing its model. */
   const [partial, setPartial] = useState<string | null>(null);
@@ -19,7 +20,6 @@ export function ModelPicker({ ai, job, value, sample, onChange }: {
   const model = partial === null ? value.model : '';
   const known = ai.connections.some((c) => c.id === connection);
   const { value: models, error } = useModels(known ? connection : undefined, kind);
-  const info = models?.find((m) => m.id === model);
 
   const pickModel = (id: string, from = connection) => {
     const voices = models?.find((m) => m.id === id)?.voices;
@@ -51,18 +51,14 @@ export function ModelPicker({ ai, job, value, sample, onChange }: {
           }))}
           onPick={pickModel}
         />
-        {kind === 'speech' && model && (
-          <Combobox
-            key={`${connection}/${model}`} label="Voice" value={value.voice ?? ''} placeholder={info?.voices ? 'Choose a voice' : 'Voice name'}
-            options={(info?.voices ?? []).map((v) => ({ id: v.id, label: v.name ?? v.id, note: v.note }))}
-            onPick={(voice) => onChange({ ...value, voice })}
-          />
+        {kind === 'speech' && model && known && (
+          <VoicePicker key={`${connection}/${model}`} ai={ai} choice={value} language={language} idea={idea} onPick={(voice) => onChange({ ...value, voice })} />
         )}
         {!known && <p className="bad">This service is not set up on this computer. Pick another, or add it under AI services.</p>}
         {partial !== null && <p className="note">Choose a model to finish.</p>}
         {error && <p className="bad">{error}</p>}
       </div>
-      {partial === null && <TryIt ai={ai} job={job} choice={value} input={sample} />}
+      {partial === null && kind !== 'speech' && <TryIt ai={ai} job={job} choice={value} />}
     </>
   );
 }
