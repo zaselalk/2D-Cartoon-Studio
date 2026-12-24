@@ -3,8 +3,9 @@ import { z } from 'zod';
 import {
   sceneReply, scriptReply, STORY_TASKS, storyboardReply, storyInputs, translationReply, type StoryInput, type StoryReply, type StoryTask,
 } from '../src/ai/replies.ts';
-import { aiChoiceSchema } from '../src/document/schema.ts';
-import type { Ai } from './ai.ts';
+import type { Price } from '../src/ai/types.ts';
+import { aiChoiceSchema, type AiJob } from '../src/document/schema.ts';
+import type { Ai, Purpose } from './ai.ts';
 import { type Ask, INPUT_MARK } from './ask.ts';
 import { askDrawing, askRedrawing } from './drawings.ts';
 import { HttpError } from './errors.ts';
@@ -107,14 +108,18 @@ Answer with every id you were given, once each, and only the translated words.`,
   }),
 };
 
+const JOB_OF: Record<StoryTask, AiJob> = {
+  script: 'writer', storyboard: 'director', scene: 'director', translation: 'translator', drawing: 'drawer', redrawing: 'drawer',
+};
+
 const bodySchema = z.object({ task: z.enum(STORY_TASKS), choice: aiChoiceSchema, input: z.unknown() });
 
-export async function runStory(ai: Ai, body: unknown, signal: AbortSignal): Promise<{ value: unknown; usd: number | null }> {
+export async function runStory(ai: Ai, body: unknown, project: Purpose['project'], signal: AbortSignal): Promise<{ value: unknown } & Price> {
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) throw new HttpError(400, parsed.error.issues[0].message);
   const { task, choice } = parsed.data;
   const input = storyInputs[task].safeParse(parsed.data.input);
   if (!input.success) throw new HttpError(400, input.error.issues[0].message);
   const ask = asks[task] as (input: unknown) => Ask<unknown>;
-  return ai.structured(choice, { name: task, ...ask(input.data) }, signal);
+  return ai.structured(choice, { name: task, ...ask(input.data) }, { job: JOB_OF[task], project }, signal);
 }

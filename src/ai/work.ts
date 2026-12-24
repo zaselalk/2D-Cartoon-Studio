@@ -1,7 +1,7 @@
 /** Asks AI for each kind of work and puts the answer in the cartoon as one undoable change. */
 import { askStory, assetUrl, runAi } from '../api';
 import { changedDrawing, type Checked, type Drawing, newDrawing } from '../document/drawing';
-import { addSpending, findScene } from '../document/edit';
+import { findScene } from '../document/edit';
 import { findElement, isSpeaker, nameOf, speakersOf } from '../elements';
 import type { AiChoice, Asset, Project } from '../document/schema';
 import { applyScene, applyScript, applyStoryboard, describeScene, plainScript } from '../document/storyboard';
@@ -29,20 +29,20 @@ export const writeScript = (open: OpenProject, language: string, note: string | 
   const p = now(open);
   const story = p.story!;
   const choice = choiceFor(p, 'writer');
-  const { value, usd } = await askStory('script', choice, {
+  const { value } = await askStory(p.id, 'script', choice, {
     topic: p.brief, tone: story.tone, seconds: story.seconds, shape: p.shape, language: languageName(language),
     current: note !== null && story.script ? plainScript(story.script) : null, note: note ?? '',
   }, signal);
-  apply(open, signal, (x) => addSpending(applyScript(x, value, language), 'writer', choice.model, usd));
+  apply(open, signal, (x) => applyScript(x, value, language));
 });
 
 export const makeStoryboard = (open: OpenProject, note = '') => tasksOf(open).run('storyboard', async (signal) => {
   const p = now(open);
   const choice = choiceFor(p, 'director');
   const asked = p.story!.script!;
-  const { value, usd } = await askStory('storyboard', choice, { ...plainScript(asked), shape: p.shape, note }, signal);
+  const { value } = await askStory(p.id, 'storyboard', choice, { ...plainScript(asked), shape: p.shape, note }, signal);
   // The directions go by line number, so they belong to the script as it was when asked.
-  apply(open, signal, (x) => addSpending(applyStoryboard({ ...x, story: { ...x.story!, script: asked } }, value), 'director', choice.model, usd));
+  apply(open, signal, (x) => applyStoryboard({ ...x, story: { ...x.story!, script: asked } }, value));
 });
 
 export const sceneTask = (sceneId: string) => `scene/${sceneId}`;
@@ -51,11 +51,11 @@ export const changeScene = (open: OpenProject, sceneId: string, instruction: str
   const scene = findScene(p, sceneId);
   if (!scene) return;
   const choice = choiceFor(p, 'director');
-  const { value, usd } = await askStory('scene', choice, {
+  const { value } = await askStory(p.id, 'scene', choice, {
     shape: p.shape, language: languageName(p.activeLanguage), instruction, characters: speakersOf(p).map((c) => c.name), scene: describeScene(p, scene),
   }, signal);
   if (!findScene(now(open), sceneId)) throw new Error('That scene was deleted while AI was working on it.');
-  apply(open, signal, (x) => addSpending(applyScene(x, sceneId, value), 'director', choice.model, usd));
+  apply(open, signal, (x) => applyScene(x, sceneId, value));
 });
 
 // --- Drawings ----------------------------------------------------------------
@@ -68,9 +68,7 @@ const askedFor = (p: Project, elementId: string) => {
 };
 
 /** The drawing is put forward rather than used: what a thing looks like only changes when the user keeps it. */
-function propose(open: OpenProject, elementId: string, model: string, usd: number | null, made: Checked, from: Drawing | null, wish: string, signal: AbortSignal) {
-  // Paid for whatever happens to it next.
-  open.record((p) => addSpending(p, 'drawer', model, usd));
+function propose(open: OpenProject, elementId: string, made: Checked, from: Drawing | null, wish: string, signal: AbortSignal) {
   if (signal.aborted) return;
   if ('problems' in made) throw new Error('The drawing that came back could not be used. Try again.');
   if (!askedFor(now(open), elementId)) throw new Error('That thing was deleted while AI was drawing it.');
@@ -82,8 +80,8 @@ export const drawThing = (open: OpenProject, elementId: string) => tasksOf(open)
   const asked = askedFor(p, elementId);
   if (!asked) return;
   const choice = choiceFor(p, 'drawer');
-  const { value, usd } = await askStory('drawing', choice, asked.material, signal);
-  propose(open, elementId, choice.model, usd, newDrawing(value), null, '', signal);
+  const { value } = await askStory(p.id, 'drawing', choice, asked.material, signal);
+  propose(open, elementId, newDrawing(value), null, '', signal);
 });
 
 export const changeDrawing = (open: OpenProject, elementId: string, change: string) => tasksOf(open).run(drawTask(elementId), async (signal) => {
@@ -92,8 +90,8 @@ export const changeDrawing = (open: OpenProject, elementId: string, change: stri
   const drawing = asked?.thing.drawing;
   if (!asked || !drawing || !change) return;
   const choice = choiceFor(p, 'drawer');
-  const { value, usd } = await askStory('redrawing', choice, { ...asked.material, change, drawing }, signal);
-  propose(open, elementId, choice.model, usd, changedDrawing(drawing, value), drawing, change, signal);
+  const { value } = await askStory(p.id, 'redrawing', choice, { ...asked.material, change, drawing }, signal);
+  propose(open, elementId, changedDrawing(drawing, value), drawing, change, signal);
 });
 
 // --- Translation -------------------------------------------------------------
@@ -108,12 +106,12 @@ export const translate = (open: OpenProject, to: string) => tasksOf(open).run(tr
   ];
   if (lines.length === 0) return;
   const choice = choiceFor(p, 'translator');
-  const { value, usd } = await askStory('translation', choice, { from: languageName(from), to: languageName(to), lines }, signal);
+  const { value } = await askStory(p.id, 'translation', choice, { from: languageName(from), to: languageName(to), lines }, signal);
   const done = value.lines.flatMap(({ id, text }) => {
     const source = lines.find((l) => l.id === id)?.text;
     return source === undefined ? [] : [{ id, text, source }];
   });
-  apply(open, signal, (x) => addSpending(applyTranslation(x, to, done), 'translator', choice.model, usd));
+  apply(open, signal, (x) => applyTranslation(x, to, done));
 });
 
 // --- Voices and backgrounds --------------------------------------------------
@@ -152,8 +150,7 @@ async function makeVoice(open: OpenProject, item: Extract<Item, { kind: 'voice' 
   if (result.kind !== 'speech' || !result.file) throw new Error('The voice service did not send a sound.');
   const { duration, fileDuration, mouth } = await readSpeech(await (await fetchAsset(p, result.file, signal)).arrayBuffer(), text, language, signal);
   const asset: Asset = { id: newId(), kind: 'audio', file: result.file, name: `Voice: ${text}`.slice(0, 60), duration: fileDuration };
-  apply(open, signal, (x) => addSpending(
-    setTake(x, item.sceneId, item.clipId, language, asset, { assetId: asset.id, text, duration, mouth }), 'voice', choice.model, result.usd), merge);
+  apply(open, signal, (x) => setTake(x, item.sceneId, item.clipId, language, asset, { assetId: asset.id, text, duration, mouth }), merge);
 }
 
 async function makePicture(open: OpenProject, { placeId }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
@@ -170,7 +167,7 @@ async function makePicture(open: OpenProject, { placeId }: Extract<Item, { kind:
   });
   const asset: Asset = { id: newId(), kind: 'image', file: result.file, name: `Painted: ${place}`.slice(0, 60), width: picture.width, height: picture.height };
   picture.close();
-  apply(open, signal, (x) => addSpending(setPainting(x, placeId, asset), 'background', choice.model, result.usd), merge);
+  apply(open, signal, (x) => setPainting(x, placeId, asset), merge);
 }
 
 const VOICES_AT_ONCE = 3;

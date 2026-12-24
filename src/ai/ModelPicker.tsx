@@ -4,7 +4,8 @@ import { type AiChoice, type AiJob, JOB_KINDS } from '../document/schema';
 import { DrawingView } from '../DrawingView';
 import { Combobox } from './Combobox';
 import { useModels } from './store';
-import type { AiResult, AiState } from './types';
+import type { AiResult, AiState, Price } from './types';
+import { exactDollars } from './usage';
 
 /** Chooses a service, a model and, for speech, a voice, and tries them out. Only passes on complete choices. */
 export function ModelPicker({ ai, job, value, sample, onChange }: {
@@ -65,7 +66,7 @@ export function ModelPicker({ ai, job, value, sample, onChange }: {
   );
 }
 
-const cost = (usd: number | null) => (usd === null ? 'The service did not say what this cost.' : usd === 0 ? 'Free.' : `Cost $${usd < 0.01 ? usd.toPrecision(2) : usd.toFixed(3)}.`);
+const cost = ({ usd, estimated }: Price) => (usd === null ? 'The price of this is not known.' : usd === 0 ? 'Free.' : estimated ? `About ${exactDollars(usd)} at list price.` : `Cost ${exactDollars(usd)}.`);
 
 /** Runs one small sample request, so a choice can be heard or seen before relying on it. */
 export function TryIt({ ai, job, choice, input }: { ai: AiState; job: AiJob; choice: AiChoice; input?: string }) {
@@ -107,7 +108,7 @@ export function TryIt({ ai, job, choice, input }: { ai: AiState; job: AiJob; cho
           {result.kind === 'drawing' && <span className="sample-drawing"><DrawingView drawing={result.drawing} label="Sample drawing" /></span>}
           {result.kind === 'speech' && <audio controls autoPlay src={`data:${result.type};base64,${result.data}`} />}
           {result.kind === 'image' && <img className={job === 'background' ? '' : 'see-through'} src={`data:${result.type};base64,${result.data}`} alt="Sample picture" />}
-          <small>{cost(result.usd)}</small>
+          <small>{cost(result)}</small>
         </div>
       )}
     </div>

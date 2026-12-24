@@ -8,6 +8,7 @@ import { SHAPES } from './project';
 
 interface Props {
   onOpen: (id: string) => void;
+  onUsage: () => void;
   onSyncTest: () => void;
 }
 
@@ -22,7 +23,7 @@ function when(iso: string): string {
   return date.toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
 
-export function Home({ onOpen, onSyncTest }: Props) {
+export function Home({ onOpen, onUsage, onSyncTest }: Props) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,6 +59,7 @@ export function Home({ onOpen, onSyncTest }: Props) {
       <header>
         <h1>2D Cartoon Studio</h1>
         <div className="buttons">
+          <button onClick={onUsage}>AI usage</button>
           <button onClick={() => setShowAi(true)}><Icon name="ai" />AI services</button>
           <button className="primary" onClick={() => setShowNew(true)}><Icon name="plus" />New cartoon</button>
         </div>

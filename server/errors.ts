@@ -1,6 +1,10 @@
+import type { Used } from '../src/ai/types.ts';
+
 /** An error whose message is meant for the person using the studio. */
 export class HttpError extends Error {
   readonly status: number;
+  /** Set when a service may charge for the request that failed. Empty when it is not known what it used. */
+  used?: Used;
   constructor(status: number, message: string) {
     super(message);
     this.status = status;

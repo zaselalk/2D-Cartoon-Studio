@@ -57,18 +57,12 @@ export class OpenProject {
     this.replace(project);
   }
 
-  /** Notes something that happened and cannot be undone, such as money spent. It adds no undo step. */
-  record(change: (project: Project) => Project): void {
-    this.lastMerge = null;
-    this.replace(change(this.state.project));
-  }
-
   undo(): void {
     const project = this.past.pop();
     if (!project) return;
     this.future.push(this.state.project);
     this.lastMerge = null;
-    this.replace(this.withSpending(project));
+    this.replace(project);
   }
 
   redo(): void {
@@ -76,13 +70,7 @@ export class OpenProject {
     if (!project) return;
     this.past.push(this.state.project);
     this.lastMerge = null;
-    this.replace(this.withSpending(project));
-  }
-
-  /** Undoing what AI made does not bring the money back, so the record of it stays. */
-  private withSpending(project: Project): Project {
-    const { spending } = this.state.project;
-    return project.spending.length >= spending.length ? project : { ...project, spending };
+    this.replace(project);
   }
 
   private replace(project: Project): void {

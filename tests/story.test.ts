@@ -14,7 +14,6 @@ import {
 } from '../src/document/takes';
 import { starterProject, storyProject } from '../src/document/templates';
 import { evaluate } from '../src/evaluate';
-import { OpenProject } from '../src/projectStore';
 
 const OPTIONS = { name: 'Untitled cartoon', shape: 'vertical', resolution: 1080 } as const;
 const SCRIPT = demoStory('script', {}) as ScriptReply;
@@ -236,17 +235,5 @@ describe('mouths', () => {
     expect([at(0.2), at(0.7), at(1.2), at(2)]).toEqual(['X', 'D', 'C', 'X']);
     expect(speechEnd(samples, rate)).toBeCloseTo(1.64, 1);
     expect(wavOf(samples, rate).length).toBe(44 + 6000);
-  });
-});
-
-describe('undo', () => {
-  it('takes back what AI made but not the record of what it cost', () => {
-    const open = new OpenProject(starterProject(OPTIONS), false);
-    const cost = { at: 'now', job: 'voice', model: 'm', usd: 0.1 };
-    open.update((p) => ({ ...p, name: 'AI', spending: [...p.spending, cost] }));
-    open.undo();
-    expect(open.getState().project).toMatchObject({ name: OPTIONS.name, spending: [cost] });
-    open.redo();
-    expect(open.getState().project).toMatchObject({ name: 'AI', spending: [cost] });
   });
 });

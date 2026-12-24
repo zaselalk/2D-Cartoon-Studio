@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import type { UsageEntry } from '../src/ai/types.ts';
 import { Ai } from './ai.ts';
 import { HttpError } from './errors.ts';
 import { lipSync, rhubarbPath } from './lipsync.ts';
@@ -12,6 +13,7 @@ import { ProjectStore } from './projects.ts';
 import { defaultProviders } from './providers/index.ts';
 import { SettingsStore } from './settings.ts';
 import { runStory } from './story.ts';
+import { UsageLog } from './usage.ts';
 
 const JSON_LIMIT = 20e6;
 const ASSET_LIMIT = 100e6;
@@ -51,7 +53,18 @@ function assertOwnPage(req: IncomingMessage): void {
 export function createApi(root: string, { settingsFolder = join(homedir(), '.cartoon-studio'), providers = defaultProviders() } = {}) {
   const projects = new ProjectStore(join(root, 'projects'));
   const settings = new SettingsStore(settingsFolder, providers);
-  const ai = new Ai(settings, projects);
+  const usage = new UsageLog(settingsFolder);
+  const ai = new Ai(settings, projects, usage);
+
+  /** The studio's record, along with what cartoons noted themselves before there was one. */
+  async function listUsage(projectId: string | null): Promise<UsageEntry[]> {
+    const cartoons = await projects.earlierSpending();
+    const names = new Map(cartoons.map((p) => [p.id, p.name]));
+    const earlier = cartoons.flatMap(({ id, name, spending }) =>
+      spending.filter((s) => s.model !== 'demo').map((s): UsageEntry => ({ ...s, project: { id, name } })));
+    const noted = (await usage.read()).map((e) => (e.project ? { ...e, project: { id: e.project.id, name: names.get(e.project.id) ?? e.project.name } } : e));
+    return [...earlier, ...noted].filter((e) => projectId === null || e.project?.id === projectId);
+  }
 
   async function handleAi(req: IncomingMessage, [area, id, action]: string[], query: URLSearchParams, signal: AbortSignal): Promise<unknown> {
     switch (`${req.method} ${[area, id && ':id', action].filter(Boolean).join('/')}`) {
@@ -76,8 +89,14 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
       }
       case 'PUT last-writer':
         return settings.rememberWriter(await readJson(req));
-      case 'POST story':
-        return runStory(ai, await readJson(req), signal);
+      case 'GET usage':
+        return listUsage(query.get('project'));
+      case 'POST story': {
+        const id = query.get('project');
+        // Throwaway cartoons are not on disk. They may use AI too, but have no name to note.
+        const project = id === null ? undefined : await projects.load(id).then(({ name }) => ({ id, name }), () => undefined);
+        return runStory(ai, await readJson(req), project, signal);
+      }
       case 'POST lipsync':
         return lipSync(rhubarbPath(root), await readJson(req), signal);
       case 'POST try':

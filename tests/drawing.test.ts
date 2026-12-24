@@ -176,7 +176,7 @@ describe('a thing with a drawing', () => {
     expect(thing(after).height / thing(before).height).toBeCloseTo(taller.view.height / car.view.height, 3);
   });
 
-  it('is put forward without changing the cartoon, and paid for either way', async () => {
+  it('is put forward without changing the cartoon', async () => {
     const answer = (value: unknown) => vi.stubGlobal('fetch', async () => Response.json({ value, usd: 0.01 }));
     const { drawThing, changeDrawing } = await import('../src/ai/work');
     const { proposalsOf } = await import('../src/ai/proposals');
@@ -185,7 +185,6 @@ describe('a thing with a drawing', () => {
     await drawThing(open, 'car');
     expect(thing(open.getState().project)).toEqual(thing(withCar));
     expect(proposalsOf(open).get('car')).toMatchObject({ drawing: car, from: null });
-    expect(open.getState().project.spending.at(-1)).toMatchObject({ job: 'drawer', usd: 0.01 });
     expect(open.getState().canUndo).toBe(false);
 
     open.update((p) => keepDrawing(p, 'car', car, false));
@@ -195,7 +194,6 @@ describe('a thing with a drawing', () => {
     expect(thing(open.getState().project).drawing).toEqual(car);
     open.undo();
     expect(thing(open.getState().project).drawing).toBeUndefined();
-    expect(open.getState().project.spending).toHaveLength(withCar.spending.length + 2);
     vi.unstubAllGlobals();
   });
 });

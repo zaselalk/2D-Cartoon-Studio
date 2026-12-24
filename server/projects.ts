@@ -72,6 +72,12 @@ export class ProjectStore {
     return found.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
+  /** What each cartoon noted about its own costs before the studio kept one record for all of them. */
+  async earlierSpending(): Promise<Pick<Project, 'id' | 'name' | 'spending'>[]> {
+    const listed = await Promise.all((await this.list()).map(({ id }) => this.load(id).catch(() => null)));
+    return listed.flatMap((p) => (p ? [{ id: p.id, name: p.name, spending: p.spending }] : []));
+  }
+
   async load(id: string): Promise<Project> {
     const file = join(this.folder(id), 'project.json');
     const text = await readFile(file, 'utf8').catch((error) => {
@@ -121,7 +127,8 @@ export class ProjectStore {
       await cp(join(this.folder(id), 'assets'), join(this.folder(copy), 'assets'), { recursive: true }).catch((error) => {
         if (!isMissing(error)) throw error;
       });
-      await this.write({ ...project, id: copy, revision: 0, name: `${project.name.slice(0, 75)} copy` });
+      // What the original cost was paid once.
+      await this.write({ ...project, id: copy, revision: 0, name: `${project.name.slice(0, 75)} copy`, spending: [] });
       return { id: copy };
     });
   }

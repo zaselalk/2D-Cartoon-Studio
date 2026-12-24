@@ -14,8 +14,9 @@ type Known = Pick<ModelInfo, 'scores' | 'languages' | 'transparent' | 'paidOnly'
 };
 
 const perMillion = (input: number, output: number): Rates => ({ input: input / 1e6, output: output / 1e6 });
-/** Google counts 25 tokens for a second of speech. */
-const speech = (input: number, output: number): Rates => ({ input: input / 1e6, second: (output / 1e6) * 25 });
+/** How Google counts a second of speech. */
+export const TOKENS_PER_SECOND = 25;
+const speech = (input: number, output: number): Rates => ({ input: input / 1e6, second: (output / 1e6) * TOKENS_PER_SECOND });
 
 /** Of the languages the studio offers, those Google lists for its smaller voice model and for the larger one. */
 const LITE = ['en', 'ar', 'bn', 'cs', 'da', 'de', 'el', 'es', 'fr', 'he', 'hi', 'hu', 'id', 'it', 'ja', 'ko', 'ms', 'nb', 'nl', 'pl', 'pt', 'ro', 'ru', 'si', 'ta', 'te', 'tl', 'tr', 'vi', 'zh'];

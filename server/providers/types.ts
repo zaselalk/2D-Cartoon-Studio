@@ -1,4 +1,4 @@
-import type { AiKind, ModelInfo, ProviderInfo, WordTime } from '../../src/ai/types.ts';
+import type { AiKind, ModelInfo, ProviderInfo, Used, WordTime } from '../../src/ai/types.ts';
 
 export interface Connection {
   id: string;
@@ -14,7 +14,7 @@ export interface TextRequest {
   /** A JSON schema the reply must match, for models that can be held to one. */
   schema?: { name: string; schema: Record<string, unknown> };
 }
-export interface TextResult { text: string; usd: number | null }
+export interface TextResult { text: string; used: Used }
 
 export interface SpeechRequest {
   model: string;
@@ -23,7 +23,7 @@ export interface SpeechRequest {
   /** What the provider lists about the model, if it was looked up. */
   info?: ModelInfo;
 }
-export interface SpeechResult { audio: Buffer; type: string; words?: WordTime[]; usd: number | null }
+export interface SpeechResult { audio: Buffer; type: string; words?: WordTime[]; used: Used }
 
 export interface ImageRequest {
   model: string;
@@ -35,7 +35,7 @@ export interface ImageRequest {
   transparent?: boolean;
   info?: ModelInfo;
 }
-export interface ImageResult { image: Buffer; type: string; usd: number | null }
+export interface ImageResult { image: Buffer; type: string; used: Used }
 
 /**
  * One kind of AI service. To add a provider, write one of these and list it in

@@ -70,7 +70,10 @@ function describe(service: string, status: number, reason: string): string {
 
 export async function call({ service, url, key, keyHeader, body, timeoutMs = 60_000, signal }: Call): Promise<Answer> {
   const hide = (text: string) => (key ? text.replaceAll(key, '…') : text);
+  /** The service may have done the work, and charge for it, without its answer getting here. */
+  const unanswered = <E extends HttpError>(error: E): E => (body === undefined ? error : Object.assign(error, { used: {} }));
   for (let attempt = 1; ; attempt += 1) {
+    if (signal.aborted) throw new HttpError(499, 'Cancelled.');
     const timeout = AbortSignal.timeout(timeoutMs);
     let response: Response;
     let answer: Buffer;
@@ -86,9 +89,9 @@ export async function call({ service, url, key, keyHeader, body, timeoutMs = 60_
       });
       answer = await readAll(response);
     } catch (error) {
-      if (signal.aborted) throw new HttpError(499, 'Cancelled.');
-      if (timeout.aborted) throw new ProviderError(0, `${service} took longer than ${Math.round(timeoutMs / 1000)} seconds to answer.`);
-      if (error instanceof HttpError) throw error;
+      if (signal.aborted) throw unanswered(new HttpError(499, 'Cancelled.'));
+      if (timeout.aborted) throw unanswered(new ProviderError(0, `${service} took longer than ${Math.round(timeoutMs / 1000)} seconds to answer.`));
+      if (error instanceof HttpError) throw unanswered(error);
       throw new ProviderError(0, `Could not reach ${service} at ${new URL(url).host}. Is it running, and are you online?`);
     }
     if (response.ok) return { headers: response.headers, body: answer };

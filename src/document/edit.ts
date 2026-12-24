@@ -494,8 +494,4 @@ export function countLines(p: Project): { lines: number; silent: number } {
   return { lines, silent };
 }
 
-/** Notes what a request cost, for the running total. */
-export const addSpending = (p: Project, job: string, model: string, usd: number | null): Project =>
-  ({ ...p, spending: [...p.spending, { at: new Date().toISOString(), job, model, usd }] });
-
 export const addAsset = (p: Project, asset: Asset): Project => ({ ...p, assets: [...p.assets, asset] });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { withOwnModels } from './ai/choices';
 import { tasksOf } from './ai/tasks';
+import { USAGE_ADDRESS, UsagePage } from './ai/UsagePage';
 import { loadAi, loadProject } from './api';
 import { syncTestProject } from './document/templates';
 import { Home } from './Home';
@@ -10,15 +11,21 @@ import { Studio } from './Studio';
 
 /** The address says which project is open, so reloading or bookmarking comes back to it. */
 const projectInAddress = () => /^#\/project\/([a-z0-9-]+)$/.exec(location.hash)?.[1] ?? null;
+const usageInAddress = () => location.hash === USAGE_ADDRESS;
 
 export function App() {
   const [id, setId] = useState(projectInAddress);
+  const [usage, setUsage] = useState(usageInAddress);
   const [open, setOpen] = useState<OpenProject | null>(null);
   const [error, setError] = useState('');
   const [view, setView] = useState<'story' | 'editor'>('editor');
 
   useEffect(() => {
-    const onHash = () => setId(projectInAddress());
+    const onHash = () => {
+      setUsage(usageInAddress());
+      // Looking at the usage keeps the cartoon open, so that AI can go on working on it.
+      if (!usageInAddress()) setId(projectInAddress());
+    };
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
   }, []);
@@ -64,6 +71,9 @@ export function App() {
     location.hash = '';
   };
 
+  if (usage) {
+    return <UsagePage back={id ? 'Back to the cartoon' : 'All cartoons'} onBack={() => { location.hash = id ? `/project/${id}` : ''; }} />;
+  }
   if (open) {
     const { id: key, story } = open.getState().project;
     if (story && view === 'story') return <Story key={key} open={open} onClose={goHome} onEdit={() => setView('editor')} />;
@@ -79,6 +89,7 @@ export function App() {
   return (
     <Home
       onOpen={(opened) => { location.hash = `/project/${opened}`; }}
+      onUsage={() => { location.hash = USAGE_ADDRESS; }}
       onSyncTest={() => setOpen(new OpenProject(syncTestProject('vertical', 1080), false))}
     />
   );
