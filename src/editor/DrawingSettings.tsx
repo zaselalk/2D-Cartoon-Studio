@@ -1,6 +1,7 @@
 /** Making and changing a thing's drawing with AI. Nothing replaces what is there until it is kept. */
 import { useState } from 'react';
 import { Asking, isDemo, Who } from '../ai/Asking';
+import { WithModel } from '../ai/ChooseModel';
 import { choiceFor } from '../ai/choices';
 import { artOf } from '../ai/needs';
 import { type Proposal, proposalsOf, useProposal } from '../ai/proposals';
@@ -32,27 +33,29 @@ export function DrawingSettings({ open, project, element }: Props) {
       {error && <p className="bad">{error}</p>}
       {ai && (
         <Asking open={open} task={drawTask(id)} busy={drawing ? 'Changing the drawing…' : 'Drawing it…'}>
-          {drawing ? (
-            <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); void changeDrawing(open, id, wish.trim()); }}>
-              <Field label="Ask AI to change the drawing">
-                <textarea
-                  rows={2} maxLength={2000} dir="auto" value={wish} placeholder={demo ? 'The demo repaints it and adds a lamp' : 'Make the roof lower and add a spare wheel at the back'}
-                  onChange={(e) => setWish(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
-                />
-              </Field>
+          <WithModel open={open} project={project} ai={ai} job="drawer">
+            {drawing ? (
+              <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); void changeDrawing(open, id, wish.trim()); }}>
+                <Field label="Ask AI to change the drawing">
+                  <textarea
+                    rows={2} maxLength={2000} dir="auto" value={wish} placeholder={demo ? 'The demo repaints it and adds a lamp' : 'Make the roof lower and add a spare wheel at the back'}
+                    onChange={(e) => setWish(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
+                  />
+                </Field>
+                <div className="buttons">
+                  <button disabled={!wish.trim()}><Icon name="ai" />Change with AI</button>
+                  <button type="button" onClick={() => void drawThing(open, id)} title="Starts again from the name and description. You choose whether to keep it.">Draw a new one</button>
+                </div>
+              </form>
+            ) : (
               <div className="buttons">
-                <button disabled={!wish.trim()}><Icon name="ai" />Change with AI</button>
-                <button type="button" onClick={() => void drawThing(open, id)} title="Starts again from the name and description. You choose whether to keep it.">Draw a new one</button>
+                <button disabled={!name.trim() && !about?.trim()} onClick={() => void drawThing(open, id)}><Icon name="ai" />Create with AI</button>
               </div>
-            </form>
-          ) : (
-            <div className="buttons">
-              <button disabled={!name.trim() && !about?.trim()} onClick={() => void drawThing(open, id)}><Icon name="ai" />Create with AI</button>
-            </div>
-          )}
-          {demo ? <DemoNote /> : null}
-          <Who ai={ai} project={project} job="drawer" />
+            )}
+            {demo ? <DemoNote /> : null}
+            <Who ai={ai} project={project} job="drawer" />
+          </WithModel>
         </Asking>
       )}
       {!drawing && <p className="note">Uses the name and the description above. {assetId ? 'Your picture stays until you choose to keep the drawing.' : 'You see it before it is used.'}</p>}

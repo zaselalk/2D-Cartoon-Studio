@@ -115,7 +115,7 @@ function About({ open, element, label, placeholder }: { open: OpenProject; eleme
   return (
     <Field label={label}>
       <textarea
-        rows={2} maxLength={1000} dir="auto" placeholder={placeholder} value={element.about ?? ''}
+        className="grow" rows={2} maxLength={1000} dir="auto" placeholder={placeholder} value={element.about ?? ''}
         onChange={(e) => { const about = e.target.value; open.update((p) => describeElement(p, element.id, { about }), `${element.id}-about`); }}
       />
     </Field>

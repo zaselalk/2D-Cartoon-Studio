@@ -1,5 +1,6 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
-import { ModelsDialog, OpenModels } from './ai/Models';
+import { OpenModels } from './ai/ChooseModel';
+import { ModelsDialog } from './ai/Models';
 import { languageName } from './ai/languages';
 import { useAi } from './ai/store';
 import { useTask } from './ai/tasks';
@@ -9,7 +10,7 @@ import { checkExport, type CheckItem } from './checkExport';
 import { addAsset, addClip, addElement, addToScene, duplicateClip, findClip, findScene, freeTime, removeClip, setPlace } from './document/edit';
 import { showLanguage } from './document/takes';
 import { FPS, layoutProject, layoutScene, sceneAt } from './document/layout';
-import type { Clip, ElementKind } from './document/schema';
+import type { AiJob, Clip, ElementKind } from './document/schema';
 import { Dialog } from './Dialog';
 import { newId } from './document/templates';
 import { FileButton } from './editor/fields';
@@ -75,7 +76,8 @@ export function Studio({ open, onClose, onStory }: {
   const [previewProblem, setPreviewProblem] = useState('');
   const [freshLine, setFreshLine] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
-  const [showModels, setShowModels] = useState(false);
+  /** Whether the models are open, and for which job if only one. */
+  const [showModels, setShowModels] = useState<AiJob | boolean>(false);
   const [showVoices, setShowVoices] = useState(false);
   const { value: ai } = useAi();
   const making = useTask(open, MAKE);
@@ -299,7 +301,7 @@ export function Studio({ open, onClose, onStory }: {
   };
 
   return (
-    <OpenModels value={() => setShowModels(true)}>
+    <OpenModels value={(job) => setShowModels(job ?? true)}>
     <main className={`editor ${project.shape}`} style={{ '--timeline': `${timelineHeight}px`, '--side': `${sideWidth}px` } as CSSProperties}>
       <header className="top">
         <button className="quiet" onClick={onClose} disabled={busy} title="All cartoons" aria-label="All cartoons"><Icon name="back" /></button>
@@ -407,7 +409,7 @@ export function Studio({ open, onClose, onStory }: {
           <dl className="keys">{SHORTCUTS.map(([keys, what]) => <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>)}</dl>
         </Dialog>
       )}
-      {showModels && <ModelsDialog open={open} project={project} onClose={() => setShowModels(false)} />}
+      {showModels && <ModelsDialog open={open} project={project} job={showModels === true ? undefined : showModels} onClose={() => setShowModels(false)} />}
       {showVoices && ai && (
         <Dialog title="Voices and art" onClose={() => setShowVoices(false)} wide><VoicesAndArt open={open} project={project} ai={ai} /></Dialog>
       )}

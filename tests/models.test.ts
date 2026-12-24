@@ -3,9 +3,10 @@ import { newDrawing } from '../src/document/drawing';
 import { describe, expect, it } from 'vitest';
 import { demo } from '../server/providers/demo';
 import { knownGoogle } from '../server/providers/knownModels';
-import { chooseModels, choiceFor, withOwnModels } from '../src/ai/choices';
+import { needsModel } from '../src/ai/ChooseModel';
+import { demoChoice, chooseModels, choiceFor, withOwnModels } from '../src/ai/choices';
 import { artOf, needsOf, type Needs, suggestedArt } from '../src/ai/needs';
-import { type Aim, costOf, fitOf, suggest, type Suggestion } from '../src/ai/suggest';
+import { type Aim, costOf, fitOf, suggest, type Suggestion, isNeeded, rank, skillOf } from '../src/ai/suggest';
 import type { AiState, ConnectionInfo, ModelInfo } from '../src/ai/types';
 import { AI_JOBS, type AiJob, type ElementKind, type ElementOf, projectSchema } from '../src/document/schema';
 import { blankProject, makeElement as makeIn, starterProject, storyProject } from '../src/document/templates';
@@ -14,7 +15,7 @@ const service: ConnectionInfo = { id: 'c1', provider: 'openrouter', label: 'Serv
 const standIn = { ...service, id: 'demo', label: 'Demo', builtIn: true } as ConnectionInfo;
 const makeElement = <K extends ElementKind>(kind: K, name: string) => makeIn(kind, name, 'en') as ElementOf<K>;
 const options = { name: 'Film', shape: 'vertical', resolution: 1080 } as const;
-const needs: Needs = { lines: 6, letters: 360, spoken: 30, speakers: 2, scenes: 2, languages: ['en'], places: 2, drawn: 1, painted: 1, shape: '9:16' };
+const needs: Needs = { lines: 6, letters: 360, spoken: 30, speakers: 2, scenes: 2, languages: ['en'], places: 2, things: 2, drawn: 1, painted: 1, shape: '9:16' };
 const model = (id: string, more: Partial<ModelInfo> = {}): ModelInfo => ({ id, name: id, ...more });
 const pick = (job: AiJob, models: ModelInfo[], aim: Aim = 'value', n = needs) => suggest(job, n, models.map((m) => ({ connection: service, model: m })), aim);
 const picked = (...args: Parameters<typeof pick>) => { const s = pick(...args); return typeof s === 'string' ? s : s.choice.model; };
@@ -106,6 +107,25 @@ describe('suggestions', () => {
     expect(picked('illustrator', [model('solid', { scores, rates: { picture: 0.01 }, transparent: false }), model('clear', { scores, rates: { picture: 0.05 }, transparent: true })])).toBe('clear');
   });
 
+  it('lists every model, the most promising first and those that cannot do it last', () => {
+    const offers = [
+      model('weak', { scores: { svg: 900 } }), model('broken', { scores: { svg: 2000 }, structured: false }), model('dear'), model('near', { scores: { svg: 1420 } }),
+      model('cheap', { rates: rate(1e-6) }), model('fair', { scores: { svg: 1300 } }), model('top', { scores: { svg: 1500 } }),
+    ].map((m) => ({ connection: service, model: m }));
+    const ranked = rank('drawer', needs, [...offers, { connection: standIn, model: model('demo') }]);
+    expect(ranked.map((c) => [c.offer.model.id, c.level])).toEqual([
+      ['top', 'best'], ['near', 'best'], ['fair', 'fair'], ['cheap', 'unrated'], ['dear', 'unrated'], ['weak', 'weak'], ['broken', 'best'],
+    ]);
+    expect(ranked.at(-1)!.cannot).toHaveLength(1);
+    expect(skillOf('drawer', ranked[0])).toBe('among your best for drawing with shapes (1500)');
+    expect(rank('drawer', needs, [])).toEqual([]);
+  });
+
+  it('counts only jobs that something in the studio uses', () => {
+    expect(isNeeded('illustrator', needs)).toBe(false);
+    expect([isNeeded('drawer', needs), isNeeded('drawer', { ...needs, things: 0 })]).toEqual([true, false]);
+  });
+
   it('does not suggest the demo while a real service is there', () => {
     expect(suggest('writer', needs, [{ connection: standIn, model: model('demo', { rates: rate(0) }) }], 'value')).toMatch(/^None of your services/);
   });
@@ -154,4 +174,15 @@ describe('what Google says about its models', () => {
 it('the demo can be tried for drawing', async () => {
   const { text } = await demo.generateText!({} as never, { model: 'demo', schema: { name: 'drawing', schema: {} }, messages: [{ role: 'user', content: `Draw this.${INPUT_MARK}{"name":"Car"}` }] } as never, AbortSignal.timeout(1000));
   expect(newDrawing(JSON.parse(text))).toHaveProperty('drawing');
+});
+
+it('asks for a model instead of quietly using the demo, once there is a choice', () => {
+  const connection = (id: string, builtIn: boolean) => ({ id, provider: id, label: id, config: {}, secrets: {}, builtIn });
+  const state = (...connections: AiState['connections']): AiState => ({ providers: [], connections, jobs: {} });
+  const both = state(connection('demo', true), connection('mine', false));
+  // Choosing a painter says nothing about who draws.
+  const p = chooseModels(starterProject(options), { illustrator: { connection: 'mine', model: 'painter' } });
+  expect(needsModel(both, p, 'drawer')).toBe(true);
+  expect(needsModel(both, chooseModels(p, { drawer: demoChoice('drawer') }), 'drawer')).toBe(false);
+  expect(needsModel(state(connection('demo', true)), p, 'drawer')).toBe(false);
 });

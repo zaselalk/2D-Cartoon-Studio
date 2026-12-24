@@ -17,6 +17,8 @@ export interface Needs {
   languages: string[];
   /** Backgrounds to paint, one per different place. */
   places: number;
+  /** Things without a picture of the user's own, which can be drawn or have their drawing changed. */
+  things: number;
   /** Things to be drawn as shapes, and things and full-screen pictures to be painted. */
   drawn: number;
   painted: number;
@@ -44,6 +46,7 @@ export function needsOf(p: Project): Needs {
   const things = thingsToMake(p);
   const rest = {
     languages: p.languages,
+    things: elementsOf(p, 'thing').filter((e) => !e.assetId).length,
     drawn: things.filter((t) => artOf(t) === 'drawn').length,
     painted: things.filter((t) => artOf(t) === 'painted').length + elementsOf(p, 'picture').filter((e) => !e.assetId).length,
     shape: SHAPES[p.shape].ratio.join(':'),

@@ -3,13 +3,14 @@ import { AiSettings } from '../ai/AiSettings';
 import { Asking, Who } from '../ai/Asking';
 import { chooseModels } from '../ai/choices';
 import { languageName, languageOptions } from '../ai/languages';
-import { Models, ModelsDialog, OpenModels, useWriter, WriterChoice } from '../ai/Models';
+import { OpenModels } from '../ai/ChooseModel';
+import { Models, ModelsDialog, useWriter, WriterChoice } from '../ai/Models';
 import { useAi } from '../ai/store';
 import type { AiState } from '../ai/types';
 import { makeStoryboard, writeScript } from '../ai/work';
 import { rememberWriter } from '../api';
 import { layoutProject } from '../document/layout';
-import type { Project, Script } from '../document/schema';
+import type { AiJob, Project, Script } from '../document/schema';
 import { scriptSeconds, setScript, setStory, spokenLines } from '../document/storyboard';
 import { newId } from '../document/templates';
 import { Choice, Field } from '../editor/fields';
@@ -36,7 +37,7 @@ interface StepProps { open: OpenProject; project: Project; ai: AiState }
 export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: () => void; onEdit: () => void }) {
   const { project, save, canUndo, canRedo } = useOpenProject(open);
   const { value: ai, error } = useAi();
-  const [showing, setShowing] = useState<'services' | 'models' | null>(null);
+  const [showing, setShowing] = useState<'services' | 'models' | AiJob | null>(null);
   const story = project.story!;
   const reached = story.step === 'done' ? STEPS.length - 1 : atStep(story.step);
   const [wanted, setWanted] = useState(reached);
@@ -47,7 +48,7 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
 
   const step = { open, project, ai: ai! };
   return (
-    <OpenModels value={() => setShowing('models')}>
+    <OpenModels value={(job) => setShowing(job ?? 'models')}>
     <main className="story">
       <header className="top">
         <button className="quiet" onClick={onClose} title="All cartoons" aria-label="All cartoons"><Icon name="back" /></button>
@@ -105,7 +106,7 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
         </div>
       )}
       {showing === 'services' && <AiSettings onClose={() => setShowing(null)} />}
-      {showing === 'models' && <ModelsDialog open={open} project={project} onClose={() => setShowing(null)} />}
+      {showing && showing !== 'services' && <ModelsDialog open={open} project={project} job={showing === 'models' ? undefined : showing} onClose={() => setShowing(null)} />}
     </main>
     </OpenModels>
   );
@@ -147,7 +148,7 @@ function Idea({ open, project, ai, onServices, onDone }: StepProps & { onService
         <Choice label="Language" value={language} options={languageOptions(project.languages)} onChange={setLanguage} />
       </div>
       <p className="note">Pick the language to write in. You can add others once the lines are ready.</p>
-      <WriterChoice open={open} project={project} ai={ai} onServices={onServices} />
+      <WriterChoice project={project} ai={ai} onServices={onServices} />
       <Asking open={open} task="script" busy="Writing the script…">
         <footer>
           <button className="primary" disabled={!project.brief.trim() || !settled}>{written ? 'Write a new script' : 'Write the script'}</button>

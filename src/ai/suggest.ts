@@ -19,6 +19,8 @@ export interface Suggestion {
   beware: string[];
   /** Estimated dollars for this cartoon. Null when the price is not known. */
   usd: number | null;
+  /** Costs nothing however much it is used, unlike a job with nothing to do yet. */
+  free: boolean;
 }
 
 interface Measure { key: keyof Scores; what: string; by: string; /** Lowest score that still counts as nearly as good as the best, and as good enough. */ near: (best: number) => number; enough: (best: number) => number }
@@ -117,11 +119,43 @@ const unitCost = (job: AiJob, n: Needs, m: ModelInfo) => costOf(job, {
   ...n, languages: [n.languages[0], n.languages[1] ?? 'en'], letters: Math.max(400, n.letters), spoken: Math.max(30, n.spoken), places: 1, painted: 1, drawn: 1,
 }, m);
 
+// --- Ranking -----------------------------------------------------------------
+
+export interface Candidate {
+  offer: Offer;
+  /** Estimated dollars for one of whatever the job makes. */
+  usd: number | null;
+  level: 'best' | 'fair' | 'unrated' | 'weak';
+  cannot: string[];
+  beware: string[];
+}
+const LEVELS: Candidate['level'][] = ['best', 'fair', 'unrated', 'weak'];
+
+/** Every real model for a job, the most promising first. Those that cannot do it come last, with the reason. */
+export function rank(job: AiJob, needs: Needs, offers: Offer[]): Candidate[] {
+  const { key, near, enough } = MEASURES[job];
+  const judged = offers.filter((o) => !o.connection.builtIn).map((offer) => ({ offer, usd: unitCost(job, needs, offer.model), ...fitOf(job, needs, offer.model) }));
+  const scoreOf = (x: { offer: Offer }) => x.offer.model.scores?.[key];
+  const best = Math.max(...judged.filter((x) => x.cannot.length === 0).map((x) => scoreOf(x) ?? -Infinity));
+  return judged.map(({ offer, usd, cannot, beware }): Candidate => {
+    const score = scoreOf({ offer });
+    return { offer, usd, cannot, beware, level: score === undefined ? 'unrated' : score >= near(best) ? 'best' : score >= enough(best) ? 'fair' : 'weak' };
+  }).sort((a, b) => Math.min(1, a.cannot.length) - Math.min(1, b.cannot.length) || LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level)
+    || (scoreOf(b) ?? 0) - (scoreOf(a) ?? 0) || (a.usd ?? Infinity) - (b.usd ?? Infinity) || a.offer.model.name.localeCompare(b.offer.model.name));
+}
+
+/** What test results say about a model, in a few words. */
+export function skillOf(job: AiJob, { level, offer }: Candidate): string {
+  const { key, what } = MEASURES[job];
+  const score = offer.model.scores?.[key];
+  return level === 'unrated' ? 'not rated' : `${{ best: 'among your best', fair: 'fair', weak: 'weak' }[level]} ${what} (${score})`;
+}
+
 // --- Suggestion --------------------------------------------------------------
 
-/** Whether the cartoon has any work for this job yet. */
+/** Whether the cartoon has any work for this job yet. Nothing in the studio uses the illustrator so far. */
 export const isNeeded = (job: AiJob, n: Needs): boolean => ({
-  writer: true, director: true, translator: n.languages.length > 1, voice: true, background: true, drawer: n.drawn > 0, illustrator: n.painted > 0,
+  writer: true, director: true, translator: n.languages.length > 1, voice: true, background: true, drawer: n.things > 0, illustrator: false,
 })[job];
 
 /** The best offer for a job, or in words why there is none. */
@@ -169,6 +203,7 @@ export function suggest(job: AiJob, needs: Needs, offers: Offer[], aim: Aim): Su
     why: [...why, ...pick.fit.good],
     beware: [...beware, ...pick.fit.beware],
     usd: costOf(job, needs, model),
+    free: !!model.free,
   };
 }
 

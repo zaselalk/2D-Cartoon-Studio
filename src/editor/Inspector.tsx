@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Asking, Who } from '../ai/Asking';
+import { needsModel, WithModel } from '../ai/ChooseModel';
 import { useAi } from '../ai/store';
 import { useTask } from '../ai/tasks';
 import { changeScene, make, MAKE, sceneTask } from '../ai/work';
@@ -385,7 +386,7 @@ function AskAi({ open, project, sceneId }: { open: OpenProject; project: Project
   const [wish, setWish] = useState('');
   if (!ai) return null;
   return (
-    <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); void changeScene(open, sceneId, wish).then((ok) => { if (ok) setWish(''); }); }}>
+    <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); if (needsModel(ai, project, 'director')) return; void changeScene(open, sceneId, wish).then((ok) => { if (ok) setWish(''); }); }}>
       <Asking open={open} task={sceneTask(sceneId)} busy="Changing the scene…">
         <Field label="Ask AI to change this scene">
           <textarea
@@ -394,8 +395,10 @@ function AskAi({ open, project, sceneId }: { open: OpenProject; project: Project
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
           />
         </Field>
-        <button disabled={!wish.trim()}><Icon name="ai" />Change the scene</button>
-        <Who ai={ai} project={project} job="director" />
+        <WithModel open={open} project={project} ai={ai} job="director">
+          <button disabled={!wish.trim()}><Icon name="ai" />Change the scene</button>
+          <Who ai={ai} project={project} job="director" />
+        </WithModel>
       </Asking>
     </form>
   );

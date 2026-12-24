@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { Asking, isDemo } from '../ai/Asking';
 import { languageName, languageOptions } from '../ai/languages';
-import { OpenModels } from '../ai/Models';
+import { OpenModels } from '../ai/ChooseModel';
 import { useModels } from '../ai/store';
 import { speaks } from '../ai/suggest';
 import { useTask } from '../ai/tasks';
@@ -65,7 +65,7 @@ export function VoicesAndArt({ open, project, ai }: Props) {
                 </button>
                 <p className="note">
                   Sends <b>{plural(items.length, 'request')}</b>: {parts.join(', ')}. {free ? 'Free.' : 'Your service may charge for each one.'}
-                  {openModels && <> <button type="button" className="link" onClick={openModels}>Change models</button></>}
+                  {openModels && <> <button type="button" className="link" onClick={() => openModels()}>Change models</button></>}
                 </p>
               </div>
             )}

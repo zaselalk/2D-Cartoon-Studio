@@ -62,19 +62,19 @@ export function useModels(connection: string | undefined, kind: AiKind): Loaded<
 
 export interface Offers { offers: Record<AiKind, Offer[]>; loading: boolean; errors: string[] }
 
-/** Everything the connected services offer, for choosing between them. */
-export function useOffers(connections: ConnectionInfo[]): Offers {
+/** Everything the connected services offer, or only one kind of it, for choosing between them. */
+export function useOffers(connections: ConnectionInfo[], only?: AiKind): Offers {
   // The number only says that something has arrived; the lists themselves are read below.
   const change = useSyncExternalStore(subscribe, () => changes);
   const real = connections.filter((c) => !c.builtIn);
-  useEffect(() => { for (const c of real) for (const kind of KINDS) load(c.id, kind); });
+  useEffect(() => { for (const c of real) for (const kind of only ? [only] : KINDS) load(c.id, kind); });
   return useMemo(() => {
-    const listed = real.flatMap((connection) => KINDS.map((kind) => ({ connection, kind, list: models.get(`${connection.id}/${kind}`) ?? LOADING })));
+    const listed = real.flatMap((connection) => (only ? [only] : KINDS).map((kind) => ({ connection, kind, list: models.get(`${connection.id}/${kind}`) ?? LOADING })));
     const of = (kind: AiKind) => listed.filter((x) => x.kind === kind).flatMap(({ connection, list }) => (list.value ?? []).map((model): Offer => ({ connection, model })));
     return {
       offers: { text: of('text'), speech: of('speech'), image: of('image') },
       loading: listed.some(({ list }) => !list.value && !list.error),
       errors: [...new Set(listed.flatMap(({ connection, list }) => (list.error ? [`${connection.label}: ${list.error}`] : [])))],
     };
-  }, [change, connections]);
+  }, [change, connections, only]);
 }

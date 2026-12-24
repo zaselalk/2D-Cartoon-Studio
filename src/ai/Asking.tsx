@@ -1,8 +1,9 @@
 import { type ReactNode, useContext } from 'react';
-import type { AiJob, Project } from '../document/schema';
+import { type AiJob, JOB_KINDS, type Project } from '../document/schema';
 import type { OpenProject } from '../projectStore';
 import { choiceFor } from './choices';
-import { OpenModels } from './Models';
+import { OpenModels } from './ChooseModel';
+import { useModels } from './store';
 import { tasksOf, useTask } from './tasks';
 import type { AiState } from './types';
 
@@ -13,12 +14,15 @@ export function Who({ ai, project, job }: { ai: AiState; project: Project; job: 
   const openModels = useContext(OpenModels);
   const choice = choiceFor(project, job);
   const connection = ai.connections.find((c) => c.id === choice.connection);
+  const real = connection && !connection.builtIn;
+  const { value: models } = useModels(real ? connection.id : undefined, JOB_KINDS[job]);
+  const name = models?.find((m) => m.id === choice.model)?.name ?? choice.model;
   return (
     <small className={connection ? '' : 'bad'}>
       {!connection ? 'The service for this job is not set up on this computer.'
         : connection.builtIn ? job === 'writer' ? 'By the demo: free, but it always writes the same sample.' : 'By the demo: free, but not real AI.'
-          : `By ${choice.model}, through ${connection.label}. One request.`}
-      {openModels && <> <button type="button" className="link" onClick={openModels}>{connection && !connection.builtIn ? 'Change' : 'Choose a model'}</button></>}
+          : `By ${name}, through ${connection.label}. One request.`}
+      {openModels && <> <button type="button" className="link" onClick={() => openModels(job)}>{real ? 'Change' : 'Choose a model'}</button></>}
     </small>
   );
 }
