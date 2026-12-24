@@ -1,5 +1,6 @@
 /** The demo's side of making a story: two sample scripts, and simple rules in place of a director. */
 import { type Drawing, type DrawingReply, newDrawing, type RedrawingReply } from '../../src/document/drawing.ts';
+import { followsLook, type PartReply, type RepartReply } from '../../src/document/parts.ts';
 import type {
   AdditionsReply, FactsReply, Findings, ItemsReply, Move, SceneReply, ScriptReply, Show, StoryboardReply, StoryInput, StoryTask, TranslationReply,
 } from '../../src/ai/replies.ts';
@@ -277,6 +278,46 @@ const CAR: DrawingReply = {
     part('wheel-front', 'circle', [745, 395, 78], 'tyre'), part('hub-front', 'circle', [745, 395, 32], 'hub', 8),
   ],
 };
+const plain = { behind: [], hides: null, sleeves: null };
+/** The demo has one of each, and a crown for kings and queens. */
+const WORN: Record<'hair' | 'hat' | 'crown' | 'top', PartReply> = {
+  hair: {
+    ...plain, behind: ['plait-1', 'plait-2', 'plait-3', 'tie', 'tuft'], colors: [{ name: 'hair', hex: '#5a3422' }, { name: 'ribbon', hex: '#e8543f' }, { name: 'outline', hex: '#2b2233' }],
+    shapes: [
+      part('tuft', 'path', 'M-150 188Q-172 236 -148 262Q-114 240 -118 188Z', 'hair', 8), part('tie', 'rect', [-152, 170, 40, 24, 10], 'ribbon', 8),
+      part('plait-3', 'ellipse', [-130, 142, 27, 34], 'hair', 8), part('plait-2', 'ellipse', [-122, 90, 32, 37], 'hair', 8), part('plait-1', 'ellipse', [-104, 36, 35, 40], 'hair', 8),
+      part('fringe', 'path', 'M-102 14Q-130 -122 0 -122Q114 -120 100 -34Q40 -88 -6 -58Q-46 -42 -60 8Q-80 30 -102 14Z', 'hair', 8),
+    ],
+  },
+  hat: {
+    ...plain, hides: { left: -52, right: -52 }, colors: [{ name: 'straw', hex: '#f0d28a' }, { name: 'band', hex: '#c0392b' }, { name: 'outline', hex: '#2b2233' }],
+    shapes: [
+      part('crown', 'path', 'M-86 -52L-78 -150Q0 -186 78 -150L86 -52Z', 'straw', 8), part('band', 'path', 'M-88 -56L-85 -92Q0 -76 85 -92L88 -56Q0 -40 -88 -56Z', 'band', 8),
+      part('brim', 'path', 'M-172 -58Q0 -22 172 -58Q160 -34 0 -28Q-160 -34 -172 -58Z', 'straw', 8),
+    ],
+  },
+  crown: {
+    ...plain, colors: [{ name: 'gold', hex: '#f2b632' }, { name: 'jewel', hex: '#c0392b' }, { name: 'outline', hex: '#2b2233' }],
+    shapes: [
+      part('points', 'path', 'M-94 -58L-104 -170L-58 -122L0 -196L58 -122L104 -170L94 -58Q0 -34 -94 -58Z', 'gold', 8),
+      part('jewel-middle', 'circle', [6, -96, 15], 'jewel', 6), part('jewel-back', 'circle', [-52, -90, 10], 'jewel', 6), part('jewel-front', 'circle', [60, -90, 10], 'jewel', 6),
+    ],
+  },
+  top: {
+    ...plain, sleeves: { length: 'long', color: 'top' }, colors: [{ name: 'top', hex: '#3f7fbf' }, { name: 'shirt', hex: '#f4f1ea' }, { name: 'button', hex: '#f2b632' }, { name: 'outline', hex: '#2b2233' }],
+    shapes: [
+      part('coat', 'path', 'M-104 60Q-106 -6 -40 -6H40Q106 -6 104 60L118 404Q0 424 -118 404Z', 'top', 10), part('shirt', 'path', 'M-4 -6H62L34 150Z', 'shirt', 8),
+      part('front', 'path', 'M34 150L40 412', 'top', 8), part('button-1', 'circle', [58, 196, 9], 'button', 5), part('button-2', 'circle', [60, 256, 9], 'button', 5), part('button-3', 'circle', [62, 316, 9], 'button', 5),
+    ],
+  },
+};
+const worn = ({ slot, words, character }: StoryInput['part']): PartReply => WORN[slot === 'hat' && /crown|king|queen|royal/i.test(`${words} ${character.name}`) ? 'crown' : slot];
+/** Gives the first colour that is not the character's own another shade. */
+function reworn({ drawing }: { drawing: DrawingReply }): RepartReply {
+  const { name, hex } = drawing.colors.find((c) => !followsLook(c.name) && c.name !== 'outline') ?? { name: 'outline', hex: '#2b2233' };
+  return { colors: [{ name, hex: REPAINTS[(REPAINTS.indexOf(hex) + 1) % REPAINTS.length] }], set: [], remove: [], behind: null, hides: null, sleeves: null };
+}
+
 const REPAINTS = ['#3f7fbf', '#4f8a6b', '#f2b632', '#8d5fd3', '#d64545'];
 
 /** Repaints the first colour that is not the outline, and puts a lamp on top. */
@@ -297,7 +338,7 @@ function redrawing({ drawing }: { drawing: DrawingReply }): RedrawingReply {
 export function demoStory(name: string, input: any): unknown {
   const answers: Record<StoryTask, () => unknown> = {
     search: () => FOUND, facts: () => facts(input), script: () => script(input), items: () => items(input), additions: () => additions(input), storyboard: () => storyboard(input), scene: () => scene(input), translation: () => translation(input),
-    drawing: () => CAR, redrawing: () => redrawing(input),
+    drawing: () => CAR, redrawing: () => redrawing(input), part: () => worn(input), repart: () => reworn(input),
   };
   return Object.hasOwn(answers, name) ? answers[name as StoryTask]() : undefined;
 }

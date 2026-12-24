@@ -30,7 +30,13 @@ export function DrawingSettings({ open, project, element, children }: Props & { 
     <Section id="drawing" title="Drawing" note={drawing ? undefined : 'None'} className="drawing-settings">
       {drawing && !assetId && <span className="own-picture"><DrawingView drawing={drawing} label={name || 'Drawing'} /></span>}
       {drawing && assetId && <p className="note">It has a drawing too. Take away the picture below to show it.</p>}
-      {drawing && !assetId && <Colors open={open} id={id} drawing={drawing} />}
+      {drawing && !assetId && (
+        <Colors
+          colors={drawing.colors}
+          onChange={(name, value) => open.update((p) => updateElement(p, id, 'thing', (e) => (
+            e.drawing ? { ...e, drawing: { ...e.drawing, colors: { ...e.drawing.colors, [name]: value } } } : e)), `${id}-color-${name}`)}
+        />
+      )}
       {children}
       {error && <p className="bad">{error}</p>}
       {ai && (
@@ -68,16 +74,15 @@ export function DrawingSettings({ open, project, element, children }: Props & { 
 
 const DemoNote = () => <p className="note">The demo always draws the same car, whatever you ask for.</p>;
 
-function Colors({ open, id, drawing }: { open: OpenProject; id: string; drawing: Drawing }) {
-  const names = Object.keys(drawing.colors);
+export function Colors({ colors, onChange }: { colors: Drawing['colors']; onChange: (name: string, value: string) => void }) {
+  const names = Object.keys(colors);
   if (names.length === 0) return null;
   return (
     <div className="colors swatches">
       {names.map((name) => (
         <Color
-          key={name} label={name.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase())} value={drawing.colors[name]}
-          onChange={(value) => open.update((p) => updateElement(p, id, 'thing', (e) => (
-            e.drawing ? { ...e, drawing: { ...e.drawing, colors: { ...e.drawing.colors, [name]: value } } } : e)), `${id}-color-${name}`)}
+          key={name} label={name.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase())} value={colors[name]}
+          onChange={(value) => onChange(name, value)}
         />
       ))}
     </div>
@@ -87,7 +92,7 @@ function Colors({ open, id, drawing }: { open: OpenProject; id: string; drawing:
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** What is different, in numbers the studio counted itself. */
-function describe(from: Drawing, to: Drawing): string {
+export function describe(from: Drawing, to: Drawing): string {
   const { added, changed, removed, recolored, same } = compareDrawings(from, to);
   const parts = [
     changed && `${plural(changed, 'shape')} changed`, added && `${plural(added, 'shape')} added`, removed && `${plural(removed, 'shape')} removed`, recolored && `${plural(recolored, 'colour')} changed`,

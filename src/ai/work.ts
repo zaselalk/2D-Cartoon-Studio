@@ -2,6 +2,7 @@
 import { askStory, assetUrl, runAi, uploadAsset } from '../api';
 import { changedDrawing, type Checked, type Drawing, newDrawing } from '../document/drawing';
 import { findScene, keepDrawing } from '../document/edit';
+import { changedPart, type CheckedPart, newPart, type Part, type PartSlot } from '../document/parts';
 import { factsFrom, usedFacts } from '../document/facts';
 import { findElement, isSpeaker, nameOf } from '../elements';
 import { cutOut, plainColorFor } from '../elements/cutout';
@@ -130,6 +131,38 @@ export const changeDrawing = (open: OpenProject, elementId: string, change: stri
   const choice = choiceFor(p, 'drawer');
   const { value } = await askStory(p.id, 'redrawing', choice, { ...asked.material, change, drawing }, signal);
   propose(open, elementId, changedDrawing(drawing, value), drawing, change, signal);
+});
+
+/** Which of a character's parts a drawing is for. Part of the names of its task and its proposal. */
+export const partKey = (elementId: string, slot: PartSlot) => `${elementId}/${slot}`;
+
+const wornBy = (p: Project, elementId: string, slot: PartSlot, words: string) => {
+  const e = findElement(p, elementId);
+  return e?.kind === 'character' ? { part: e.parts?.[slot], material: { slot, words, character: { name: e.name, about: (e.about ?? '').slice(0, 2000) }, style: p.style } } : null;
+};
+
+function proposePart(open: OpenProject, elementId: string, slot: PartSlot, made: CheckedPart, from: Part | null, wish: string, signal: AbortSignal) {
+  if (signal.aborted) return;
+  if ('problems' in made) throw new Error('The drawing that came back could not be used. Try again.');
+  if (findElement(now(open), elementId)?.kind !== 'character') throw new Error('That character was deleted while AI was drawing.');
+  const { drawing, ...part } = made.part;
+  proposalsOf(open).set(partKey(elementId, slot), { drawing, from: from?.drawing ?? null, wish, part });
+}
+
+export const drawPart = (open: OpenProject, elementId: string, slot: PartSlot, words: string) => tasksOf(open).run(drawTask(partKey(elementId, slot)), async (signal) => {
+  const p = now(open);
+  const asked = wornBy(p, elementId, slot, words);
+  if (!asked || !words) return;
+  const { value } = await askStory(p.id, 'part', choiceFor(p, 'drawer'), asked.material, signal);
+  proposePart(open, elementId, slot, newPart(slot, words, value), null, words, signal);
+});
+
+export const changePart = (open: OpenProject, elementId: string, slot: PartSlot, change: string) => tasksOf(open).run(drawTask(partKey(elementId, slot)), async (signal) => {
+  const p = now(open);
+  const part = wornBy(p, elementId, slot, '')?.part;
+  if (!part || !change) return;
+  const { value } = await askStory(p.id, 'repart', choiceFor(p, 'drawer'), { ...wornBy(p, elementId, slot, part.about || slot)!.material, change, part }, signal);
+  proposePart(open, elementId, slot, changedPart(slot, part, value), part, change, signal);
 });
 
 // --- Translation -------------------------------------------------------------

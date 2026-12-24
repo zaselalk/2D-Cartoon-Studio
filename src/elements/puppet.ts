@@ -1,11 +1,12 @@
 import { Container, Graphics } from 'pixi.js';
+import { inColorsOf, type Part, PART_SPACE, type Parts, type PartSlot, sleeveColor } from '../document/parts';
 import type { Look, MouthShape } from '../document/schema';
+import { BODY, BODY_WIDTH, BROW_Y, EAR, EYE_Y, EYES, FACE, LIMB_WIDTH, LOWER_ARM, MOUTH, NECK_Y, SHOULDER, UPPER_ARM } from './body';
 import { HIP_HEIGHT, HIP_SPREAD, SHIN, THIGH, type ArmPose, type CharacterPose, type LegPose } from './character';
+import { buildDrawing } from './drawing';
 import { GROUND } from './world';
 
 export const OUTLINE = { width: 5, color: 0x2b2233 };
-const BODY_WIDTH = { slim: 86, average: 100, stocky: 126 };
-const LIMB_WIDTH = { slim: 0.88, average: 1, stocky: 1.15 };
 
 /** The same colour in shadow, for limbs on the far side. */
 function shade(color: string, amount = 0.76): number {
@@ -70,6 +71,36 @@ function makeHair(look: Look): { back: Graphics; front: Graphics } {
   return { back, front };
 }
 
+/** What AI drew, where it is worn. */
+function buildPart(slot: PartSlot, part: Part, look: Look, stretch = 1): { back: Container; front: Container } {
+  const { y, scale } = PART_SPACE[slot];
+  const drawing = inColorsOf(part.drawing, look);
+  const { view, shapes } = drawing;
+  const layer = (behind: boolean) => {
+    const root = new Container();
+    const own = shapes.filter((s) => (part.behind?.includes(s.id) ?? false) === behind);
+    if (own.length === 0) return root;
+    const { body, height } = buildDrawing({ ...drawing, shapes: own }, stretch);
+    body.scale.set((scale * view.height) / height);
+    body.position.set(view.x * scale * stretch, y + view.y * scale);
+    root.addChild(body);
+    return root;
+  };
+  return { back: layer(true), front: layer(false) };
+}
+
+/** Shows only the hair below the edge of a hat. */
+function underHat(hair: Container, { left, right }: NonNullable<Part['hides']>): Container {
+  const { y, scale } = PART_SPACE.hat;
+  // The edge at 100 to each side, carried on far past the head.
+  const at = (x: number) => y + ((left + right) / 2 + ((right - left) / 200) * x) * scale;
+  const mask = new Graphics().poly([-900 * scale, at(-900), 900 * scale, at(900), 900 * scale, 2000, -900 * scale, 2000]).fill(0xffffff);
+  const root = new Container();
+  root.addChild(hair, mask);
+  hair.mask = mask;
+  return root;
+}
+
 /** Width, height, and what shows inside, for each lip-sync shape. */
 const MOUTHS: Record<Exclude<MouthShape, 'X'>, { w: number; h: number; teeth?: boolean; tongue?: boolean }> = {
   A: { w: 24, h: 0 },
@@ -109,8 +140,8 @@ export class Puppet {
   private readonly shadow = new Graphics().ellipse(0, 6, 105, 15).fill({ color: 0x1d2030, alpha: 0.25 });
   private readonly hips = new Container();
   private readonly torso = new Container();
-  private readonly head = new Container({ y: -170 });
-  private readonly mouth = new Graphics({ position: { x: 32, y: -48 } });
+  private readonly head = new Container({ y: NECK_Y });
+  private readonly mouth = new Graphics({ position: { ...MOUTH } });
   private readonly eyes: Container[];
   private readonly brows: Graphics[];
   private readonly nearLeg: Limb;
@@ -119,7 +150,7 @@ export class Puppet {
   private readonly farArm: Limb;
   private mouthKey = '';
 
-  constructor(look: Look) {
+  constructor(look: Look, parts: Parts = {}) {
     const k = LIMB_WIDTH[look.build];
     const w = BODY_WIDTH[look.build];
     const shoe = () => new Graphics().roundRect(-18, -12, 62, 27, 12).fill(look.shoes).stroke(OUTLINE);
@@ -129,40 +160,46 @@ export class Puppet {
     this.nearLeg = makeLimb(THIGH, SHIN, 38 * k, look.bottom, look.bottom, shoe());
     this.farLeg.root.x = HIP_SPREAD;
     this.nearLeg.root.x = -HIP_SPREAD;
-    this.farArm = makeLimb(68, 62, 26 * k, shade(look.top), look.skin, hand());
-    this.nearArm = makeLimb(68, 62, 28 * k, look.top, look.skin, hand());
-    this.farArm.root.position.set(w / 2 - 26, -132);
-    this.nearArm.root.position.set(-w / 2 + 30, -132);
-    const body = new Graphics().roundRect(-w / 2, -160, w, 178, 38).fill(look.top).stroke(OUTLINE);
+    const { length: sleeves } = parts.top?.sleeves ?? { length: 'short' };
+    const cloth = parts.top ? sleeveColor(parts.top, look) : look.top;
+    const upper = sleeves === 'none' ? look.skin : cloth;
+    const lower = sleeves === 'long' ? cloth : look.skin;
+    this.farArm = makeLimb(UPPER_ARM, LOWER_ARM, 26 * k, sleeves === 'none' ? upper : shade(upper), sleeves === 'long' ? shade(lower) : lower, hand());
+    this.nearArm = makeLimb(UPPER_ARM, LOWER_ARM, 28 * k, upper, lower, hand());
+    this.farArm.root.position.set(w / 2 - SHOULDER.far, SHOULDER.y);
+    this.nearArm.root.position.set(-w / 2 + SHOULDER.near, SHOULDER.y);
+    const body = new Container();
+    body.addChild(new Graphics().roundRect(-w / 2, BODY.top, w, BODY.height, BODY.corner).fill(parts.top ? look.skin : look.top).stroke(OUTLINE));
+    if (parts.top) body.addChild(buildPart('top', parts.top, look, w / BODY_WIDTH.average).front);
 
     const face = new Graphics()
       .roundRect(-14, -26, 28, 40, 10).fill(look.skin).stroke(OUTLINE)
-      .circle(0, -78, 66).fill(look.skin).stroke(OUTLINE);
-    const ear = new Graphics().circle(-34, -70, 13).fill(look.skin).stroke(OUTLINE);
+      .circle(0, FACE.y, FACE.r).fill(look.skin).stroke(OUTLINE);
+    const ear = new Graphics().circle(EAR.x, EAR.y, EAR.r).fill(look.skin).stroke(OUTLINE);
     const beard = new Graphics();
     if (look.beard) {
       beard.moveTo(-36, -62).quadraticCurveTo(-30, 2, 22, -8).quadraticCurveTo(64, -18, 64, -62)
         .quadraticCurveTo(30, -74, 6, -62).quadraticCurveTo(-14, -56, -36, -62).closePath()
         .fill(look.hair).stroke(OUTLINE);
     }
-    this.eyes = [14, 46].map((x) => {
-      const eye = new Container({ x, y: -82 });
+    this.eyes = EYES.map((x) => {
+      const eye = new Container({ x, y: EYE_Y });
       eye.addChild(new Graphics().ellipse(0, 0, 8, 13).fill(0x2b2233).circle(3, -5, 3).fill(0xffffff));
       return eye;
     });
-    this.brows = [14, 46].map((x) =>
-      new Graphics({ position: { x, y: -106 } }).moveTo(-10, 0).lineTo(10, 0).stroke({ ...OUTLINE, cap: 'round' }));
+    this.brows = EYES.map((x) =>
+      new Graphics({ position: { x, y: BROW_Y } }).moveTo(-10, 0).lineTo(10, 0).stroke({ ...OUTLINE, cap: 'round' }));
     const glasses = new Graphics();
     if (look.glasses) {
       glasses.circle(13, -82, 17).circle(49, -82, 17).fill({ color: 0xffffff, alpha: 0.18 }).stroke({ ...OUTLINE, width: 4 })
         .moveTo(-4, -84).lineTo(-32, -78).stroke({ ...OUTLINE, width: 4 });
     }
-    const hair = makeHair(look);
+    const hair = parts.hair ? buildPart('hair', parts.hair, look) : makeHair(look);
+    const hat = parts.hat && buildPart('hat', parts.hat, look);
+    const edge = parts.hat?.hides;
+    const [hairBack, hairFront] = [hair.back, hair.front].map((x) => (edge ? underHat(x, edge) : x));
 
-    this.head.addChild(face, beard, hair.front, ear, this.mouth, ...this.eyes, glasses, ...this.brows);
-    const headBack = new Container();
-    headBack.addChild(hair.back);
-    this.head.addChildAt(headBack, 0);
+    this.head.addChild(hairBack, ...(hat ? [hat.back] : []), face, beard, hairFront, ear, this.mouth, ...this.eyes, glasses, ...this.brows, ...(hat ? [hat.front] : []));
     this.torso.addChild(this.farArm.root, body, this.head, this.nearArm.root);
     this.hips.addChild(this.farLeg.root, this.nearLeg.root, this.torso);
     this.root.addChild(this.shadow, this.hips);
@@ -182,7 +219,7 @@ export class Puppet {
 
     for (const eye of this.eyes) eye.scale.set(Math.max(1, p.face.eyeOpen), p.face.eyeOpen);
     this.brows.forEach((brow, i) => {
-      brow.y = -106 - p.face.browLift;
+      brow.y = BROW_Y - p.face.browLift;
       // The two brows mirror each other around the nose.
       brow.rotation = p.face.browTilt * (i === 0 ? 1 : -1);
     });

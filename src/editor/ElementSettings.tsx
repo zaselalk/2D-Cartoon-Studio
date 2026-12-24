@@ -23,6 +23,7 @@ import { BACKGROUND_LABELS, BUILD_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSIT
 import { Panel, Section, Toolbar } from './Panel';
 import type { Selection } from './selection';
 import { IMAGE_TYPES, importImage } from './uploads';
+import { WearSettings } from './WearSettings';
 
 interface Props {
   open: OpenProject;
@@ -183,7 +184,7 @@ function CharacterSettings({ open, project, element }: For<'character'>) {
     <>
       <Section id="look" title="Look">
         <div className="pair">
-          <Choice label="Hair" value={look.hairStyle} options={HAIR_LABELS} onChange={(hairStyle) => patch({ hairStyle })} />
+          {!element.parts?.hair && <Choice label="Hair" value={look.hairStyle} options={HAIR_LABELS} onChange={(hairStyle) => patch({ hairStyle })} />}
           <Choice label="Build" value={look.build} options={BUILD_LABELS} onChange={(build) => patch({ build })} />
         </div>
         <Slider label="Height" percent value={look.height} min={0.5} max={1.25} step={0.01} onChange={(height) => patch({ height }, 'height')} />
@@ -199,6 +200,7 @@ function CharacterSettings({ open, project, element }: For<'character'>) {
           <Toggle label="Beard" value={look.beard} onChange={(beard) => patch({ beard })} />
         </div>
       </Section>
+      <WearSettings open={open} project={project} element={element} />
       <VoiceSettings open={open} project={project} speaker={element} />
     </>
   );

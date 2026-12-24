@@ -18,7 +18,7 @@ export const JOBS: Record<AiJob, { title: string; about: string; /** Completes "
   translator: { title: 'Translator', about: 'Puts the lines into other languages', doing: 'translating', each: 'a language', later: 'Needed once you add a language' },
   voice: { title: 'Voice', about: 'Speaks the lines', doing: 'speaking the lines', each: 'for all the lines' },
   background: { title: 'Background artist', about: 'Paints the places', doing: 'painting backgrounds', each: 'a picture' },
-  drawer: { title: 'Drawing artist', about: 'Draws things and changes them: Create with AI and Change with AI', doing: 'drawing things', each: 'a drawing', later: 'Needed once you add a thing' },
+  drawer: { title: 'Drawing artist', about: 'Draws things, hair, hats and tops, and changes them', doing: 'drawing things', each: 'a drawing', later: 'Needed once you add a thing' },
   illustrator: { title: 'Illustrator', about: 'Paints detailed things and full-screen pictures', doing: 'painting things and pictures', each: 'a picture', later: 'Needed once there is a detailed thing or a full-screen picture' },
 };
 

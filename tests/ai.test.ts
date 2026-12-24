@@ -15,6 +15,7 @@ import { openRouter } from '../server/providers/openrouter';
 import { SettingsStore } from '../server/settings';
 import { UsageLog } from '../server/usage';
 import { AI_JOBS, projectSchema } from '../src/document/schema';
+import { changedPart, newPart } from '../src/document/parts';
 import { starterProject } from '../src/document/templates';
 
 const KEY = 'sk-secret-1234567890';
@@ -611,6 +612,28 @@ describe('story work', () => {
     await paint('solid');
     expect(seen.at(-1)!.body.prompt).toContain('exactly #ff00ff');
     expect(seen.at(-1)!.body).not.toHaveProperty('background');
+  });
+
+  it('draws hair, hats and tops, and changes them', async () => {
+    const wanted = { words: 'Fit for a feast', character: { name: 'Max', about: '' }, style: 'Flat' };
+    for (const slot of ['hair', 'hat', 'top'] as const) {
+      const { status, body } = await story('part', { slot, ...wanted });
+      expect(status).toBe(200);
+      const made = newPart(slot, wanted.words, body.value);
+      if ('problems' in made) throw new Error(made.problems[0].message);
+      const changed = await story('repart', { slot, ...wanted, change: 'Another colour', part: made.part });
+      expect(changed.status).toBe(200);
+      expect('part' in changedPart(slot, made.part, changed.body.value)).toBe(true);
+    }
+    const id = await connect();
+    const crown = (await story('part', { slot: 'hat', ...wanted, words: 'A crown' })).body.value;
+    const floating = { ...crown, shapes: [{ ...crown.shapes[1], numbers: [0, -300, 20] }] };
+    let tries = 0;
+    answer = withModels(() => { tries += 1; return chat(tries === 1 ? floating : crown); });
+    expect((await story('part', { slot: 'hat', ...wanted }, { connection: id, model: 'm' })).body.value).toEqual(crown);
+    const asked = seen.filter((r) => r.method === 'POST');
+    expect(asked[0].body.messages[0].content).toContain('The eyes are at 21,-6 and 70,-6');
+    expect(asked[1].body.messages.at(-1).content).toContain('does not touch the head');
   });
 
   it('explains what is missing before asking anyone', async () => {

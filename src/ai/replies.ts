@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { drawingSchema, type DrawingReply, type RedrawingReply } from '../document/drawing.ts';
+import { PART_SLOTS, type PartReply, partSchema, type RepartReply } from '../document/parts.ts';
 import { ACTIONS, BACKGROUNDS, BUILDS, EFFECTS, EXPRESSIONS, HAIR_STYLES, PICTURE_MOTIONS, SHOTS, TELLINGS, TEXT_POSITIONS, TEXT_STYLES } from '../document/schema.ts';
 
 export const PLACES = ['off left', 'far left', 'left', 'center', 'right', 'far right', 'off right'] as const;
@@ -210,6 +211,11 @@ export interface Findings { text: string; sources: Source[] }
 /** What the page sends for each kind of story work. */
 const drawn = z.object({ name: short, about: z.string().max(4000), style: short });
 
+const worn = z.object({
+  slot: z.enum(PART_SLOTS), /** What it should look like. */ words: z.string().trim().min(1, 'Say what it should look like.').max(2000),
+  character: z.object({ name: short, about: short }), style: short,
+});
+
 const topic = z.string().trim().min(1, 'Describe your idea first.').max(5000);
 
 export const storyInputs = {
@@ -238,6 +244,8 @@ export const storyInputs = {
   translation: z.object({ from: short, to: short, lines: z.array(z.object({ id: short, character: short, text: short })).min(1) }),
   drawing: drawn,
   redrawing: drawn.extend({ change: z.string().trim().min(1, 'Say what to change.').max(2000), drawing: drawingSchema }),
+  part: worn,
+  repart: worn.extend({ change: z.string().trim().min(1, 'Say what to change.').max(2000), part: partSchema }),
 };
 export type StoryTask = keyof typeof storyInputs;
 export const STORY_TASKS = Object.keys(storyInputs) as [StoryTask, ...StoryTask[]];
@@ -253,4 +261,6 @@ export interface StoryReply {
   translation: TranslationReply;
   drawing: DrawingReply;
   redrawing: RedrawingReply;
+  part: PartReply;
+  repart: RepartReply;
 }

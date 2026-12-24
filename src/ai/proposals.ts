@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import { drawingSchema } from '../document/drawing';
+import { partSchema } from '../document/parts';
 import type { OpenProject } from '../projectStore';
 
 const proposalSchema = z.object({
@@ -13,6 +14,8 @@ const proposalSchema = z.object({
   from: drawingSchema.nullable(),
   /** What was asked for, to try again with other words. */
   wish: z.string(),
+  /** For what a character wears: all there is to it but the drawing. */
+  part: partSchema.omit({ drawing: true }).optional(),
 });
 export type Proposal = z.infer<typeof proposalSchema>;
 

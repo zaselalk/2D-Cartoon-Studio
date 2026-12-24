@@ -35,15 +35,30 @@ const INK = 0x2b2233;
 /** How far something slides on its way in or out. */
 const SLIDE = 260;
 
+/** Drawings are never changed in place, so each one can be told apart by a number instead of being compared in full every frame. */
+const numbers = new WeakMap<Shapes, number>();
+let lastNumber = 0;
+const numberOf = (drawing: Shapes) => {
+  let number = numbers.get(drawing);
+  if (number === undefined) numbers.set(drawing, number = lastNumber += 1);
+  return number;
+};
+
 // --- Characters --------------------------------------------------------------
 
 const looks = ({ id }: CharacterPose, { project }: Context) => {
   const element = findElement(project, id);
-  return element?.kind === 'character' ? element.look : null;
+  return element?.kind === 'character' ? element : null;
 };
 const character: Drawing<CharacterPose> = {
-  lookOf: (pose, context) => JSON.stringify(looks(pose, context)),
-  make: (pose, context) => new Puppet(looks(pose, context)!),
+  lookOf(pose, context) {
+    const { look, parts = {} } = looks(pose, context)!;
+    return JSON.stringify([look, ...Object.entries(parts).map(([slot, { drawing, about: _, ...rest }]) => [slot, numberOf(drawing), rest])]);
+  },
+  make(pose, context) {
+    const { look, parts } = looks(pose, context)!;
+    return new Puppet(look, parts);
+  },
 };
 
 // --- Stand-ins ---------------------------------------------------------------
@@ -73,15 +88,6 @@ const shapesOf = ({ elementId }: ThingPose, { project }: Context) => {
   const element = findElement(project, elementId);
   return element?.kind === 'thing' ? element.drawing : undefined;
 };
-/** Drawings are never changed in place, so each one can be told apart by a number instead of being compared in full every frame. */
-const numbers = new WeakMap<Shapes, number>();
-let lastNumber = 0;
-const numberOf = (drawing: Shapes) => {
-  let number = numbers.get(drawing);
-  if (number === undefined) numbers.set(drawing, number = lastNumber += 1);
-  return number;
-};
-
 const thing: Drawing<ThingPose> = {
   lookOf: (pose, context) => {
     if (pose.assetId) return pose.assetId;

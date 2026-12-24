@@ -3,6 +3,7 @@
  * A project is never modified in place: undo, caching and rendering rely on it.
  */
 import type { Drawing } from './drawing';
+import { type Part, type PartSlot, withPart } from './parts';
 import { layoutScene, lineVersion, type PlacedClip } from './layout';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS } from '../elements';
 import type {
@@ -309,6 +310,13 @@ export const keepDrawing = (p: Project, id: string, drawing: Drawing, changed: b
   updateElement(p, id, 'thing', ({ assetId: _, rough: __, ...e }) => {
     const grow = changed && e.drawing ? drawing.view.height / e.drawing.view.height : 1;
     return { ...e, drawing, height: +Math.min(20, Math.max(0.02, e.height * grow)).toFixed(4) };
+  });
+
+/** Puts a drawn part on a character, or takes it off. */
+export const setPart = (p: Project, id: string, slot: PartSlot, part: Part | null): Project =>
+  updateElement(p, id, 'character', ({ parts, ...e }) => {
+    const next = withPart(parts, slot, part);
+    return next ? { ...e, parts: next } : e;
   });
 
 /** Changes the words of a text in one language. */

@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { drawingSchema } from './drawing.ts';
+import { partsSchema } from './parts.ts';
 
 /** Older versions are upgraded by migrate.ts when they are read. */
 export const SCHEMA_VERSION = 2;
@@ -108,7 +109,11 @@ const pieceSchema = z.object({
 });
 
 const elementSchema = z.discriminatedUnion('kind', [
-  z.object({ ...elementBase, kind: z.literal('character'), look: lookSchema, voice }),
+  z.object({
+    ...elementBase, kind: z.literal('character'), look: lookSchema, voice,
+    /** Drawn by AI. Each takes the place of what the look says about it. */
+    parts: partsSchema.optional(),
+  }),
   z.object({ ...elementBase, kind: z.literal('narrator'), voice }),
   z.object({
     ...elementBase,

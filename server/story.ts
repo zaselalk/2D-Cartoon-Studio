@@ -8,7 +8,7 @@ import { aiChoiceSchema, type AiJob, type Telling } from '../src/document/schema
 import { WHAT_IS_POSSIBLE } from '../src/elements/index.ts';
 import type { Ai, Purpose } from './ai.ts';
 import { type Ask, INPUT_MARK } from './ask.ts';
-import { askDrawing, askRedrawing } from './drawings.ts';
+import { askDrawing, askPart, askRedrawing, askRepart } from './drawings.ts';
 import { HttpError } from './errors.ts';
 
 const STAGE = `A cartoon can show and do this, and nothing else:
@@ -42,6 +42,8 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 const asks: { [T in Exclude<StoryTask, 'search'>]: (input: StoryInput[T]) => Ask<StoryReply[T]> } = {
   drawing: askDrawing,
   redrawing: askRedrawing,
+  part: askPart,
+  repart: askRepart,
 
   facts: ({ topic, notes, findings, sources }) => ({
     system: `You check facts for very short cartoons about real subjects.
@@ -201,7 +203,7 @@ Answer with every id you were given, once each, and only the translated words.`,
 };
 
 const JOB_OF: Record<StoryTask, AiJob> = {
-  search: 'researcher', facts: 'researcher', script: 'writer', items: 'writer', storyboard: 'director', additions: 'director', scene: 'director', translation: 'translator', drawing: 'drawer', redrawing: 'drawer',
+  search: 'researcher', facts: 'researcher', script: 'writer', items: 'writer', storyboard: 'director', additions: 'director', scene: 'director', translation: 'translator', drawing: 'drawer', redrawing: 'drawer', part: 'drawer', repart: 'drawer',
 };
 
 const bodySchema = z.object({ task: z.enum(STORY_TASKS), choice: aiChoiceSchema, input: z.unknown() });

@@ -4,27 +4,36 @@ import type { StoryInput } from '../src/ai/replies.ts';
 import {
   changedDrawing, type Checked, drawingReply, MAX_COLORS, MAX_SHAPES, newDrawing, plainDrawing, redrawingReply, type DrawingReply, type RedrawingReply,
 } from '../src/document/drawing.ts';
+import { changedPart, type CheckedPart, newPart, PART_LIMITS, PART_SPACE, type PartReply, partReply, type PartSlot, type RepartReply, repartReply } from '../src/document/parts.ts';
+import { BODY, BODY_WIDTH, BROW_Y, EAR, EYE_Y, EYES, MOUTH, SHOULDER } from '../src/elements/body.ts';
 import { type Ask, INPUT_MARK } from './ask.ts';
 
-const RULES = `You draw things for a 2D cartoon out of simple shapes. The style is flat and colourful, with bold dark outlines.
+const RULES = (space: string, outlines: string) => `You draw for a 2D cartoon with simple shapes. The style is flat and colourful, with bold dark outlines.
 
 How a drawing works:
-- Shapes are painted in order, from back to front. x goes right and y goes down, as in SVG. Use a space of about 1000 by 1000.
+- Shapes are painted in order, from back to front. x goes right and y goes down, as in SVG. ${space}
 - A path takes SVG path data in "d": M L H V C S Q T A Z. All other shapes take "numbers". There are no transforms, gradients, text or see-through colours.
 - In a path, an outline inside another one is a hole.
 - Give every shape an "id" that says what it is, such as "left-wheel" or "window-front". No id is used twice.
 - "fill" and "stroke" are names from "colors", so that one part can be recoloured in one place. Name colours after the part, such as "body", "glass" or "trim", not after how they look. Use at most ${MAX_COLORS}, and usually 3 to 8. Always have "outline", which is #2b2233 unless something else is asked for.
-- Outlines are 10 to 14 wide in that space. Small details can use thinner ones, or none.`;
+- Outlines are ${outlines} wide in that space. Small details can use thinner ones, or none.`;
+const THING = RULES('Use a space of about 1000 by 1000.', '10 to 14');
+
+const CHANGING = `- Answer only with what is different. Everything you do not mention stays exactly as it is, so leave it out.
+- "set" has shapes that are new or change, each written out in full. A changed shape keeps its id. "remove" has ids of shapes to take away.
+- "colors" has only colours that are new or change. To recolour a part, change its colour there and leave its shapes alone.
+- Keep the same space and size. Put new parts where they belong on the drawing.
+- Do what is asked and nothing more.`;
 
 /** Turns what is wrong with a drawing into something the model can put right. */
-const checked = <T>(schema: z.ZodType<T>, check: (reply: T) => Checked): z.ZodType<T> => (schema as z.ZodType<T> & { superRefine: any })
+const checked = <T>(schema: z.ZodType<T>, check: (reply: T) => Checked | CheckedPart): z.ZodType<T> => (schema as z.ZodType<T> & { superRefine: any })
   .superRefine((reply: T, context: z.RefinementCtx) => {
     const result = check(reply);
     if ('problems' in result) for (const { path, message } of result.problems) context.addIssue({ code: 'custom', path, message });
   });
 
 export const askDrawing = ({ name, about, style }: StoryInput['drawing']): Ask<DrawingReply> => ({
-  system: `${RULES}
+  system: `${THING}
 
 What makes a good one:
 - One complete thing, seen from the side and facing right if it has a front, unless the description says otherwise. Nothing around it: no ground, shadow, background or people.
@@ -36,14 +45,76 @@ What makes a good one:
 });
 
 export const askRedrawing = ({ name, about, style, change, drawing }: StoryInput['redrawing']): Ask<RedrawingReply> => ({
-  system: `${RULES}
+  system: `${THING}
 
 You are changing a drawing that someone already likes:
-- Answer only with what is different. Everything you do not mention stays exactly as it is, so leave it out.
-- "set" has shapes that are new or change, each written out in full. A changed shape keeps its id. "remove" has ids of shapes to take away.
-- "colors" has only colours that are new or change. To recolour a part, change its colour there and leave its shapes alone.
-- Keep the same space and size. Put new parts where they belong on the drawing.
-- Do what is asked and nothing more.`,
+${CHANGING}`,
   prompt: `Change the drawing as asked.${INPUT_MARK}${JSON.stringify({ change, name, description: about, style, drawing: plainDrawing(drawing) })}`,
   schema: checked(redrawingReply, (reply) => changedDrawing(drawing, reply)),
+});
+
+// --- Hair, hats and tops -----------------------------------------------------
+
+const onHead = (v: number, from = 0) => Math.round((v - from) / PART_SPACE.hair.scale);
+const [nearEye, farEye] = EYES.map((x) => onHead(x));
+const HEAD = `The head is a circle around 0,0 with a radius of 100, seen from the side and turned a little towards us, facing right. The eyes are at ${nearEye},${onHead(EYE_Y, PART_SPACE.hair.y)} and ${farEye},${onHead(EYE_Y, PART_SPACE.hair.y)}, the brows at y ${onHead(BROW_Y, PART_SPACE.hair.y)}, the mouth at ${onHead(MOUTH.x)},${onHead(MOUTH.y, PART_SPACE.hair.y)}, and the ear at ${onHead(EAR.x)},${onHead(EAR.y, PART_SPACE.hair.y)} with a radius of ${onHead(EAR.r)}. The shoulders begin at about y 135 and go from -75 to 75.`;
+const onBody = (v: number) => Math.round((v - BODY.top) / PART_SPACE.top.scale);
+const half = BODY_WIDTH.average / 2;
+const across = (v: number) => Math.round(v / PART_SPACE.top.scale);
+const within = (slot: PartSlot) => { const { left, right, top, bottom } = PART_LIMITS[slot]; return `Stay within ${left} to ${right} across and ${top} to ${bottom} down.`; };
+
+const PARTS: Record<PartSlot, { what: string; rules: string }> = {
+  hair: {
+    what: 'the hair of a cartoon character',
+    rules: `${RULES(HEAD, '7 to 9')}
+- ${within('hair')}
+
+How hair is worn:
+- The head, face, ear and body are already there. Draw only hair, and never a face or a head. The hair turns with the head.
+- Shapes are painted over the head, except those named in "behind", which go behind it: hair that hangs down the back, a bun, a plait or a ponytail. Those are at the left, because the face looks right.
+- Hair over the head goes 5 to 15 past its edge, so that no bald rim shows. Keep the face free: right of x -45, nothing in front goes below y -35, except a strand if it is asked for. The ear is painted on top of the hair.
+- The main colour is called "hair". It follows the character's own hair colour. A darker or lighter shade for locks may have another name.
+- Usually 3 to 15 shapes. "hides" and "sleeves" are null.`,
+  },
+  hat: {
+    what: 'what a cartoon character wears on the head, such as a hat, a crown, a helmet or a headscarf',
+    rules: `${RULES(HEAD, '7 to 9')}
+- ${within('hat')}
+
+How it is worn:
+- The head, face, hair and body are already there. Draw only what is worn, never a face or hair. It turns with the head.
+- It is painted over everything on the head, except shapes named in "behind", which go behind it, such as the far side of a brim or cloth that hangs down the back.
+- It must sit on the head and not float: its lower edge is usually at about y -50, and it goes a little past the head on both sides. Leave the eyes free, and do not go below y -25 in front of the face.
+- "hides" says where the hair is covered: the y of the lower edge at x -100 and at x 100. Hair above it disappears, so the hat has to cover the head down to there. Use null for something open, such as a crown, a headband or a flower.
+- Usually 3 to 15 shapes. "sleeves" is null.`,
+  },
+  top: {
+    what: 'the clothes on the upper body of a cartoon character',
+    rules: `${RULES(`The body is a rounded block from ${across(-half)} to ${across(half)} across and from 0 at the shoulders to ${onBody(BODY.top + BODY.height)} at the bottom, with corners of ${across(BODY.corner)}, seen from the side and turned a little towards us, facing right. The neck comes in at the top, from -28 to 28. The arms hang from ${across(-half + SHOULDER.near)},${onBody(SHOULDER.y)}, in front of the body, and ${across(half - SHOULDER.far)},${onBody(SHOULDER.y)}, behind it. The legs begin at y ${onBody(0)}.`, '9 to 11')}
+- ${within('top')}
+
+How it is worn:
+- The body, head, arms and legs are already there. Draw only the clothes on the body: no arms, sleeves, hands, neck or skin. The body leans with them.
+- Under the clothes the body has the colour of the skin. Where there are clothes they go 4 past its edge, so that no rim of skin shows, and they reach down to at least y 356. Leave skin free only on purpose, such as a neckline or a bare shoulder.
+- A tunic or coat can go down to y 440. It hides the top of the legs, which swing when the character walks, so it gets wider towards the bottom, up to 130 on each side. No skirts, dresses or robes that would have to follow the legs.
+- "sleeves" says what the arms wear: "none", "short" for the upper arm, or "long" down to the hand, and the name of their colour. The studio draws them.
+- It is made wider or narrower for other builds, so keep it simple at the sides. The near arm hides the middle of the left half.
+- The main colour is called "top". It follows the character's own colour for that.
+- Usually 3 to 15 shapes. "behind" is empty and "hides" is null.`,
+  },
+};
+
+export const askPart = ({ slot, ...wanted }: StoryInput['part']): Ask<PartReply> => ({
+  system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}`,
+  prompt: `Draw it for this character.${INPUT_MARK}${JSON.stringify({ slot, ...wanted })}`,
+  schema: checked(partReply, (reply) => newPart(slot, wanted.words, reply)),
+});
+
+export const askRepart = ({ slot, change, part, ...wanted }: StoryInput['repart']): Ask<RepartReply> => ({
+  system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}
+
+You are changing one that someone already likes:
+${CHANGING}`,
+  prompt: `Change it as asked.${INPUT_MARK}${JSON.stringify({ slot, change, ...wanted, drawing: plainDrawing(part.drawing), behind: part.behind ?? [], hides: part.hides ?? null, sleeves: part.sleeves ?? null })}`,
+  schema: checked(repartReply, (reply) => changedPart(slot, part, reply)),
 });
