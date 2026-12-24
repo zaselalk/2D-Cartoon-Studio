@@ -1,5 +1,5 @@
 /** Turns what AI answers into project content, forgiving whatever a model gets slightly wrong. */
-import type { AdditionsReply, ItemsReply, Move, Place, PlainScript, SceneReply, ScriptReply, Show, StoryboardReply, StoryInput } from '../ai/replies';
+import type { AdditionsReply, ItemsReply, Move, Place, PlainScript, SceneReply, ScriptReply, Show, ShowingReply, StoryboardReply, StoryInput } from '../ai/replies';
 import { elementsOf, findElement, isSpeaker, KINDS } from '../elements';
 import { shapeOf } from '../elements/thing';
 import { PERSON } from '../elements/world';
@@ -7,11 +7,11 @@ import { wideReach, wideWidth } from '../evaluate';
 import { canFollow, STAGE_RANGE } from './edit';
 import { usedFacts } from './facts';
 import { askedFrom, guideFrom, sightFrom, withoutLandmark } from './guide';
-import { clipDuration, estimateSpeech, layoutScene } from './layout';
+import { clipDuration, estimateSpeech, layoutScene, type PlacedClip } from './layout';
 import type {
   Character, Clip, ClipOf, Element, ElementOf, Fact, Look, Piece, Placed, PlaceElement, Project, Scene, Script, ScriptItem, ScriptPlace, Story,
 } from './schema';
-import { makeCharacter, makePlace, newId, UNTITLED } from './templates';
+import { makeCharacter, makePlace, NEW_LINE, newId, UNTITLED } from './templates';
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const round = (v: number) => Math.round(v * 1000) / 1000;
@@ -223,6 +223,8 @@ const MIDDLE = 960;
 const OFF_STAGE: Record<Project['shape'], number> = { vertical: 480, square: 580, widescreen: 1090 };
 const CLOSEST = 110;
 const UNITS_PER_SECOND = 330;
+/** Seconds a scene is seen as a whole before anyone is looked at more closely. */
+const OPENING = 1.2;
 
 function placeToX(shape: Project['shape'], place: Place): number {
   if (place === 'off left') return MIDDLE - OFF_STAGE[shape];
@@ -406,6 +408,7 @@ function stageScene(
       id: line.id, type: 'dialogue', elementId: line.elementId,
       start: i === 0 ? { at: pause } : { at: pause, line: lines[i - 1].id, edge: 'end' },
       versions: { ...old?.versions, [language]: { ...old?.versions[language], text: line.text } },
+      ...(plan?.sees.trim() ? { sees: plan.sees.trim().slice(0, 300) } : {}),
     });
     if (!plan) return;
     const duration = round(estimateSpeech(line.text));
@@ -421,7 +424,9 @@ function stageScene(
       const seen = plan.shot !== 'wide' && idOf(plan.shotOn) === undefined && shown ? shown : target;
       // With nobody to look at, only a wide shot shows anything.
       clips.push({
-        id: newId(), type: 'camera', shot: seen || cast.length > 0 ? plan.shot : 'wide', ...(seen ? { target: seen } : wide), start: { at: 0, line: line.id }, duration, ease: 0,
+        id: newId(), type: 'camera', shot: seen || cast.length > 0 ? plan.shot : 'wide', ...(seen ? { target: seen } : wide), duration, ease: 0,
+        // The opening shot is there to show the place, which takes a moment.
+        start: { at: i === 0 ? round(clamp(OPENING - pause, 0, duration / 2)) : 0, line: line.id },
       });
     }
   });
@@ -503,9 +508,11 @@ export function applyStoryboard(p: Project, reply: StoryboardReply): Project {
     if (!place) {
       const before = known.find((e) => e.id === plan?.id) ?? (about ? known.find((e) => e.about?.trim() === about) : undefined);
       const readyMade = makePlace(directions.backdrop, (plan?.name || written.title).slice(0, 80) || undefined);
-      const stale = before?.base.kind === 'image' && before.about?.trim() !== about;
+      const reworded = before?.base.kind === 'image' && before.about?.trim() !== about;
       place = {
-        ...(!before ? { ...readyMade, id: plan?.id ?? readyMade.id } : before.base.kind === 'builtin' || stale ? { ...before, base: readyMade.base } : before),
+        ...(!before ? { ...readyMade, id: plan?.id ?? readyMade.id } : before.base.kind === 'builtin' ? { ...before, base: readyMade.base } : before),
+        // A painting costs money, so whether it still fits is for whoever paid for it to say.
+        ...(reworded ? { rough: 'Its description has changed since it was painted.' } : {}),
         about: written.place,
       };
       if (plan) {
@@ -544,40 +551,111 @@ const placeOfX = (shape: Project['shape'], x: number): Place => {
 
 const linesOf = (p: Project, scene: Scene) => layoutScene(scene, p.languages[0]).clips.flatMap(({ clip }) => (clip.type === 'dialogue' ? [clip] : []));
 
+const describeStaged = (p: Project, scene: Scene) => ({
+  title: scene.title,
+  place: findElement(p, scene.placeId)?.about ?? '',
+  people: scene.placed.flatMap((c) => { const e = findElement(p, c.elementId); return e?.kind === 'character' ? [{ name: e.name, at: placeOfX(p.shape, c.x) }] : []; }),
+  showing: scene.placed.flatMap((c) => { const e = findElement(p, c.elementId); return e && e.kind !== 'character' ? [e.name] : []; }),
+});
+const describeLine = (p: Project, clip: ClipOf<'dialogue'>) => ({ character: findElement(p, clip.elementId)?.name ?? '', text: clip.versions[p.languages[0]]?.text ?? '' });
+
 /** The scenes as they are now, for asking where to put what they leave out. */
 export const describeForAdditions = (p: Project, items: ScriptItem[]): StoryInput['additions'] => ({
   shape: p.shape,
   items: items.map((x) => plainItem(x, p.scenes.map((s) => s.id))),
-  scenes: p.scenes.map((scene) => ({
-    title: scene.title,
-    place: findElement(p, scene.placeId)?.about ?? '',
-    people: scene.placed.flatMap((c) => { const e = findElement(p, c.elementId); return e?.kind === 'character' ? [{ name: e.name, at: placeOfX(p.shape, c.x) }] : []; }),
-    showing: scene.placed.flatMap((c) => { const e = findElement(p, c.elementId); return e && e.kind !== 'character' ? [e.name] : []; }),
-    lines: linesOf(p, scene).map((clip) => ({ character: findElement(p, clip.elementId)?.name ?? '', text: clip.versions[p.languages[0]]?.text ?? '' })),
-  })),
+  scenes: p.scenes.map((scene) => ({ ...describeStaged(p, scene), lines: linesOf(p, scene).map((clip) => describeLine(p, clip)) })),
 });
 
 /** Adds what was missing to the scenes. Everything already in them stays as it is. */
-export function applyAdditions(p: Project, items: ScriptItem[], reply: AdditionsReply): Project {
-  const script = p.story?.script;
-  if (!script) return p;
+export const applyAdditions = (p: Project, items: ScriptItem[], reply: AdditionsReply): Project => {
   const wanted = new Set(items.map((x) => x.id));
-  let made = elementsFrom(p, script).filter((e) => wanted.has(e.id));
+  return p.story?.script ? addToScenes(p, elementsFrom(p, p.story.script).filter((e) => wanted.has(e.id)), reply) : p;
+};
+
+function addToScenes(p: Project, elements: Element[], reply: Pick<AdditionsReply, 'shows' | 'moves'>): Project {
+  let made = elements;
   const itemOf = (name: string) => made.find((e) => same(e.name, name) || (e.kind === 'text' && same(e.versions[p.languages[0]]?.text ?? '', name)));
+  /** A clip that shows something would hide what is there the whole time before and after it. */
+  const always = (scene: Scene, id: string | undefined) => scene.placed.some((c) => c.elementId === id) && !scene.clips.some((c) => c.type === 'show' && c.elementId === id);
   const seen = new Set<string>();
   const scenes = p.scenes.map((scene, i): Scene => {
     const mine = <T extends { scene: number }>(all: T[]) => all.filter((x) => Math.round(x.scene) === i + 1);
     const first = scene.clips.find((c): c is ClipOf<'camera'> => c.type === 'camera' && c.shot === 'wide');
     const people = scene.placed.filter((c) => findElement(p, c.elementId)?.kind === 'character');
-    const { placed, clips, changed } = stageItems(p, linesOf(p, scene), mine(reply.shows), mine(reply.moves), itemOf, inView(p.shape, people, first?.x));
+    const { placed, clips, changed } = stageItems(p, linesOf(p, scene), mine(reply.shows).filter((x) => !always(scene, itemOf(x.item)?.id)), mine(reply.moves), itemOf, inView(p.shape, people, first?.x));
     if (placed.length === 0) return scene;
     placed.forEach((c) => seen.add(c.elementId));
     made = made.map((e) => changed.find((x) => x.id === e.id) ?? e);
-    return { ...scene, placed: [...scene.placed.filter((c) => !placed.some((x) => x.elementId === c.elementId)), ...placed], clips: [...scene.clips, ...clips] };
+    return { ...scene, placed: [...scene.placed, ...placed.filter((c) => !scene.placed.some((x) => x.elementId === c.elementId))], clips: [...scene.clips, ...clips] };
   });
   if (seen.size === 0) return p;
   const added = made.filter((e) => seen.has(e.id));
   return { ...p, scenes, elements: [...p.elements.map((e) => added.find((x) => x.id === e.id) ?? e), ...added.filter((e) => !findElement(p, e.id))] };
+}
+
+// --- Shown, not only told ----------------------------------------------------
+
+/** Movements that go with talking and say nothing by themselves. */
+const SMALL = new Set(['nod', 'shakeHead', 'turn']);
+
+/** Lines during which nothing can be seen but someone talking, for people who watch without sound. */
+export function bareLines(p: Project): ClipOf<'dialogue'>[] {
+  return p.scenes.flatMap((scene, n) => {
+    const { clips } = layoutScene(scene, p.activeLanguage);
+    const showClips = new Set(clips.flatMap(({ clip }) => (clip.type === 'show' ? [clip.elementId] : [])));
+    const lines = clips.filter((c): c is PlacedClip<ClipOf<'dialogue'>> => c.clip.type === 'dialogue');
+    return lines.filter(({ clip: line, start, end }, i) => {
+      // Somewhere new is something to look at.
+      if (i === 0 && p.scenes[n - 1]?.placeId !== scene.placeId) return false;
+      const said = (line.versions[p.activeLanguage]?.text ?? '').trim().toLowerCase();
+      if (!said || said === NEW_LINE.toLowerCase()) return false;
+      const during = clips.filter((c) => c.start < end - 0.2 && c.end > start + 0.2);
+      const happens = during.some(({ clip }) => (clip.type === 'action' && !SMALL.has(clip.action)) || clip.type === 'show' || clip.type === 'move'
+        || (clip.type === 'camera' && findElement(p, clip.target)?.kind === 'thing'));
+      if (happens) return false;
+      // What stands there all the time shows a line that speaks of it.
+      return !scene.placed.some(({ elementId }) => {
+        const e = findElement(p, elementId);
+        return e && e.kind !== 'character' && !showClips.has(elementId) && (e.kind === 'picture' || (e.name.toLowerCase().match(/[\p{L}\p{M}\d]{4,}/gu) ?? []).some((w) => said.includes(w)));
+      });
+    }).map((c) => c.clip);
+  });
+}
+
+export function describeForShowing(p: Project): StoryInput['showing'] {
+  const bare = new Set(bareLines(p).map((c) => c.id));
+  const ids = p.scenes.map((s) => s.id);
+  return {
+    shape: p.shape, topic: p.brief,
+    items: (p.story?.script?.items ?? []).filter((x) => x.name.trim()).map((x) => plainItem(x, ids)),
+    scenes: p.scenes.map((scene) => ({ ...describeStaged(p, scene), lines: linesOf(p, scene).map((clip) => ({ ...describeLine(p, clip), bare: bare.has(clip.id) })) })),
+  };
+}
+
+/** Adds what shows the bare lines. New things become part of the script, so that they are made with the rest. */
+export function applyShowing(p: Project, reply: ShowingReply): Project {
+  const script = p.story?.script;
+  if (!script) return p;
+  const before = script.items ?? [];
+  const lines = p.scenes.map((s) => linesOf(p, s));
+  const shown = reply.shows.flatMap((x) => (p.scenes[Math.round(x.scene) - 1] ? [x.item] : []));
+  const fresh = itemsFrom(reply.items.filter((x) => shown.some((n) => same(n, x.name))), before, [], p.scenes.map((s) => s.id), () => undefined).filter((x) => !before.some((b) => b.id === x.id));
+  const withItems = setScript(p, (s) => ({ ...s, items: [...before, ...fresh] }));
+  const isItem = new Set([...before, ...fresh].map((x) => x.id));
+  // What there is already may have been changed by hand since the script.
+  const made = elementsFrom(withItems, withItems.story!.script!).filter((e) => isItem.has(e.id)).map((e) => findElement(p, e.id) ?? e);
+  const next = addToScenes(withItems, made, reply);
+  return {
+    ...next,
+    scenes: next.scenes.map((scene, i): Scene => {
+      const actions = reply.actions.flatMap(({ scene: n, character, action, line, delay, seconds }): Clip[] => {
+        const who = scene.placed.find((c) => { const e = findElement(p, c.elementId); return e?.kind === 'character' && same(e.name, character); });
+        return Math.round(n) === i + 1 && who ? [{ id: newId(), type: 'action', elementId: who.elementId, action, start: startWith(lines[i], line, delay), duration: round(clamp(seconds, 0.4, 12)) }] : [];
+      });
+      const saw = new Map(reply.lines.flatMap((x) => (Math.round(x.scene) === i + 1 && x.sees.trim() ? [[lines[i][Math.round(x.line) - 1]?.id, x.sees.trim().slice(0, 300)]] : [])));
+      return { ...scene, clips: [...scene.clips.map((c) => (c.type === 'dialogue' && saw.has(c.id) ? { ...c, sees: saw.get(c.id) } : c)), ...actions] };
+    }),
+  };
 }
 
 // --- One scene ---------------------------------------------------------------
@@ -667,7 +745,7 @@ export function applyScene(p: Project, sceneId: string, reply: SceneReply): Proj
       // Another speaker needs another recording.
       const kept = before?.type === 'dialogue' && before.elementId !== elementId
         ? Object.fromEntries(Object.entries(versions).map(([l, { take: _, ...v }]) => [l, v])) : versions;
-      return { ...base, type: 'dialogue', elementId, versions: { ...kept, [p.activeLanguage]: { ...kept[p.activeLanguage], text: clip.text.slice(0, 2000) } } };
+      return { ...base, type: 'dialogue', elementId, ...(before?.type === 'dialogue' && before.sees ? { sees: before.sees } : {}), versions: { ...kept, [p.activeLanguage]: { ...kept[p.activeLanguage], text: clip.text.slice(0, 2000) } } };
     }
     if (clip.type === 'action') {
       if (!can.act || !clip.action || (clip.action === 'walkTo' && clip.toX === null)) return null;

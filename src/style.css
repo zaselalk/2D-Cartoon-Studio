@@ -323,6 +323,7 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .board-main { display: grid; gap: 18px; }
 .board-preview { position: sticky; top: 14px; }
 .board-preview .preview { height: min(calc(100vh - 175px), 70vw); }
+.told-only { display: flex; align-items: center; gap: 5px; color: var(--accent); }
 .frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding-top: 10px; }
 .frames button { width: 100%; height: 100%; display: grid; align-content: start; gap: 8px; padding: 7px; background: var(--panel); text-align: left; white-space: normal; }
 .frames .thumb { width: 100%; height: auto; max-width: none; max-height: 210px; }
@@ -501,7 +502,7 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .inspector h2 { display: flex; align-items: center; gap: 8px; --tone: var(--soft); }
 .inspector h2 .icon { padding: 5px; border-radius: 7px; background: var(--tone); color: var(--ink); }
 .dialogue { --tone: var(--dialogue) !important; } .action { --tone: var(--action) !important; } .expression { --tone: var(--expression) !important; }
-.camera { --tone: var(--camera) !important; } .show { --tone: var(--show) !important; } .move { --tone: var(--move) !important; } .sound, .music { --tone: var(--sound) !important; }
+.camera { --tone: var(--camera) !important; } .show { --tone: var(--show) !important; } .move { --tone: var(--move) !important; } .captions { --tone: var(--show) !important; } .sound, .music { --tone: var(--sound) !important; }
 .colors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .color { display: flex; align-items: center; gap: 8px; }
 /* A drawing can have a dozen colours, and each is easy to find in it. Their names are in the tooltips. */
@@ -597,9 +598,9 @@ section.drawing-settings { display: flex; flex-direction: column; gap: 12px; }
 .clip i:first-child { left: 0; }
 .clip i:last-child { right: 0; }
 .always { position: absolute; top: 3px; height: 20px; box-sizing: border-box; padding: 0 8px; border: 1px dashed var(--edge); border-radius: 5px; color: var(--soft); font-size: 11px; line-height: 18px; overflow: hidden; pointer-events: none; white-space: nowrap; }
-.clip.music { cursor: pointer; }
-.clip.music.empty { background: none; border: 1px dashed var(--edge); color: var(--soft); line-height: 19px; }
-.clip.music.empty:hover { background: var(--raised); }
+.clip:is(.music, .captions) { cursor: pointer; }
+.clip:is(.music, .captions).empty { background: none; border: 1px dashed var(--edge); color: var(--soft); line-height: 19px; }
+.clip:is(.music, .captions).empty:hover { background: var(--raised); }
 /* Lies over a line without a voice. Only its button takes the pointer. */
 .unvoiced { position: absolute; z-index: 1; height: 22px; box-sizing: border-box; border: 1.5px dashed var(--ink); border-radius: 5px; outline: 1.5px dashed var(--dialogue); display: flex; justify-content: flex-end; align-items: center; pointer-events: none; }
 .unvoiced .maker { height: 100%; }

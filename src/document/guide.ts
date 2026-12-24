@@ -22,7 +22,7 @@ export const viewOfThing = (e: { view?: ThingView }): ThingView => e.view ?? 'si
 
 export const groundLine = (view: PlaceView, shape: Project['shape']) => {
   const ground = { level: 'open ground', low: 'open ground', far: 'open ground', high: 'ground of the ledge we stand on', inside: 'empty floor' }[view];
-  return `Flat ${ground} fills the bottom ${shape === 'widescreen' ? 'fifth' : 'quarter'} of the picture from edge to edge, made of what is found in this place, with nothing standing on it, because characters will be placed there.`;
+  return `Flat ${ground} fills the bottom ${shape === 'widescreen' ? 'fifth' : 'quarter'} of the picture from edge to edge, made of what is found in this place and drawn with the same care as the rest: a few cracks, tufts, joints or shadows, never one plain colour. Nothing stands on it, because characters will be placed there.`;
 };
 
 // --- Writing it for a cartoon that has none ----------------------------------
@@ -40,8 +40,10 @@ export function describeForGuide(p: Project) {
     places: staged || !script
       ? places.map((e) => ({ ...plain(e), pieces: e.pieces.map((x) => findElement(p, x.elementId)?.name ?? '').filter(Boolean) }))
       : (script.places ?? []).map((x) => ({ ...plain(x), pieces: x.way === 'pieces' ? x.pieces.map((y) => y.name).filter(Boolean) : [] })),
-    items: staged || !script ? art.map(({ kind, ...e }) => ({ kind, ...plain(e) }))
-      : (script.items ?? []).flatMap(({ kind, ...x }) => (kind === 'text' ? [] : [{ kind, ...plain(x) }])),
+    items: [
+      ...(staged || !script ? art.map(({ kind, ...e }) => ({ kind, ...plain(e) })) : (script.items ?? []).flatMap(({ kind, ...x }) => (kind === 'text' ? [] : [{ kind, ...plain(x) }]))),
+      ...elementsOf(p, 'text').map((e) => ({ kind: 'text' as const, name: e.name, description: 'Words on screen' })),
+    ],
     lines: script ? script.scenes.flatMap((s) => s.lines.map((l) => l.text)) : p.scenes.flatMap((s) => s.clips.flatMap((c) => (c.type === 'dialogue' ? [c.versions[p.languages[0]]?.text ?? ''] : []))).filter(Boolean),
   };
 }

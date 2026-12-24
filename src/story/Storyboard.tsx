@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Asking, Who } from '../ai/Asking';
 import { WithModel } from '../ai/ChooseModel';
-import { addMissing, makeStoryboard } from '../ai/work';
+import { addMissing, makeStoryboard, showLines } from '../ai/work';
 import { layoutProject, sceneAt } from '../document/layout';
 import type { Project, Scene } from '../document/schema';
-import { unseenItems } from '../document/storyboard';
+import { bareLines, unseenItems } from '../document/storyboard';
 import { allLines, artToMake, isMade } from '../document/takes';
 import { Field } from '../editor/fields';
 import { clipLabel, SHOT_LABELS, silenceNote } from '../editor/labels';
@@ -81,6 +81,7 @@ export function Storyboard({ open, project, ai, onDone }: StepProps & { onDone: 
 
   const layout = layoutProject(project);
   const { scenes, duration } = layout;
+  const bare = new Set(bareLines(project).map((c) => c.id));
   const panels = scenes.map(({ scene, start, clips, duration: length }) => {
     const spoken = clips.flatMap((placed) => {
       const { clip } = placed;
@@ -92,13 +93,13 @@ export function Storyboard({ open, project, ai, onDone }: StepProps & { onDone: 
         return [`${nameOf(project, c.elementId)}: ${clipLabel(project, c).toLowerCase()}`];
       });
       const time = start + placed.start + Math.min(0.9, placed.duration / 2);
-      return [{ id: `${scene.id}/${clip.id}`, who: nameOf(project, clip.elementId), text: clip.versions[project.activeLanguage]?.text ?? '', time, from: start + placed.start, during, seen: seenAt(project, time) }];
+      return [{ id: `${scene.id}/${clip.id}`, who: nameOf(project, clip.elementId), text: clip.versions[project.activeLanguage]?.text ?? '', time, from: start + placed.start, during, sees: clip.sees ?? '', bare: bare.has(clip.id), seen: seenAt(project, time) }];
     });
     const time = start + Math.min(1, length / 2);
     return {
       scene,
       ahead: placeAhead(project, scene),
-      cards: spoken.length ? spoken : [{ id: `${scene.id}/quiet`, who: 'Nobody speaks', text: '', time, from: start, during: [] as string[], seen: seenAt(project, time) }],
+      cards: spoken.length ? spoken : [{ id: `${scene.id}/quiet`, who: 'Nobody speaks', text: '', time, from: start, during: [] as string[], sees: '', bare: false, seen: seenAt(project, time) }],
     };
   });
   const frames = useFrames(project, panels.flatMap((p) => p.cards));
@@ -130,12 +131,24 @@ export function Storyboard({ open, project, ai, onDone }: StepProps & { onDone: 
             </WithModel>
           </section>
         )}
+        {bare.size > 0 && project.story?.script && (
+          <section className="missing">
+            <h2>Only told, not shown</h2>
+            <p className="note">In {plural(bare.size, 'line')} we only see someone talk. Many people watch without sound, so they miss what is said there. The director can add things, pictures, words or movements for {bare.size === 1 ? 'it' : 'them'}.</p>
+            <WithModel open={open} project={project} ai={ai} job="director">
+              <Asking open={open} task="showing" busy="Looking for something to show…">
+                <div className="buttons"><button onClick={() => void showLines(open)}><Icon name="ai" />Ask the director to show {bare.size === 1 ? 'it' : 'them'}</button></div>
+                <Who ai={ai} project={project} job="director" />
+              </Asking>
+            </WithModel>
+          </section>
+        )}
         {panels.map(({ scene, ahead: toPaint, cards }, i) => (
           <section key={scene.id}>
             <h2>{i + 1}. {scene.title}</h2>
             {toPaint && <p className="stand-in"><em>Stand-in</em><span>This background is only for now. To be painted: {toPaint}</span></p>}
             <ol className="frames">
-              {cards.map(({ id, who, text, from, during, seen }) => (
+              {cards.map(({ id, who, text, from, during, sees, bare: told, seen }) => (
                 <li key={id}>
                   <button onClick={() => player.seek(from)}>
                     <span className="thumb" style={{ aspectRatio: `${width} / ${height}` }}>
@@ -153,6 +166,8 @@ export function Storyboard({ open, project, ai, onDone }: StepProps & { onDone: 
                           })}
                         </span>
                       )}
+                      {sees && !told && <small>We see: {sees}</small>}
+                      {told && <small className="told-only"><Icon name="hide" />Only told, not shown</small>}
                       <small>{during.join(', ')}</small>
                     </span>
                   </button>

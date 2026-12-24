@@ -19,7 +19,7 @@ import type { Commands } from './commands';
 import { sceneActions } from './elementActions';
 import { ElementSettings } from './ElementSettings';
 import { Choice, Field, FileButton, NumberField, Slider, Toggle } from './fields';
-import { ACTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
+import { ACTION_LABELS, CAPTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
 import { withAction } from './newClips';
 import { Panel, Section } from './Panel';
 import type { Selection } from './selection';
@@ -45,6 +45,7 @@ interface Props {
 export function Inspector(props: Props) {
   const { project, selection } = props;
   if (selection.kind === 'music') return <MusicSettings {...props} />;
+  if (selection.kind === 'captions') return <CaptionSettings {...props} />;
   if (selection.kind === 'element') {
     const element = findElement(project, selection.elementId);
     const here = findScene(project, props.sceneId) ?? project.scenes[0];
@@ -403,6 +404,16 @@ function AskAi({ open, project, sceneId }: { open: OpenProject; project: Project
 
 // --- Music -------------------------------------------------------------------
 
+function CaptionSettings({ open, project }: Props) {
+  return (
+    <Panel title="Captions" icon="text">
+      <p className="note">Writes what is said, a few words at a time, for people who watch without sound. The words come from the lines, in the language that is shown.</p>
+      <Choice label="Look" value={project.captions ?? 'off'} options={CAPTION_LABELS} onChange={(captions) => open.update((p) => ({ ...p, captions }))} />
+      <p className="note">They stay clear of the buttons that apps put over a video, and of your own words on screen.</p>
+    </Panel>
+  );
+}
+
 function MusicSettings({ open, project, onError }: Props) {
   const [busy, setBusy] = useState(false);
   const { music } = project;
@@ -420,7 +431,7 @@ function MusicSettings({ open, project, onError }: Props) {
     }
   };
   return (
-    <Panel title="Music" icon="music">
+    <Panel title="Music and sound" icon="music">
       <p className="note">Plays under the whole cartoon and repeats if it is shorter.</p>
       <Choice
         label="Track" value={music?.assetId ?? ''} options={[['', 'None'], ...sounds.map((a): [string, string] => [a.id, a.name])]}
@@ -436,6 +447,8 @@ function MusicSettings({ open, project, onError }: Props) {
           onChange={(volume) => open.update((p) => (p.music ? { ...p, music: { ...p.music, volume } } : p), 'music-volume')}
         />
       )}
+      <Toggle label="Even out the voices" value={!!project.evenSound} onChange={(evenSound) => open.update((p) => ({ ...p, evenSound }))} />
+      <p className="note">Makes everyone about as loud, and lowers the music while someone speaks.</p>
     </Panel>
   );
 }

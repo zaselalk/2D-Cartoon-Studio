@@ -1,5 +1,6 @@
 /** How each kind of element is drawn. A view is built once for a look, then given a pose for every frame. */
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
+import type { Caption } from '../document/captions';
 import type { Drawing as Shapes } from '../document/drawing';
 import type { Project } from '../document/schema';
 import type { Format } from '../project';
@@ -157,11 +158,17 @@ const picture: Drawing<PicturePose> = {
 // --- Words -------------------------------------------------------------------
 
 /** Size, colours, and the box behind, for each style. */
-const STYLES: Record<TextPose['style'], { size: number; weight: '600' | '700' | '800'; fill: number; stroke?: number; box?: number; lines: number }> = {
+interface WordStyle { size: number; weight: '600' | '700' | '800'; fill: number; stroke?: number; box?: number; lines: number }
+const STYLES: Record<TextPose['style'], WordStyle> = {
   title: { size: 104, weight: '800', fill: 0xffffff, stroke: 20, lines: 4 },
   date: { size: 148, weight: '800', fill: 0xffcb3d, stroke: 24, lines: 2 },
   fact: { size: 56, weight: '600', fill: 0xffffff, box: 0x1d1a26, lines: 6 },
   label: { size: 46, weight: '700', fill: INK, box: 0xffcb3d, lines: 2 },
+};
+const CAPTIONS: Record<Exclude<Caption['look'], 'off'>, WordStyle> = {
+  outline: { size: 74, weight: '800', fill: 0xffffff, stroke: 18, lines: 2 },
+  box: { size: 60, weight: '700', fill: 0xffffff, box: 0x1d1a26, lines: 2 },
+  bright: { size: 74, weight: '800', fill: 0xffcb3d, stroke: 18, lines: 2 },
 };
 /** Parts of the frame that apps cover with their own buttons and titles, as fractions. */
 export const SAFE_AREA: Record<Format['shape'], { top: number; right: number; bottom: number; left: number }> = {
@@ -172,32 +179,36 @@ export const SAFE_AREA: Record<Format['shape'], { top: number; right: number; bo
 /** Set on each view, for `stackWords` to arrange them by. */
 interface WordsRoot extends Container { words?: { position: TextPose['position']; height: number; slide: number } }
 
+function write(text: string, { size, weight, fill, stroke, box, lines }: WordStyle, format: Format) {
+  const safe = SAFE_AREA[format.shape];
+  // The same margin on both sides keeps the words in the middle of the picture.
+  const room = format.viewWidth * (1 - 2 * Math.max(safe.left, safe.right));
+  const padding = box === undefined ? 0 : size * 0.55;
+  const label = new Text({
+    text, resolution: Math.max(0.5, format.scale),
+    style: {
+      fontFamily: FONT, fontWeight: weight, fontSize: size, fill, align: 'center', lineHeight: size * 1.3, padding: 24,
+      wordWrap: true, wordWrapWidth: room - 2 * padding,
+      ...(stroke ? { stroke: { color: INK, width: stroke, join: 'round' as const } } : {}),
+    },
+  });
+  label.anchor.set(0.5);
+  const root: WordsRoot = new Container();
+  const holder = new Container();
+  const fit = Math.min(1, (room - 2 * padding) / label.width, (size * 1.3 * lines) / label.height);
+  label.scale.set(fit);
+  const width = label.width + 2 * padding;
+  const height = label.height + (box === undefined ? 0 : size * 0.6);
+  if (box !== undefined) holder.addChild(new Graphics().roundRect(-width / 2, -height / 2, width, height, Math.min(28, height / 2)).fill({ color: box, alpha: box === INK ? 1 : 0.92 }));
+  holder.addChild(label);
+  root.addChild(holder);
+  return { root, holder, height };
+}
+
 const words: Drawing<TextPose> = {
   lookOf: ({ text, style }) => `${style}/${text}`,
   make({ text, style }, { format }) {
-    const { size, weight, fill, stroke, box, lines } = STYLES[style];
-    const safe = SAFE_AREA[format.shape];
-    // The same margin on both sides keeps the words in the middle of the picture.
-    const room = format.viewWidth * (1 - 2 * Math.max(safe.left, safe.right));
-    const padding = box === undefined ? 0 : size * 0.55;
-    const label = new Text({
-      text, resolution: Math.max(0.5, format.scale),
-      style: {
-        fontFamily: FONT, fontWeight: weight, fontSize: size, fill, align: 'center', lineHeight: size * 1.3, padding: 24,
-        wordWrap: true, wordWrapWidth: room - 2 * padding,
-        ...(stroke ? { stroke: { color: INK, width: stroke, join: 'round' as const } } : {}),
-      },
-    });
-    label.anchor.set(0.5);
-    const root: WordsRoot = new Container();
-    const holder = new Container();
-    const fit = Math.min(1, (room - 2 * padding) / label.width, (size * 1.3 * lines) / label.height);
-    label.scale.set(fit);
-    const width = label.width + 2 * padding;
-    const height = label.height + (box === undefined ? 0 : size * 0.6);
-    if (box !== undefined) holder.addChild(new Graphics().roundRect(-width / 2, -height / 2, width, height, Math.min(28, height / 2)).fill({ color: box, alpha: box === INK ? 1 : 0.92 }));
-    holder.addChild(label);
-    root.addChild(holder);
+    const { root, holder, height } = write(text, STYLES[style], format);
     return {
       root,
       apply(pose) {
@@ -209,9 +220,28 @@ const words: Drawing<TextPose> = {
   },
 };
 
+export interface CaptionView { root: Container; look: string; height: number; holder: Container }
+export const captionLook = ({ text, look }: Caption) => `${look}/${text}`;
+export function makeCaption(caption: Caption, format: Format): CaptionView {
+  const style = CAPTIONS[caption.look as keyof typeof CAPTIONS];
+  // A wide picture is low, so the same letters would cover much more of it.
+  return { ...write(caption.text, format.shape === 'widescreen' ? { ...style, size: style.size * 0.75, stroke: style.stroke && style.stroke * 0.75 } : style, format), look: captionLook(caption) };
+}
+
+const GAP = 18;
+
+/** Puts a caption as low as the safe area allows, above any words that are already there. Goes after `stackWords`. */
+export function placeCaption(layer: Container, { root, height }: CaptionView, format: Format): void {
+  const lowest = format.viewHeight * (1 - SAFE_AREA[format.shape].bottom) - height;
+  const taken = layer.children.flatMap((c) => { const w = (c as WordsRoot).words; return w ? [{ top: c.y - w.height / 2 - GAP, bottom: c.y + w.height / 2 + GAP }] : []; }).sort((a, b) => b.top - a.top);
+  let top = lowest;
+  for (const x of taken) if (top < x.bottom && top + height > x.top) top = x.top - height;
+  // With words everywhere there is no good place, and then the usual one is the least surprising.
+  root.position.set(format.viewWidth / 2, (top < format.viewHeight * SAFE_AREA[format.shape].top ? lowest : top) + height / 2);
+}
+
 /** Puts the words in view inside the safe area, one under another where they share a place. */
 export function stackWords(layer: Container, format: Format): void {
-  const GAP = 18;
   const safe = SAFE_AREA[format.shape];
   for (const position of ['top', 'middle', 'bottom'] as const) {
     const group = layer.children.filter((c): c is WordsRoot => (c as WordsRoot).words?.position === position);

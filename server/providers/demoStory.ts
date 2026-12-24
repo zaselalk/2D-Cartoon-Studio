@@ -2,7 +2,7 @@
 import { type Drawing, type DrawingReply, newDrawing, type RedrawingReply } from '../../src/document/drawing.ts';
 import { followsLook, type PartReply, type RepartReply } from '../../src/document/parts.ts';
 import type {
-  AdditionsReply, DrawingsReply, FactsReply, Findings, GuideReply, ItemsReply, Move, SceneReply, ScriptReply, Show, StoryboardReply, StoryInput, StoryTask, TranslationReply,
+  AdditionsReply, DrawingsReply, FactsReply, Findings, GuideReply, ItemsReply, Move, SceneReply, ScriptReply, Show, ShowingReply, StoryboardReply, StoryInput, StoryTask, TranslationReply,
 } from '../../src/ai/replies.ts';
 
 const ROBOT: ScriptReply = {
@@ -238,6 +238,22 @@ const additions = ({ items: wanted, scenes }: StoryInput['additions']): Addition
   return { shows: all.flatMap((s) => s.shows.map((x) => ({ ...x, scene: s.scene }))), moves: all.flatMap((s) => s.moves.map((x) => ({ ...x, scene: s.scene }))) };
 };
 
+/** Someone moves where there is anyone to see, and elsewhere the most telling word is written. */
+const showing = ({ scenes }: StoryInput['showing']): ShowingReply => {
+  const bare = scenes.flatMap((s, n) => s.lines.flatMap((l, i) => (l.bare ? [{ ...l, scene: n + 1, line: i + 1, people: s.people, last: i === s.lines.length - 1 }] : [])));
+  const written = bare.filter((l) => !l.people.some((c) => c.name === l.character));
+  const wordOf = (text: string) => (/\d[\d,.]*\s\p{L}+/u.exec(text)?.[0] ?? [...text.match(/[\p{L}\p{M}]+/gu) ?? ['…']].sort((a, b) => b.length - a.length)[0]).toUpperCase();
+  return {
+    items: written.map((l) => ({ kind: 'text', name: wordOf(l.text), description: '', height: null, style: 'date', scenes: [l.scene], facts: [], view: null, why: '' })),
+    lines: bare.map((l) => ({ scene: l.scene, line: l.line, sees: written.includes(l) ? `The words ${wordOf(l.text)}` : `${l.character} points it out` })),
+    shows: written.map((l) => ({
+      scene: l.scene, item: wordOf(l.text), line: l.line, delay: 0.2, until: l.last ? null : l.line + 1, enter: 'pop', exit: 'fade', place: null, facing: null, lift: null, size: null, front: null, motion: null, position: 'top',
+    })),
+    moves: [],
+    actions: bare.filter((l) => !written.includes(l)).map((l) => ({ scene: l.scene, line: l.line, character: l.character, action: 'point', delay: 0.2, seconds: 1.6 })),
+  };
+};
+
 type Expression = StoryboardReply['scenes'][number]['lines'][number]['expression'];
 const mood = (text: string): Expression => (/!/.test(text) ? 'happy' : /\?/.test(text) ? 'surprised' : 'neutral');
 
@@ -260,7 +276,8 @@ function storyboard(input: StoryInput['storyboard']): StoryboardReply {
           line: i + 1,
           pause: i === 0 ? (walksIn ? 1.8 : 0.6) : i === scene.lines.length - 1 ? 0.7 : 0.3,
           expression: mood(line.text),
-          shot: people.length === 0 || i === 0 ? null : i === scene.lines.length - 1 ? 'close' : i % 2 ? 'medium' : 'wide',
+          shot: people.length === 0 || i === 0 ? null : i === scene.lines.length - 1 ? 'close' : i % 2 ? 'medium' : 'full',
+          sees: input.items.filter((x) => lineOf(x, [line]) >= 0).map((x) => x.name).join(', '),
           shotOn: isPerson(line.character) ? line.character : people[0] ?? null,
         })),
         actions: [
@@ -379,7 +396,7 @@ function redrawing({ drawing }: { drawing: DrawingReply }): RedrawingReply {
 /** The demo's answer to a piece of story work, or undefined for anything else. */
 export function demoStory(name: string, input: any): unknown {
   const answers: Record<StoryTask, () => unknown> = {
-    search: () => FOUND, facts: () => facts(input), script: () => script(input), items: () => items(input), additions: () => additions(input), storyboard: () => storyboard(input), scene: () => scene(input), translation: () => translation(input),
+    search: () => FOUND, facts: () => facts(input), script: () => script(input), items: () => items(input), additions: () => additions(input), showing: () => showing(input), storyboard: () => storyboard(input), scene: () => scene(input), translation: () => translation(input),
     guide: () => guide(input), drawing: () => CAR, drawings: () => drawings(input), redrawing: () => redrawing(input), part: () => worn(input), repart: () => reworn(input),
   };
   return Object.hasOwn(answers, name) ? answers[name as StoryTask]() : undefined;

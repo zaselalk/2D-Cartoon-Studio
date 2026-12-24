@@ -8,7 +8,7 @@ import { newId } from '../document/templates';
 import { Icon } from '../Icon';
 import { type Player, timeOf, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
-import { clipLabel, MOUTH_LABELS } from './labels';
+import { CAPTION_LABELS, clipLabel, MOUTH_LABELS } from './labels';
 import { type Item, type Row, rowsOf } from './rows';
 import type { Selection } from './selection';
 import { Unvoiced } from './Unvoiced';
@@ -225,6 +225,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
   const step = [0.5, 1, 2, 5, 10, 30, 60].find((s) => s * zoom >= 48) ?? 60;
   const width = layout.duration * zoom;
   const rowClass = (row: Row) => `row${row.name === undefined ? '' : ' first'}${chosen !== undefined && row.elementId === chosen ? ' chosen' : ''}`;
+  const captioned = !!project.captions && project.captions !== 'off';
   const empty = project.scenes.every((x) => x.clips.length === 0);
   return (
     <section className="timeline panel" aria-label="Timeline">
@@ -262,7 +263,8 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
             {row === spoken && take && <div className="row" style={{ height: LANE }}><span>Mouth</span></div>}
             </Fragment>
           ))}
-          <div className="row first" style={{ height: LANE }}><span>Music</span></div>
+          <div className="row first" style={{ height: LANE }}><span>Captions</span></div>
+          <div className="row" style={{ height: LANE }}><span>Music</span></div>
         </div>
         <div className="content" ref={content} style={{ width: width + 24 }}>
           <div className="ruler" onPointerDown={scrub} onPointerMove={(e) => { if (e.buttons & 1) scrub(e); }}>
@@ -334,6 +336,15 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
             </Fragment>
           ))}
           <div className="row first" style={{ height: LANE }}>
+            <button
+              className={`clip captions${captioned ? '' : ' empty'}${selection.kind === 'captions' ? ' selected' : ''}`}
+              style={{ left: 0, top: 2, width: Math.max(8, width - 1) }}
+              onClick={() => onSelect({ kind: 'captions' })}
+            >
+              {captioned ? `Captions: ${CAPTION_LABELS[project.captions!].toLowerCase()}` : 'Add captions'}
+            </button>
+          </div>
+          <div className="row" style={{ height: LANE }}>
             <button
               className={`clip music${project.music ? '' : ' empty'}${selection.kind === 'music' ? ' selected' : ''}`}
               style={{ left: 0, top: 2, width: Math.max(8, width - 1) }}

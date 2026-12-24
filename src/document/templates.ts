@@ -68,6 +68,8 @@ function emptyProject(options: NewProjectOptions): Project {
     }],
     assets: [],
     music: null,
+    ...(options.shape === 'vertical' ? { captions: 'outline' as const } : {}),
+    evenSound: true,
     spending: [],
     ownModels: true,
   };
@@ -156,6 +158,9 @@ export function syncTestProject(shape: Project['shape'], resolution: Project['re
   return {
     ...emptyProject({ name: 'Sync test', shape, resolution }),
     syncTest: true,
+    // The test measures its beeps as they are.
+    evenSound: false,
+    captions: 'off',
     elements: [walker, street],
     scenes: [{
       id: 'sync',

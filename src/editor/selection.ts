@@ -6,7 +6,8 @@ export type Selection =
   | { kind: 'scene'; sceneId: string }
   | { kind: 'clip'; sceneId: string; clipId: string }
   | { kind: 'element'; elementId: string; /** The chosen piece of a place. */ pieceId?: string }
-  | { kind: 'music' };
+  | { kind: 'music' }
+  | { kind: 'captions' };
 
 /** Selects an element as it is in a scene: a thing that is only there as part of the background is selected as that piece. */
 export function selectIn(project: Project, scene: Scene, elementId: string): Selection {

@@ -1,7 +1,7 @@
 /** What the Writer, Director, Translator and Shape artist are asked, and how their answers are checked. */
 import { z } from 'zod';
 import {
-  additionsReply, factsReply, guideReply, itemsReply, sceneReply, scriptReply, STORY_TASKS, storyboardReply, storyInputs, translationReply, type StoryInput, type StoryReply, type StoryTask,
+  additionsReply, factsReply, guideReply, itemsReply, sceneReply, scriptReply, showingReply, STORY_TASKS, storyboardReply, storyInputs, translationReply, type StoryInput, type StoryReply, type StoryTask,
 } from '../src/ai/replies.ts';
 import type { Price } from '../src/ai/types.ts';
 import { aiChoiceSchema, type AiJob, type Telling } from '../src/document/schema.ts';
@@ -13,7 +13,7 @@ import { HttpError } from './errors.ts';
 
 const STAGE = `A cartoon can show and do this, and nothing else:
 ${WHAT_IS_POSSIBLE}
-- Camera shots: wide (everyone), medium (one person from the hips up) and close (one face). A thing can be filmed too.`;
+- Camera shots: wide (the whole place, with everyone small in it), full (one person from head to feet, or everyone if they stand close, as large as fits), medium (one person, or two side by side) and close (one face). A thing can be filmed too.`;
 
 /** So that nothing is cut off by accident. The ground takes up the lowest part of the picture. */
 const room = (shape: StoryInput['storyboard']['shape']) =>
@@ -35,7 +35,8 @@ const ITEMS = `"items" is what we see besides people and places. Everything impo
 const GUIDE = `"guide" keeps all pictures together. Painters and drawers get it with every request, and never see each other's work:
 - Be exact and concrete: "Sri Lanka in the 5th century: brick, carved stone, tiled roofs, cotton robes", not "ancient times".
 - Name colours after what they are for. Everything should be possible with these few colours.
-- "avoid" names mistakes an artist could easily make here.`;
+- "avoid" and "light" go with every picture, so they say only what holds for all of them. What is true of one place or thing goes in its own description, "light" or "scale".
+- "avoid" names mistakes an artist could easily make here, as a short list of things, not as sentences.`;
 const SIGHT = `- "landmark" is what makes a place what it is. It is always painted into the place, so it is never one of its pieces. No two places have the same one, unless they are two views of the same landmark.
 - "view" has to show the landmark: "far" or "low" for something huge, "high" for a place on top of something, "inside" for rooms. Give places different views where that is natural, so that nobody takes one for the other.`;
 const ASKED = `"asked" lists what the topic itself asks to see, such as "show the Lion Gate and the frescoes", with what shows it. If you leave something out, list it with null. Never leave it unsaid.`;
@@ -153,7 +154,10 @@ How to stage a scene:
 - Lines are spoken one after another. "pause" is usually 0.2 to 0.6, longer before a punchline. If someone walks in first, let the first line wait for them.
 - Actions belong to a line and usually last 1 to 2 seconds. One or two per line are enough, and they should mean something.
 - Give listeners a reaction when a line would affect them.
-- Start each scene wide so people see where they are, then use medium and close shots for the lines that matter. Change shots often enough to hold attention, about every line or two.
+- Every scene opens with a wide shot by itself, for a second. After that, wide is only for showing a place or something huge, because people are small in it. Use full for what people do, medium for talking, and close for feelings and for the line that matters most.
+- Give almost every line its own "shot", never the same one three times in a row. Null only where a cut would disturb.
+- Most people watch without sound. So "sees" says for each line what we see that shows what it says, and your items, actions and shots make it so. Someone just talking is not enough for more than two lines in a row.
+- What is said is written near the bottom of the picture, so keep words on screen at the top or in the middle. While words are at the top, use medium rather than full, so that they do not cover a head.
 - Use "fade" only when time or place changes a lot. Otherwise "cut".
 
 Items:
@@ -193,6 +197,32 @@ Say where and when to show each of the given items, and change nothing else:
     schema: additionsReply.superRefine((reply, context) => {
       const missing = items.filter((x) => !reply.shows.some((s) => same(s.item, x.name) && scenes[Math.round(s.scene) - 1])).map((x) => x.name);
       if (missing.length) context.addIssue({ code: 'custom', path: ['shows'], message: `Not shown in any scene: ${missing.join(', ')}` });
+    }),
+  }),
+
+  showing: ({ shape, topic, items, scenes }) => ({
+    system: `You direct very short cartoons. The scenes are finished, but in the lines marked "bare" nothing happens: someone only talks. Most people watch without sound, so they miss what those lines say.
+
+${STAGE}
+
+Give each bare line something to see, and change nothing else:
+- Best is something that shows exactly what the line says: a thing or picture of what it talks about, a few words with its number or date, or a movement that means something.
+- Use the items there are where they fit. Something that already stands in the scene the whole time does not need to be shown again.
+- New ones go in "items" and must also be in "shows". Text costs nothing. Every new thing or picture costs money, so ask for at most three in all, and use one for several lines where you can.
+- Describe new things and pictures in English for an artist: shape, material, colours. Never describe letters or words in a picture. "facts" is always empty.
+- An action has to say something. Nodding along does not.
+- A picture hides the whole scene, so do not leave it over somebody who is speaking for long. It may cover a line, and leaves with "until" when the next one begins.
+- Things stand beside people, not behind their faces. "lift" and "size" are 0 and 1 unless there is a reason.
+- ${room(shape)}
+- What is said is written near the bottom of the picture, so put words at the top or in the middle, and never two in the same position at the same time.
+- "lines" says for each bare line what we see now.`,
+    prompt: `Show what the bare lines say.${INPUT_MARK}${JSON.stringify({ shape, topic, items: items.map(({ facts: _, ...item }) => item), scenes: scenes.map((s, n) => ({ number: n + 1, ...s, lines: s.lines.map((l, i) => ({ line: i + 1, ...l })) })) })}`,
+    schema: showingReply.superRefine((reply, context) => {
+      const known = (name: string) => [...items, ...reply.items].some((x) => same(x.name, name));
+      reply.shows.forEach((s, i) => {
+        if (!known(s.item)) context.addIssue({ code: 'custom', path: ['shows', i, 'item'], message: `"${s.item}" is neither in the items there are nor in your new ones` });
+      });
+      if (reply.shows.length + reply.actions.length + reply.moves.length === 0) context.addIssue({ code: 'custom', path: ['shows'], message: 'Nothing would be seen that was not there before' });
     }),
   }),
 
@@ -238,7 +268,7 @@ Answer with every id you were given, once each, and only the translated words.`,
 };
 
 const JOB_OF: Record<StoryTask, AiJob> = {
-  search: 'researcher', facts: 'researcher', script: 'writer', items: 'writer', guide: 'writer', storyboard: 'director', additions: 'director', scene: 'director', translation: 'translator', drawing: 'drawer', drawings: 'drawer', redrawing: 'drawer', part: 'drawer', repart: 'drawer',
+  search: 'researcher', facts: 'researcher', script: 'writer', items: 'writer', guide: 'writer', storyboard: 'director', additions: 'director', showing: 'director', scene: 'director', translation: 'translator', drawing: 'drawer', drawings: 'drawer', redrawing: 'drawer', part: 'drawer', repart: 'drawer',
 };
 
 const bodySchema = z.object({ task: z.enum(STORY_TASKS), choice: aiChoiceSchema, input: z.unknown() });

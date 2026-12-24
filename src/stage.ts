@@ -5,7 +5,7 @@ import type { Project, Scene } from './document/schema';
 import { findElement } from './elements';
 import { placeOf } from './elements/place';
 import { LAYERS, type Layer, type Pose } from './elements/types';
-import { stackWords, type View, VIEWS } from './elements/views';
+import { captionLook, type CaptionView, makeCaption, placeCaption, stackWords, type View, VIEWS } from './elements/views';
 import { type CameraPose, depthShift, type Rect } from './elements/world';
 import { backgroundRect, evaluate } from './evaluate';
 import { formatOf, type Format } from './project';
@@ -42,6 +42,7 @@ export class Stage {
   private readonly views = new Map<string, { look: string; view: View }>();
   private readonly backdrops = new Map<string, Backdrop>();
   private readonly pictures = new Map<string, Texture>();
+  private caption: CaptionView | null = null;
   private project: Project | null = null;
   /** What was drawn last, and from where. */
   private seen: { elements: Pose[]; camera: CameraPose } = { elements: [], camera: { x: 0, y: 0, zoom: 1 } };
@@ -125,6 +126,15 @@ export class Stage {
       this.layers[element.layer].addChild(view.root);
     }
     stackWords(this.layers.words, this.format);
+    if (pose.caption) {
+      if (this.caption?.look !== captionLook(pose.caption)) {
+        this.caption?.root.destroy({ children: true });
+        this.caption = makeCaption(pose.caption, this.format);
+      }
+      placeCaption(this.layers.words, this.caption, this.format);
+      this.caption.holder.scale.set(pose.caption.pop);
+      this.layers.words.addChild(this.caption.root);
+    }
 
     this.fade.alpha = pose.fade;
     this.fade.visible = pose.fade > 0;
@@ -141,6 +151,7 @@ export class Stage {
     this.destroyed = true;
     this.scene.destroy({ children: true });
     for (const { view } of this.views.values()) if (!view.root.destroyed) view.root.destroy({ children: true });
+    if (this.caption && !this.caption.root.destroyed) this.caption.root.destroy({ children: true });
     for (const { root } of this.backdrops.values()) if (!root.destroyed) root.destroy({ children: true });
     for (const texture of this.pictures.values()) texture.destroy(true);
     this.renderer.destroy();

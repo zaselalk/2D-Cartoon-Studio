@@ -3,11 +3,11 @@ import type { ScriptReply, StoryboardReply } from '../src/ai/replies';
 import { mouthFromLoudness, speechEnd, wavOf } from '../src/ai/speech';
 import { missingItems } from '../src/ai/work';
 import { demoStory } from '../server/providers/demoStory';
-import { setLineText, updateElement, updateScene } from '../src/document/edit';
+import { describeElement, setLineText, updateElement, updateScene } from '../src/document/edit';
 import { elementsOf, findElement } from '../src/elements';
 import { layoutProject } from '../src/document/layout';
 import { type ClipOf, type Project, projectSchema } from '../src/document/schema';
-import { applyScene, applyScript, applyStoryboard, describeScene, lengthGap, plainScript, scriptSeconds, setScript } from '../src/document/storyboard';
+import { applyScene, applyScript, applyStoryboard, describePlace, describeScene, lengthGap, plainScript, scriptSeconds, setScript } from '../src/document/storyboard';
 import {
   addLanguage, allLines, applyTranslation, editMouth, linesToTranslate, linesToVoice, moveMouth, placesOf, removeLanguage, setPainting, setTake,
   shapeAt, showLanguage, splitMouth,
@@ -111,10 +111,22 @@ describe('storyboard', () => {
     expect([seconds * 1.5, seconds, seconds / 1.5].map((s) => lengthGap(script!, s))).toEqual(['short', null, 'long']);
   });
 
+  it('keeps a painting whose place is described otherwise since, and says so', () => {
+    let p = staged();
+    const { placeId } = p.scenes[0];
+    p = setPainting(p, placeId, { id: 'pic', kind: 'image', file: 'pic.png', name: 'pic', width: 100, height: 100 });
+    const inScript = describeElement(p, placeId, { about: 'A cave full of bats' });
+    const again = usable(staged(inScript));
+    expect(findElement(again, placeId)).toMatchObject({ about: 'A cave full of bats', base: { assetId: 'pic' } });
+    expect(findElement(again, placeId)).not.toHaveProperty('rough');
+    const changed = staged(setScript(p, (s) => describePlace(s, s.scenes[0].id, 'A windy hill')));
+    expect(findElement(changed, placeId)).toMatchObject({ about: 'A windy hill', base: { assetId: 'pic' }, rough: expect.any(String) });
+  });
+
   it('survives directions that make little sense', () => {
     const p = usable(staged(scripted(), ({ scenes: [s] }) => {
       s.cast = [{ character: 'Ghost', place: 'left', facing: 'left' }, { character: 'PIP', place: 'center', facing: 'left' }];
-      s.lines = [{ line: 99, pause: -4, expression: 'sad', shot: 'close', shotOn: 'Ghost' }, { line: 1, pause: 9999, expression: 'sad', shot: 'close', shotOn: 'Ghost' }];
+      s.lines = [{ line: 99, pause: -4, expression: 'sad', shot: 'close', shotOn: 'Ghost', sees: '' }, { line: 1, pause: 9999, expression: 'sad', shot: 'close', shotOn: 'Ghost', sees: '' }];
       s.actions = [
         { character: 'Ghost', action: 'wave', line: 1, delay: 0, seconds: 1, to: null, facing: null },
         { character: 'Pip', action: 'walkTo', line: 1, delay: 0, seconds: 1, to: null, facing: null },

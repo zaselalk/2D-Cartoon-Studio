@@ -10,7 +10,7 @@ import { cutOut, type Pixels, plainColorFor } from '../elements/cutout';
 import { looksAlike, TINY } from '../elements/likeness';
 import type { AiChoice, AiJob, Asset, ElementOf, Project, ScriptItem } from '../document/schema';
 import {
-  applyAdditions, applyItems, applyScene, applyScript, applyStoryboard, describeForAdditions, describeScene, labelsOf, plainScript, setStory,
+  applyAdditions, applyItems, applyScene, applyScript, applyShowing, applyStoryboard, describeForAdditions, describeForShowing, describeScene, labelsOf, plainScript, setStory,
 } from '../document/storyboard';
 import {
   applyTranslation, artToMake, backgroundPrompt, clothesOf, clothesToDraw, contextOf, isMade, linesToTranslate, linesToVoice, originalLanguage, paintingNear, picturePrompt, placesOf, setArt,
@@ -83,6 +83,13 @@ export const addMissing = (open: OpenProject, items: ScriptItem[]) => tasksOf(op
   const p = now(open);
   const { value } = await askStory(p.id, 'additions', choiceFor(p, 'director'), describeForAdditions(p, items), signal);
   apply(open, signal, (x) => applyAdditions(x, items, value));
+});
+
+/** Has the director give lines that are only spoken something to see. */
+export const showLines = (open: OpenProject) => tasksOf(open).run('showing', async (signal) => {
+  const p = now(open);
+  const { value } = await askStory(p.id, 'showing', choiceFor(p, 'director'), describeForShowing(p), signal);
+  apply(open, signal, (x) => applyShowing(x, value));
 });
 
 export const makeStoryboard = (open: OpenProject, note = '') => tasksOf(open).run('storyboard', async (signal) => {

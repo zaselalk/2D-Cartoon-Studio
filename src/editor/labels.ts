@@ -10,7 +10,8 @@ export const ACTION_LABELS = {
 export const EXPRESSION_LABELS = {
   neutral: 'Neutral', happy: 'Happy', sad: 'Sad', angry: 'Angry', surprised: 'Surprised', worried: 'Worried',
 } as const;
-export const SHOT_LABELS = { wide: 'Wide', medium: 'Medium', close: 'Close-up' } as const;
+export const SHOT_LABELS = { wide: 'Wide', full: 'Full', medium: 'Medium', close: 'Close-up' } as const;
+export const CAPTION_LABELS = { outline: 'White with an outline', bright: 'Yellow with an outline', box: 'White in a dark box', off: 'None' } as const;
 export const BACKGROUND_LABELS = { street: 'Street, day', night: 'Street, night', room: 'Room' } as const;
 export const HAIR_LABELS = { short: 'Short', long: 'Long', bun: 'Bun', curly: 'Curly', bald: 'Bald' } as const;
 export const BUILD_LABELS = { slim: 'Slim', average: 'Average', stocky: 'Stocky' } as const;

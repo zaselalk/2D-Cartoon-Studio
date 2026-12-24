@@ -110,6 +110,10 @@ export const guideReply = z.object({
   asked,
 });
 
+/** What people can do without going anywhere. */
+const GESTURES = ['wave', 'point', 'nod', 'shakeHead', 'jump', 'cheer', 'think'] as const satisfies readonly (typeof ACTIONS)[number][];
+const sees = z.string().describe('What we see while this line is spoken that shows what it says, in a few words: an item, an action or a new place. Empty if we only see someone talk');
+
 /** When something is in view, and how. */
 const show = z.object({
   item: text.describe('A name from items'),
@@ -148,7 +152,8 @@ export const storyboardReply = z.object({
       pause: z.number().describe('Seconds of silence before it'),
       expression: z.enum(EXPRESSIONS).describe("The speaker's face"),
       shot: z.enum(SHOTS).nullable().describe('New camera shot as the line begins, or null to keep the current one'),
-      shotOn: z.string().nullable().describe('The person or thing a medium or close shot looks at'),
+      shotOn: z.string().nullable().describe('The person or thing a full, medium or close shot looks at'),
+      sees,
     })),
     actions: z.array(z.object({
       character: text,
@@ -182,6 +187,15 @@ export const storyboardReply = z.object({
 export const additionsReply = z.object({
   shows: z.array(show.extend({ scene: z.number().describe('Number of the scene') })),
   moves: z.array(move.extend({ scene: z.number() })),
+});
+
+/** What is shown in lines that so far were only spoken. */
+export const showingReply = z.object({
+  items: z.array(item).describe('Only what is new. Empty if what there is already will do'),
+  lines: z.array(z.object({ scene: z.number(), line: z.number(), sees })).describe('One for each line that was asked about'),
+  shows: z.array(show.extend({ scene: z.number().describe('Number of the scene') })),
+  moves: z.array(move.extend({ scene: z.number() })),
+  actions: z.array(z.object({ scene: z.number(), line: z.number(), character: text, action: z.enum(GESTURES), delay: z.number().describe('Seconds after that line begins'), seconds: z.number() })),
 });
 
 export const sceneReply = z.object({
@@ -224,6 +238,7 @@ export type FactsReply = z.infer<typeof factsReply>;
 export type ItemsReply = z.infer<typeof itemsReply>;
 export type GuideReply = z.infer<typeof guideReply>;
 export type AdditionsReply = z.infer<typeof additionsReply>;
+export type ShowingReply = z.infer<typeof showingReply>;
 export type ScriptReply = z.infer<typeof scriptReply>;
 export type StoryboardReply = z.infer<typeof storyboardReply>;
 export type SceneReply = z.infer<typeof sceneReply>;
@@ -254,7 +269,6 @@ export type Source = z.infer<typeof source>;
 /** What searching the web brings back: prose, not yet facts. */
 export interface Findings { text: string; sources: Source[] }
 
-/** What the page sends for each kind of story work. */
 const toDraw = z.object({
   name: short, about: z.string().max(4000), view: thingView,
   /** Where it is seen, and what else is there. */
@@ -271,6 +285,10 @@ const worn = z.object({
 
 const topic = z.string().trim().min(1, 'Describe your idea first.').max(5000);
 
+const staged = z.object({ title: short, place: short, people: z.array(z.object({ name: short, at: z.enum(PLACES) })), showing: z.array(short) });
+const spoken = z.object({ character: short, text: short });
+
+/** What the page sends for each kind of story work. */
 export const storyInputs = {
   /** Answered with `Findings` instead of a form. */
   search: z.object({ topic, notes: z.string().max(20_000) }),
@@ -290,13 +308,15 @@ export const storyInputs = {
   guide: z.object({
     topic: z.string().max(5000), style: short, characters: z.array(z.object({ name: short, description: short })),
     places: z.array(z.object({ name: short, description: short, pieces: z.array(short) })),
-    items: z.array(z.object({ kind: z.enum(['thing', 'picture']), name: short, description: short })), lines: z.array(short),
+    items: z.array(z.object({ kind: z.enum(['thing', 'picture', 'text']), name: short, description: short })), lines: z.array(short),
   }),
   storyboard: plainScript.extend({ shape, note: short }),
   additions: z.object({
     shape, items: z.array(plainItem).min(1),
-    scenes: z.array(z.object({ title: short, place: short, people: z.array(z.object({ name: short, at: z.enum(PLACES) })), showing: z.array(short), lines: z.array(z.object({ character: short, text: short })) })),
+    scenes: z.array(staged.extend({ lines: z.array(spoken) })),
   }),
+  /** `bare` lines are the ones that need something to see. */
+  showing: z.object({ shape, topic: z.string().max(5000), items: z.array(plainItem), scenes: z.array(staged.extend({ lines: z.array(spoken.extend({ bare: z.boolean() })) })) }),
   scene: z.object({
     shape, language: short, instruction: z.string().trim().min(1, 'Say what to change.').max(2000),
     elements: z.array(z.object({ name: short, kind: z.string() })), scene: sceneReply,
@@ -317,6 +337,7 @@ export interface StoryReply {
   facts: FactsReply;
   items: ItemsReply;
   additions: AdditionsReply;
+  showing: ShowingReply;
   script: ScriptReply;
   storyboard: StoryboardReply;
   scene: SceneReply;

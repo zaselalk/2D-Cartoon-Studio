@@ -20,13 +20,15 @@ export const SHAPE_KEYS = ['vertical', 'widescreen', 'square'] as const;
 export const MOUTH_SHAPES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'X'] as const;
 export const ACTIONS = ['walkTo', 'turn', 'wave', 'point', 'nod', 'shakeHead', 'jump', 'cheer', 'think'] as const;
 export const EXPRESSIONS = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'worried'] as const;
-export const SHOTS = ['wide', 'medium', 'close'] as const;
+export const SHOTS = ['wide', 'full', 'medium', 'close'] as const;
 export const BACKGROUNDS = ['street', 'night', 'room'] as const;
 export const HAIR_STYLES = ['short', 'long', 'bun', 'curly', 'bald'] as const;
 export const BUILDS = ['slim', 'average', 'stocky'] as const;
 export const ELEMENT_KINDS = ['character', 'narrator', 'thing', 'picture', 'text', 'place'] as const;
 export const TEXT_STYLES = ['title', 'date', 'fact', 'label'] as const;
 export const TEXT_POSITIONS = ['top', 'middle', 'bottom'] as const;
+/** How the spoken words are written under the picture. `off` says that someone decided against them. */
+export const CAPTION_LOOKS = ['outline', 'box', 'bright', 'off'] as const;
 /** How a full-screen picture moves while it is shown. */
 export const PICTURE_MOTIONS = ['still', 'zoomIn', 'zoomOut', 'panLeft', 'panRight'] as const;
 /** How something comes into view or leaves it. */
@@ -229,6 +231,8 @@ const clipSchema = z.discriminatedUnion('type', [
     elementId: id,
     /** The same line per language code. Its length comes from the active language's take. */
     versions: z.record(z.string(), lineVersionSchema),
+    /** What the director meant us to see while it is spoken. */
+    sees: z.string().max(300).optional(),
   }),
   z.object({
     ...clipBase,
@@ -411,6 +415,10 @@ export const projectSchema = z.object({
   scenes: z.array(sceneSchema).min(1),
   assets: z.array(assetSchema),
   music: z.object({ assetId: id, volume: z.number().min(0).max(1) }).nullable(),
+  /** Missing on cartoons from before there were captions, which have none. */
+  captions: z.enum(CAPTION_LOOKS).optional(),
+  /** Voices are brought to one loudness, and music makes room for them. Missing on cartoons from before that. */
+  evenSound: z.boolean().optional(),
   /** The model chosen for each job. A job left out has not been given one. */
   ai: z.partialRecord(z.enum(AI_JOBS), aiChoiceSchema).optional(),
   /** Missing on cartoons from when models were shared by all of them; those take over the shared ones when opened. */
@@ -440,6 +448,7 @@ export type Look = z.infer<typeof lookSchema>;
 export type Asset = z.infer<typeof assetSchema>;
 export type MouthShape = (typeof MOUTH_SHAPES)[number];
 export type Expression = (typeof EXPRESSIONS)[number];
+export type CaptionLook = (typeof CAPTION_LOOKS)[number];
 export type Shot = (typeof SHOTS)[number];
 export type Effect = (typeof EFFECTS)[number];
 export type Script = z.infer<typeof scriptSchema>;

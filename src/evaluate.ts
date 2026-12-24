@@ -3,6 +3,7 @@
  * Preview, scrubbing and export all go through evaluate(), which is what keeps
  * them identical. Never read clocks, true randomness or previous frames here.
  */
+import { type Caption, captionAt } from './document/captions';
 import { layoutProject, sceneAt, type PlacedClip, type PlacedScene } from './document/layout';
 import type { ClipOf, Project, Scene, Shot } from './document/schema';
 import { findElement, poseOf } from './elements';
@@ -24,6 +25,8 @@ export interface ScenePose {
   /** Everything in view, in the order it is drawn within its layer. */
   elements: Pose[];
   characters: CharacterPose[];
+  /** The words being spoken, if the cartoon writes them. */
+  caption: Caption | null;
   cloudShift: number;
   /** 0 = fully visible, 1 = black. */
   fade: number;
@@ -33,14 +36,18 @@ export interface ScenePose {
 // --- Camera ------------------------------------------------------------------
 
 const ZOOM: Record<Format['shape'], Record<Shot, number>> = {
-  vertical: { wide: 1.5, medium: 1.95, close: 2.9 },
-  widescreen: { wide: 1, medium: 1.6, close: 2.5 },
-  square: { wide: 1.2, medium: 1.65, close: 2.6 },
+  vertical: { wide: 1.5, full: 2.26, medium: 1.95, close: 2.9 },
+  widescreen: { wide: 1, full: 1.48, medium: 1.6, close: 2.5 },
+  square: { wide: 1.2, full: 1.48, medium: 1.65, close: 2.6 },
 };
 /** Height of the middle of the face on a character of height 1. */
 const FACE_HEIGHT = 428;
 /** How much of the frame a thing fills when the camera looks at it. */
-const THING_FILLS = { medium: 0.6, close: 0.85 };
+const THING_FILLS = { full: 0.7, medium: 0.6, close: 0.85 };
+/** How far down the frame the feet are in a full shot. In a tall frame that leaves room for captions below them. */
+const FEET_AT: Record<Format['shape'], number> = { vertical: 0.75, widescreen: 0.86, square: 0.86 };
+/** Room for a person's own width, when everyone has to fit in. */
+const ELBOW_ROOM = 280;
 /** How much of the world a wide shot shows from side to side. */
 export const wideWidth = (shape: Format['shape']) => formatOf({ shape, resolution: 1080 }).viewWidth / ZOOM[shape].wide;
 /** The narrowest painting is this much wider than a wide shot. */
@@ -89,6 +96,14 @@ function shotPose(
     // Narrow frames cannot hold the whole street, so centre on whoever is there.
     const xs = characters.map((c) => c.x);
     x = (Math.min(...xs) + Math.max(...xs)) / 2;
+  }
+  if (shot === 'full') {
+    // Whoever is looked at fills the same part of the frame, tall or small.
+    const seen = target ? [target] : characters;
+    const xs = seen.map((c) => c.x);
+    const across = target || xs.length === 0 ? 0 : Math.max(...xs) - Math.min(...xs) + ELBOW_ROOM;
+    const near = clamp(zoom / Math.max(...seen.map((c) => c.scale), seen.length ? 0 : 1), ZOOM[format.shape].wide, across ? Math.max(ZOOM[format.shape].wide, format.viewWidth / across) : ZOOM[format.shape].close);
+    return { x, y: GROUND - ((FEET_AT[format.shape] - 0.5) * format.viewHeight) / near, zoom: near };
   }
   const height = target?.scale ?? 1;
   const y = shot === 'wide' ? WIDE_Y[format.shape]
@@ -153,6 +168,7 @@ export function evaluate(project: Project, t: number): ScenePose {
     camera: cameraPose(clips, staged, backgroundRect(project, scene), format, local),
     elements: [...piecePoses(project, scene), ...staged],
     characters: staged.filter((e) => e.kind === 'character'),
+    caption: captionAt(project, clips, local),
     cloudShift: local * 9,
     fade: fadeAt(layout.scenes, placed, local),
     flash: !!project.syncTest

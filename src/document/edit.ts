@@ -300,7 +300,25 @@ export function updateElement<K extends ElementKind>(p: Project, id: string, kin
 /** What every kind has, so that it can be changed without knowing which it is. */
 export const describeElement = (p: Project, id: string, change: { name?: string; about?: string }): Project => {
   const element = findElement(p, id);
-  return element ? updateElement(p, id, element.kind, (e) => ({ ...e, ...change })) : p;
+  if (!element) return p;
+  const next = updateElement(p, id, element.kind, (e) => ({ ...e, ...change }));
+  const script = next.story?.script;
+  // Characters are kept in step by updateElement. The words of a text are its versions, not its name.
+  if (!script || element.kind === 'character' || element.kind === 'text') return next;
+  const reworded = <T extends { id: string; name: string; about: string }>(x: T): T => (x.id === id ? { ...x, ...change } : x);
+  const place = script.places?.some((x) => x.id === id);
+  return {
+    ...next,
+    story: {
+      ...next.story!,
+      script: {
+        ...script,
+        ...(script.items ? { items: script.items.map(reworded) } : {}),
+        ...(script.places ? { places: script.places.map((x) => reworded({ ...x, pieces: x.pieces.map(reworded) })) } : {}),
+        ...(place && change.about !== undefined ? { scenes: script.scenes.map((s) => (s.placeId === id ? { ...s, place: change.about! } : s)) } : {}),
+      },
+    },
+  };
 };
 
 type Remade = ElementOf<'thing' | 'picture' | 'place'>;

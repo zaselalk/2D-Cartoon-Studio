@@ -162,6 +162,16 @@ export function readyFindings(p: Project, voiceOf: (choice: AiChoice) => VoiceIn
   if (pictures.length > 0) found.push({ id: 'pictures', text: `Not painted yet: ${list(pictures)}`, why: 'A labelled box is shown instead.', voices: 'Make them' });
   if (places.length > 0) found.push({ id: 'places', text: `Background not painted yet: ${list(places)}`, why: 'A ready-made one is shown, which may not fit.', voices: 'Paint it' });
 
+  if (p.shape === 'vertical' && !p.captions && all.length > 0) {
+    found.push({ id: 'captions', text: 'No captions', why: 'Many people watch Shorts without sound.', fix: { label: 'Add captions', change: (x) => ({ ...x, captions: 'outline' }) } });
+  }
+  if (p.evenSound === undefined && all.some(({ clip }) => clip.versions[language]?.take)) {
+    found.push({
+      id: 'sound', text: 'The voices are not evened out', why: p.music ? 'Some may be louder than others, and the music may cover them.' : 'Some may be louder than others.',
+      fix: { label: 'Even them out', change: (x) => ({ ...x, evenSound: true }) },
+    });
+  }
+
   for (const id of new Set(all.map(({ clip }) => clip.elementId))) {
     const speaker = findElement(p, id);
     if (!speaker || !isSpeaker(speaker)) continue;
