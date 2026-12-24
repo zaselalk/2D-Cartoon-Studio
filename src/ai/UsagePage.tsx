@@ -33,7 +33,7 @@ export function useUsage(projectId?: string): { value?: UsageEntry[]; error?: st
   return state;
 }
 
-const titleOf = (job: string) => JOBS[job as AiJob]?.title ?? job;
+const titleOf = (job: string) => (job === 'library' ? 'Library search' : JOBS[job as AiJob]?.title ?? job);
 /** Says "about" when any of it is estimated. */
 const dollars = ({ usd, estimated, requests, unknown }: Sum) =>
   (unknown === requests && requests > 0 ? 'not known' : `${estimated > 0 ? 'about ' : ''}${exactDollars(usd)}`);
@@ -127,7 +127,7 @@ function Requests({ entries }: { entries: UsageEntry[] }) {
         {latest.slice(0, shown).map((e, i) => (
           <li key={`${e.at}/${i}`}>
             <span>
-              {titleOf(e.job)}{e.project ? ` for ${e.project.name}` : ', trying it out'}
+              {titleOf(e.job)}{e.project ? ` for ${e.project.name}` : e.job === 'library' ? '' : ', trying it out'}
               {e.ended && <em> {e.ended === 'cancelled' ? 'Cancelled' : 'No usable answer'}</em>}
               <small>{new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {[e.model, amounts(sumOf([e]))].filter(Boolean).join(' · ')}</small>
             </span>

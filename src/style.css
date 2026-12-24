@@ -246,6 +246,12 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .library > header { justify-content: flex-start; }
 .find-items { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .find-items input { flex: 1 1 240px; max-width: 420px; }
+.find-items p { flex-basis: 100%; margin: 0; }
+.meaning { font-size: 14px; }
+.meaning > summary { color: var(--soft); }
+.meaning > :not(summary) { margin: 8px 0 0; }
+.meaning .buttons { flex-wrap: wrap; }
+.meaning input { width: 260px; max-width: 100%; }
 .items, dialog .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 24px 18px; align-items: start; }
 .items li { position: relative; display: grid; align-content: start; gap: 8px; min-width: 0; }
 .items .poster { display: grid; place-items: center; height: 168px; aspect-ratio: auto !important; }

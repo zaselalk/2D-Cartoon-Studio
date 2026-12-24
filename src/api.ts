@@ -64,11 +64,17 @@ export const loadUsage = (projectId?: string) => call<UsageEntry[]>(`/api/ai/usa
 /** What requests like this one came to before. */
 export const loadTypical = () => call<TypicalUse>('/api/ai/typical');
 
+/** Turns searching the library by meaning on, which first reads all of it, or with null off. */
+export const chooseMatcher = (choice: AiChoice | null) => call<object>('/api/ai/matcher', json('PUT', { choice }));
+
 const onUsed = new Set<() => void>();
 /** Calls back after each AI request, whether or not it worked. Returns a function that stops it. */
 export const whenAiUsed = (listener: () => void) => { onUsed.add(listener); return () => { onUsed.delete(listener); }; };
 const callAi = <T>(path: string, request: unknown, signal: AbortSignal) =>
   call<T>(path, { ...json('POST', request), signal }).finally(() => onUsed.forEach((l) => l()));
+
+/** The library by how close it comes to some words, or null when it is only searched by words. */
+export const matchLibrary = (words: string, signal: AbortSignal) => callAi<{ ids: string[] | null }>('/api/ai/match', { words }, signal);
 
 /** One sample request whose answer is only shown, not kept. */
 export const tryAi = (request: AiRunRequest, signal: AbortSignal) => callAi<AiResult>('/api/ai/try', request, signal);

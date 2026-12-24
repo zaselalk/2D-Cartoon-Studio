@@ -17,6 +17,7 @@ import { SampleStore } from './samples.ts';
 import { SettingsStore } from './settings.ts';
 import { runStory } from './story.ts';
 import { typicalUse, UsageLog } from './usage.ts';
+import { VectorStore } from './vectors.ts';
 
 const JSON_LIMIT = 20e6;
 const ASSET_LIMIT = 100e6;
@@ -64,6 +65,7 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
   const usage = new UsageLog(settingsFolder);
   const ai = new Ai(settings, storeOf, usage);
   const samples = new SampleStore(settingsFolder, ai, settings);
+  const vectors = new VectorStore(join(root, 'library', 'meaning.json'), library, ai, settings);
 
   /** The studio's record, along with what cartoons noted themselves before there was one. */
   async function listUsage(projectId: string | null): Promise<UsageEntry[]> {
@@ -98,6 +100,10 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
       }
       case 'PUT last-writer':
         return settings.rememberWriter(await readJson(req));
+      case 'PUT matcher':
+        return vectors.choose(await readJson(req), signal);
+      case 'POST match':
+        return vectors.match(await readJson(req), signal);
       case 'GET usage':
         return listUsage(query.get('project'));
       case 'GET typical':

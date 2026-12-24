@@ -1,12 +1,12 @@
 /** The page's copy of the library, and what goes between it and cartoons. */
 import { useEffect, useSyncExternalStore } from 'react';
-import { createProject, listLibrary, loadProject, removeProject, saveProject, takeAssets } from '../api';
+import { createProject, listLibrary, loadProject, matchLibrary, removeProject, saveProject, takeAssets } from '../api';
 import type { Element, Project } from '../document/schema';
 import { findElement } from '../elements';
 import type { OpenProject } from '../projectStore';
 import { bringIn, extended, filesOf, guideItem, itemFrom, linkedTo, renewed, withGuide } from './bring';
 import type { Keepable } from '../document/linked';
-import { byWords, type LibraryEntry, markOf } from './items';
+import { byWords, type LibraryEntry, MANY, markOf, together } from './items';
 
 interface Loaded { value?: LibraryEntry[]; error?: string }
 let library: Loaded = {};
@@ -35,7 +35,11 @@ export function useLibrary(): Loaded {
 type Usable = LibraryEntry & { kind: Keepable };
 /** The items that have most to do with some words, the likeliest first. How that is found out is nobody else's business. */
 export async function findMatches<E extends LibraryEntry>(words: string, entries: E[]): Promise<E[]> {
-  return byWords(words, entries);
+  const worded = byWords(words, entries);
+  if ((library.value?.length ?? 0) < MANY || !words.trim()) return worded;
+  // The words are good enough to go on with when the service is not.
+  const ids = await matchLibrary(words, AbortSignal.timeout(30_000)).then((r) => r.ids, () => null);
+  return ids ? together([worded, ids.flatMap((id) => entries.find((e) => e.id === id) ?? [])]) : worded;
 }
 /** Few enough to all go with a request. */
 const MOST_OFFERED = 40;

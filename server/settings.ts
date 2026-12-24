@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { AiState, ConnectionInfo } from '../src/ai/types.ts';
 import { demoChoice } from '../src/ai/choices.ts';
-import { AI_JOBS, aiChoiceSchema } from '../src/document/schema.ts';
+import { AI_JOBS, type AiChoice, aiChoiceSchema } from '../src/document/schema.ts';
 import { HttpError } from './errors.ts';
 import type { Connection, ProviderAdapter } from './providers/types.ts';
 
@@ -21,6 +21,7 @@ const settingsSchema = z.object({
   /** From when all cartoons shared their models. Kept for cartoons that have not been opened since. */
   jobs: z.partialRecord(z.enum(AI_JOBS), aiChoiceSchema),
   lastWriter: aiChoiceSchema.optional(),
+  matcher: aiChoiceSchema.optional(),
 });
 type Settings = z.infer<typeof settingsSchema>;
 
@@ -110,12 +111,13 @@ export class SettingsStore {
   }
 
   async state(): Promise<AiState> {
-    const { connections, jobs, lastWriter } = await this.read();
+    const { connections, jobs, lastWriter, matcher } = await this.read();
     return {
       providers: this.providers.map((p) => p.info).filter((p) => p.id !== DEMO.provider),
       connections: [...connections, DEMO].map((c) => this.forPage(c)),
       jobs: Object.fromEntries(SHARED_JOBS.map((job) => [job, jobs[job] ?? demoChoice(job)])),
       lastWriter,
+      matcher,
     };
   }
 
@@ -162,6 +164,15 @@ export class SettingsStore {
       settings.connections = settings.connections.filter((c) => c.id !== id);
       for (const job of AI_JOBS) if (settings.jobs[job]?.connection === id) delete settings.jobs[job];
       if (settings.lastWriter?.connection === id) delete settings.lastWriter;
+      if (settings.matcher?.connection === id) delete settings.matcher;
+      return {};
+    });
+  }
+
+  /** What the library is searched with by meaning, or null for words only. */
+  chooseMatcher(choice: AiChoice | null): Promise<object> {
+    return this.change((settings) => {
+      if (choice) settings.matcher = choice; else delete settings.matcher;
       return {};
     });
   }

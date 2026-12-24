@@ -96,6 +96,9 @@ export function entryOf(item: Project, updatedAt: string): LibraryEntry | null {
 const tidy = (style: string) => style.toLowerCase().replace(/[\s.,;]+/g, ' ').trim();
 export const sameStyle = (a: { style: string }, b: { style: string }): boolean => tidy(a.style) === tidy(b.style);
 
+/** From this many items on, words alone miss too much and searching by meaning is offered. */
+export const MANY = 200;
+
 // --- Finding by words --------------------------------------------------------
 
 const COMMON = new Set(['the', 'and', 'with', 'from', 'some', 'for', 'that', 'this', 'who', 'are', 'his', 'her', 'its', 'has', 'was', 'very', 'into', 'over', 'out', 'one', 'two']);
@@ -111,6 +114,13 @@ export function byWords<E extends Findable>(words: string, entries: E[]): E[] {
   const worth = new Map(wanted.map((w) => [w, Math.log(1 + entries.length / (1 + known.filter((k) => has(k.name, w) || has(k.rest, w)).length))]));
   return known.map(({ e, name, rest }) => ({ e, score: wanted.reduce((sum, w) => sum + worth.get(w)! * (has(name, w) ? 3 : has(rest, w) ? 1 : 0), 0) }))
     .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).map((x) => x.e);
+}
+
+/** One order out of several, where being near the top of any counts most. */
+export function together<E>(orders: E[][]): E[] {
+  const score = new Map<E, number>();
+  for (const order of orders) order.forEach((e, i) => score.set(e, (score.get(e) ?? 0) + 1 / (60 + i)));
+  return [...score].sort((a, b) => b[1] - a[1]).map(([e]) => e);
 }
 
 /** For a search box: only what has every word, however little of it has been typed. */

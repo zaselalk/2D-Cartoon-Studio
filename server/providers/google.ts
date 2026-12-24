@@ -1,6 +1,7 @@
 /** Google AI Studio: Gemini models through Google's Interactions API. */
 import type { AiKind, ModelInfo, VoiceInfo } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
+import { checked } from './embeddings.ts';
 import { callJson } from './http.ts';
 import { knownGoogle, TOKENS_PER_SECOND } from './knownModels.ts';
 import { asAudio, asImage, wavSeconds } from './media.ts';
@@ -94,6 +95,7 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
   return {
     info: {
       id: 'google',
+      embeds: 'gemini-embedding-2',
       label: 'Google AI Studio',
       about: 'Gemini models straight from Google: writing, voices and pictures. Has a free tier.',
       noSearch: 'Google does not allow what its search finds to be kept and turned into something else, so the studio does not use it.',
@@ -101,6 +103,18 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
         key: 'apiKey', label: 'API key', kind: 'secret', required: true,
         help: 'Create one at aistudio.google.com/apikey. On the free tier, Google may use what you send to improve its products.',
       }],
+    },
+
+    /** Newer models are told what a text is for in the text itself, and older ones in a field. */
+    async embed(connection, { model, texts, query }, signal) {
+      const older = model === 'gemini-embedding-001';
+      const requests = texts.map(({ title, text }) => ({
+        model: `models/${model}`,
+        content: { parts: [{ text: older ? [title, text].filter(Boolean).join('. ') : query ? `task: search result | query: ${text}` : `title: ${title || 'none'} | text: ${text}` }] },
+        ...(older ? { taskType: query ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT' } : {}),
+      }));
+      const data = await callJson({ ...to(connection, `/models/${encodeURIComponent(model)}:batchEmbedContents`, signal), body: { requests } });
+      return charged(count({ input: data?.usageMetadata?.promptTokenCount }), () => ({ vectors: checked(SERVICE, data?.embeddings?.map((x: any) => x?.values), texts.length) }));
     },
 
     async test(connection, signal) {

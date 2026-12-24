@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,6 +17,8 @@ import { UsageLog } from '../server/usage';
 import { AI_JOBS, projectSchema } from '../src/document/schema';
 import { changedPart, newPart } from '../src/document/parts';
 import { starterProject } from '../src/document/templates';
+import { itemFrom } from '../src/library/bring';
+import { MANY, together } from '../src/library/items';
 
 const KEY = 'sk-secret-1234567890';
 
@@ -121,6 +123,97 @@ describe('hearing a voice', () => {
     expect((await hear(choice)).status).toBe(200);
     expect((await send('POST', '/ai/sample', { choice, language: '../x' })).status).toBe(400);
     expect((await hear({ ...choice, connection: 'gone' })).status).toBe(400);
+  });
+});
+
+describe('searching the library by meaning', () => {
+  /** Fills the library without going through the page, which would take a request for each. */
+  const fill = async (things: [name: string, about: string][]) => {
+    const p = starterProject({ name: 'Film', shape: 'vertical', resolution: 1080 });
+    for (const [i, [name, about]] of things.entries()) {
+      const item = itemFrom({ ...p, elements: [...p.elements, { id: 'x', kind: 'thing', name, about, height: 0.5, ratio: 1 }] }, 'x')!;
+      const id = `n${i}-item`;
+      await mkdir(join(root, 'library', id), { recursive: true });
+      await writeFile(join(root, 'library', id, 'project.json'), JSON.stringify({ ...item, id }));
+    }
+  };
+  const many = () => fill([['Bus', 'A red double-decker'], ['Apple', 'A green fruit'], ...Array.from({ length: MANY - 2 }, (_, i): [string, string] => [`Rock ${i}`, 'A grey stone'])]);
+  const choose = (choice: object | null) => send('PUT', '/ai/matcher', { choice });
+  const match = async (words: string) => (await send('POST', '/ai/match', { words })).body.ids as string[] | null;
+  const DEMO = { connection: 'demo', model: 'demo' };
+
+  it('finds what shares no word, and only once it is turned on', async () => {
+    await many();
+    expect(await match('some vehicle')).toBeNull();
+    expect((await choose(DEMO)).status).toBe(200);
+    expect((await send('GET', '/ai')).body.matcher).toEqual(DEMO);
+    const ids = (await match('some vehicle'))!;
+    expect(ids).toHaveLength(MANY);
+    expect(ids[0]).toBe('n0-item');
+    expect((await match('bread and cake'))![0]).toBe('n1-item');
+    await choose(null);
+    expect(await match('some vehicle')).toBeNull();
+    // The file beside the items is not taken for one.
+    expect((await send('GET', '/library')).body).toHaveLength(MANY);
+  }, 30_000);
+
+  it('leaves a small library to words', async () => {
+    await fill([['Bus', 'Red']]);
+    await choose(DEMO);
+    expect(await match('vehicle')).toBeNull();
+  });
+
+  it('asks about each item once, and again only when it says something else', async () => {
+    await fill([['Bus', 'Red'], ['Apple', 'Green']]);
+    answer = withModels((r) => ({ body: { data: r.body.input.map((_: string, index: number) => ({ index, embedding: [index + 1, 1] })).reverse(), usage: { prompt_tokens: 9 } } }));
+    const choice = { connection: await compatible(), model: 'near' };
+    const read = () => seen.filter((r) => r.path === '/v1/embeddings').map((r) => r.body.input);
+    await choose(choice);
+    expect(read()).toHaveLength(1);
+    expect([...read()[0]].sort()).toEqual(['Apple. Green', 'Bus. Red']);
+    await choose(choice);
+    expect(read()).toHaveLength(1);
+    const item = (await send('GET', '/projects/n0-item')).body;
+    await send('PUT', '/projects/n0-item', { ...item, elements: item.elements.map((e: any) => (e.name === 'Bus' ? { ...e, about: 'Blue' } : e)) });
+    await choose(choice);
+    expect(read()[1]).toEqual(['Bus. Blue']);
+    // Another model has numbers of its own.
+    await choose({ ...choice, model: 'other' });
+    expect(read()[2]).toHaveLength(2);
+    expect((await send('GET', '/ai/usage')).body).toHaveLength(3);
+    expect((await send('GET', '/ai/usage')).body[0]).toMatchObject({ job: 'library', model: 'near', used: { input: 9 } });
+    await send('DELETE', `/ai/connections/${choice.connection}`);
+    expect((await send('GET', '/ai')).body.matcher).toBeUndefined();
+  });
+
+  it('stays off when the service does not give something usable for every item', async () => {
+    await fill([['Bus', 'Red'], ['Apple', 'Green']]);
+    const choice = { connection: await compatible(), model: 'near' };
+    for (const data of [undefined, [], [{ index: 0, embedding: [1, 2] }], [{ embedding: [1, 2] }, { embedding: [1] }], [{ embedding: ['a'] }, { embedding: [2] }]]) {
+      answer = withModels(() => ({ body: { data } }));
+      const { status, body } = await choose(choice);
+      expect(status).toBe(502);
+      expect(body.error).toMatch(/cannot be used for searching/);
+    }
+    expect((await send('GET', '/ai')).body.matcher).toBeUndefined();
+  });
+
+  it('tells Google what each text is for', async () => {
+    await fill([['Bus', 'Red']]);
+    answer = withModels((r) => ({ body: { embeddings: r.body.requests.map(() => ({ values: [3, 4] })), usageMetadata: { promptTokenCount: 5 } } }));
+    const connection = await connect('google');
+    await choose({ connection, model: 'gemini-embedding-2' });
+    await choose({ connection, model: 'gemini-embedding-001' });
+    const [newer, older] = seen.filter((r) => r.method === 'POST');
+    expect(newer.path).toBe('/models/gemini-embedding-2:batchEmbedContents');
+    expect(newer.googleKey).toBe(KEY);
+    expect(newer.body.requests).toEqual([{ model: 'models/gemini-embedding-2', content: { parts: [{ text: 'title: Bus | text: Red' }] } }]);
+    expect(older.body.requests).toEqual([{ model: 'models/gemini-embedding-001', content: { parts: [{ text: 'Bus. Red' }] }, taskType: 'RETRIEVAL_DOCUMENT' }]);
+  });
+
+  it('puts what both words and meaning find first', () => {
+    expect(together([['a', 'b'], ['c', 'b', 'a']])).toEqual(['a', 'b', 'c']);
+    expect(together([[], ['c', 'b']])).toEqual(['c', 'b']);
   });
 });
 

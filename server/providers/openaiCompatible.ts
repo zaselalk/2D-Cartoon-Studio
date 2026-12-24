@@ -1,6 +1,7 @@
 import type { ModelInfo } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
 import { chatBody, readChat } from './chat.ts';
+import { embedBody, readEmbeddings } from './embeddings.ts';
 import { call, callJson } from './http.ts';
 import { asAudio, asImage } from './media.ts';
 import type { Connection, ProviderAdapter } from './types.ts';
@@ -17,6 +18,7 @@ function sizeFor(aspectRatio: string): string {
 
 export const openAiCompatible: ProviderAdapter = {
   info: {
+    embeds: 'text-embedding-3-small',
     id: 'openai-compatible',
     label: 'OpenAI-compatible',
     about: 'OpenAI itself, or any service or program that works the same way, including ones on this computer.',
@@ -55,6 +57,10 @@ export const openAiCompatible: ProviderAdapter = {
   async generateText(connection, request, signal) {
     // Models on a home computer can be slow to load and to answer.
     return readChat(connection.label, await callJson({ ...to(connection, '/chat/completions', signal), body: chatBody(request), timeoutMs: 600_000 }));
+  },
+
+  async embed(connection, request, signal) {
+    return readEmbeddings(connection.label, await callJson({ ...to(connection, '/embeddings', signal), body: embedBody(request) }), request.texts.length);
   },
 
   async generateSpeech(connection, { model, voice, text }, signal) {

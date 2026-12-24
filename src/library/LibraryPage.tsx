@@ -5,6 +5,7 @@ import { Dialog } from '../Dialog';
 import { Icon } from '../Icon';
 import type { LibraryEntry } from './items';
 import { ItemCard, usePosters, useSearch } from './ItemCard';
+import { Meaning } from './Meaning';
 import { extendItem, refreshLibrary, sendTo, useLibrary } from './store';
 
 /** Everything that was saved to be used again. */
@@ -43,6 +44,7 @@ export function LibraryPage({ onBack, onOpen, onCartoon }: { onBack: () => void;
       ) : (
         <>
           {fields}
+          <Meaning count={value.length} />
           <ul className="items">
             {found.map((e) => (
               <ItemCard key={e.id} entry={e} title={`Customize ${e.name}`} onClick={() => onOpen(e.id)}>

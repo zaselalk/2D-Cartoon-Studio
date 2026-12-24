@@ -1,11 +1,14 @@
 /** Works offline and costs nothing: stand-in answers for trying the studio and for tests. */
 import { crc32, deflateSync } from 'node:zlib';
 import type { WordTime } from '../../src/ai/types.ts';
+import { stemsOf } from '../../src/library/items.ts';
 import { INPUT_MARK } from '../ask.ts';
 import { demoThing } from './demoPictures.ts';
 import { demoStory, FOUND } from './demoStory.ts';
 import { wavFromPcm } from './media.ts';
 import type { ProviderAdapter } from './types.ts';
+
+const RELATED = ['vehicle car bus truck van train', 'doctor nurse hospital medicine clinic', 'king queen crown royal palace throne', 'food fruit bread cake sugar soda', 'animal cat dog lion bird elephant'].map(stemsOf);
 
 /** The simplest value a JSON schema allows, or its own example if it has one. */
 export function sampleOf(schema: any): unknown {
@@ -112,6 +115,19 @@ export const demo: ProviderAdapter = {
     const material = messages.find((m) => m.role === 'user')?.content.split(INPUT_MARK)[1];
     return { text: JSON.stringify((material && demoStory(schema.name, JSON.parse(material))) ?? sampleOf(schema.schema)), used: { usd: 0 } };
   },
+  /** Knows words, and a few that belong together. */
+  embed: async (_connection, { texts }) => ({
+    used: { usd: 0 },
+    vectors: texts.map(({ title = '', text }) => {
+      const vector = Array.from({ length: 256 }, () => 0);
+      for (const w of stemsOf(`${title} ${text}`)) {
+        vector[crc32(w) % 248] += 1;
+        const group = RELATED.findIndex((g) => g.includes(w));
+        if (group >= 0) vector[248 + group] += 1;
+      }
+      return vector;
+    }),
+  }),
   search: async () => ({ ...FOUND, used: { usd: 0 } }),
   generateSpeech: async (_connection, { text, voice }) => ({ ...mumble(text, voice ?? 'middle'), type: 'audio/wav', used: { usd: 0 } }),
   generateImage: async (_connection, { prompt, aspectRatio }) => ({ image: demoThing(prompt) ?? hills(prompt, aspectRatio), type: 'image/png', used: { usd: 0 } }),

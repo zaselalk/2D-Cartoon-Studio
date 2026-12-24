@@ -9,7 +9,7 @@ import { newDrawing } from '../src/document/drawing.ts';
 import { askDrawing } from './drawings.ts';
 import { HttpError, ProviderError } from './errors.ts';
 import type { ProjectStore } from './projects.ts';
-import type { Connection, ImageRequest, TextRequest } from './providers/types.ts';
+import type { Connection, EmbedRequest, ImageRequest, TextRequest } from './providers/types.ts';
 import type { SettingsStore } from './settings.ts';
 import type { UsageLog } from './usage.ts';
 
@@ -44,7 +44,7 @@ const add = (a: Price, b: Price): Price => {
 };
 
 /** What a request is for, as the record of usage tells it. */
-export interface Purpose { job: AiJob; project?: UsageEntry['project']; /** Drawings asked for at once, when there are several. A part is drawn from two sides. */ made?: number }
+export interface Purpose { job: AiJob | 'library'; project?: UsageEntry['project']; /** Drawings asked for at once, when there are several. A part is drawn from two sides. */ made?: number }
 
 /** Models like to wrap JSON in a code block or a sentence. */
 function jsonIn(text: string): unknown {
@@ -176,6 +176,14 @@ export class Ai {
     const { price, text, sources } = await this.metered(opened, choice.model, purpose, signal, () =>
       adapter.search!(connection, { model: choice.model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }, signal));
     return { value: { text: text.slice(0, 60_000), sources }, ...price };
+  }
+
+  /** Numbers to compare texts by. */
+  async embed({ connection: id, model }: AiChoice, texts: EmbedRequest['texts'], query: boolean, signal: AbortSignal): Promise<number[][]> {
+    const connection = await this.settings.connection(id);
+    const adapter = this.settings.adapter(connection.provider);
+    if (!adapter.embed) throw new HttpError(400, `${connection.label} cannot search by meaning.`);
+    return (await this.metered({ connection }, model, { job: 'library' }, signal, () => adapter.embed!(connection, { model, texts, query }, signal))).vectors;
   }
 
   /** Carries out one job. With a project, sound and pictures are saved to it before anything else can go wrong. */

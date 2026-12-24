@@ -19,6 +19,8 @@ export interface ProviderInfo {
   label: string;
   about: string;
   fields: ConfigField[];
+  /** Its usual model for comparing texts by meaning, if it has any. */
+  embeds?: string;
   /** Whether it can search the web for the studio. */
   searches?: boolean;
   /** Why not, if there is more to say than that the studio does not support it. */
@@ -105,6 +107,8 @@ export interface AiState {
   jobs: Partial<Record<AiJob, AiChoice>>;
   /** The writer chosen last, to start the next cartoon with. */
   lastWriter?: AiChoice;
+  /** What a large library is searched with by meaning, once that is turned on. */
+  matcher?: AiChoice;
 }
 
 export interface WordTime { text: string; start: number; end: number }

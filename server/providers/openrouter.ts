@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { ModelInfo, Scores } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
 import { chatBody, chatUsed, readChat } from './chat.ts';
+import { embedBody, readEmbeddings } from './embeddings.ts';
 import { call, callJson } from './http.ts';
 import { STUDIO_VOICES } from './google.ts';
 import { knownGoogle } from './knownModels.ts';
@@ -69,6 +70,7 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
   return {
     info: {
       id: 'openrouter',
+      embeds: 'openai/text-embedding-3-small',
       label: 'OpenRouter',
       about: 'One key for hundreds of models from many companies: writing, voices and pictures.',
       searches: true,
@@ -145,6 +147,10 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
           ends: about.get(m.id)?.expiration_date ?? undefined,
         };
       }));
+    },
+
+    async embed(connection, request, signal) {
+      return readEmbeddings(SERVICE, await callJson({ ...to(connection, '/embeddings', signal), body: embedBody(request) }), request.texts.length);
     },
 
     async generateText(connection, request, signal) {

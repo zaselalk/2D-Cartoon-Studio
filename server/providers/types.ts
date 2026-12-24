@@ -36,6 +36,10 @@ export interface ImageRequest {
   transparent?: boolean;
   info?: ModelInfo;
 }
+/** Texts to be compared by what they mean. `query` is set for what is looked for, and left out for what is looked through. */
+export interface EmbedRequest { model: string; texts: { title?: string; text: string }[]; query?: boolean }
+export interface EmbedResult { vectors: number[][]; used: Used }
+
 export interface ImageResult { image: Buffer; type: string; used: Used }
 
 /**
@@ -51,5 +55,7 @@ export interface ProviderAdapter {
   /** Answers after searching the web, with the pages it cites. Only for services whose terms let the studio keep what was found. */
   search?(connection: Connection, request: TextRequest, signal: AbortSignal): Promise<Findings & { used: Used }>;
   generateSpeech(connection: Connection, request: SpeechRequest, signal: AbortSignal): Promise<SpeechResult>;
+  /** Numbers for each text, close together when they mean similar things. */
+  embed?(connection: Connection, request: EmbedRequest, signal: AbortSignal): Promise<EmbedResult>;
   generateImage(connection: Connection, request: ImageRequest, signal: AbortSignal): Promise<ImageResult>;
 }
