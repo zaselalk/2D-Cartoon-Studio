@@ -44,7 +44,7 @@ const add = (a: Price, b: Price): Price => {
 };
 
 /** What a request is for, as the record of usage tells it. */
-export interface Purpose { job: AiJob; project?: UsageEntry['project']; /** Things asked for at once, when there are several. */ made?: number }
+export interface Purpose { job: AiJob; project?: UsageEntry['project']; /** Drawings asked for at once, when there are several. A part is drawn from two sides. */ made?: number }
 
 /** Models like to wrap JSON in a code block or a sentence. */
 function jsonIn(text: string): unknown {

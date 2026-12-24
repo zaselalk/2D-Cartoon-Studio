@@ -1,8 +1,9 @@
 /** People: they stand, walk, gesture, feel and speak. */
 import { lineVersion, type PlacedClip } from '../document/layout.ts';
-import { type Character, type ClipOf, type Expression, EXPRESSIONS, type MouthShape, type Placed } from '../document/schema.ts';
+import { type Character, type ClipOf, type Expression, EXPRESSIONS, type Facing, type MouthShape, type Placed } from '../document/schema.ts';
 import type { Kind, PoseContext } from './types.ts';
-import { clamp, envelope, lerp, noise, ramp, seedOf } from './world.ts';
+import { PART_SLOTS } from '../document/parts.ts';
+import { clamp, envelope, lerp, noise, ramp, seedOf, WORLD_CENTER } from './world.ts';
 
 const ACTION_WORDS: Record<ClipOf<'action'>['action'], string> = {
   walkTo: 'walk', turn: 'turn round', wave: 'wave', point: 'point', nod: 'nod', shakeHead: 'shake their head', jump: 'jump', cheer: 'cheer', think: 'think with a hand on the chin',
@@ -37,6 +38,8 @@ export interface CharacterPose {
   /** Height above the ground, for jumps. */
   air: number;
   facing: 1 | -1;
+  /** Looks at us, with how far the head is nodded and turned, from -1 to 1. Without it, they are seen from the side. */
+  front?: { nod: number; shake: number };
   scale: number;
   bob: number;
   lean: number;
@@ -100,6 +103,8 @@ function legPose(travelled: number, near: boolean, bob: number, settle: number):
 interface Travel {
   x: number;
   facing: 1 | -1;
+  /** Looks at us, unless they are walking. */
+  front: boolean;
   /** Ground covered by the current or latest walk, in the character's own units. */
   travelled: number;
   /** 1 while striding, 0 while standing. */
@@ -108,11 +113,19 @@ interface Travel {
 
 function travel(start: Placed, scale: number, clips: PlacedClip<ClipOf<'action'>>[], t: number): Travel {
   const moves = clips.filter(({ clip }) => clip.action === 'walkTo' || clip.action === 'turn');
-  const state: Travel = { x: start.x, facing: start.facing === 'right' ? 1 : -1, travelled: 0, walking: 0 };
+  const state: Travel = { x: start.x, facing: 1, front: false, travelled: 0, walking: 0 };
+  const face = (to: Facing) => {
+    state.front = to === 'viewer';
+    // Whoever cannot look at us looks towards the middle instead.
+    state.facing = to === 'viewer' ? (state.x > WORLD_CENTER.x ? -1 : 1) : to === 'right' ? 1 : -1;
+  };
+  face(start.facing);
+  let wanted = state.front;
   moves.forEach(({ clip, start: from, duration, end }, i) => {
     if (t < from) return;
     if (clip.action === 'turn') {
-      if (clip.facing) state.facing = clip.facing === 'right' ? 1 : -1;
+      if (clip.facing) face(clip.facing);
+      wanted = state.front;
       return;
     }
     const distance = (clip.toX ?? state.x) - state.x;
@@ -123,6 +136,8 @@ function travel(start: Placed, scale: number, clips: PlacedClip<ClipOf<'action'>
     state.facing = distance > 0 ? 1 : -1;
     state.x += distance * done;
     state.travelled = Math.abs(distance * done) / scale;
+    // Legs only walk sideways. Once there, they look at us again.
+    state.front = wanted && t >= until + 0.2;
     state.walking = ramp(t, from, from + 0.3) * (1 - ramp(t, until - 0.3, until + 0.25));
   });
   return state;
@@ -177,11 +192,14 @@ function facePose(clips: PlacedClip[], t: number, seed: number, language: string
 
 // --- Character ---------------------------------------------------------------
 
+/** Whether everything they wear is drawn from the front too. */
+export const canFaceUs = ({ parts }: Pick<Character, 'parts'>) => PART_SLOTS.every((slot) => !parts?.[slot] || !!parts[slot].front);
+
 function characterPose(character: Character, { placed: start, clips: mine, t, language }: PoseContext): CharacterPose {
   const actions = mine.filter((c): c is PlacedClip<ClipOf<'action'>> => c.clip.type === 'action');
   const seed = seedOf(character.id);
   const scale = character.look.height;
-  const { x, facing, travelled, walking } = travel(start, scale, actions, t);
+  const { x, facing, front, travelled, walking } = travel(start, scale, actions, t);
 
   const phase = travelled / STRIDE;
   const breath = Math.sin(t * 2.4 + seed) * 1.5;
@@ -190,6 +208,8 @@ function characterPose(character: Character, { placed: start, clips: mine, t, la
   let lean = 0.05 * walking;
   let head = 0.03 * Math.sin(phase * Math.PI * 4) * walking;
   let air = 0;
+  let nod = 0;
+  let shake = 0;
   const swing = Math.cos(phase * Math.PI * 2) * 0.55 * walking;
   const nearArm: ArmPose = { upper: swing + 0.06, fore: -0.25 - Math.abs(swing) * 0.4 };
   const farArm: ArmPose = { upper: -swing - 0.06, fore: -0.25 - Math.abs(swing) * 0.4 };
@@ -225,9 +245,11 @@ function characterPose(character: Character, { placed: start, clips: mine, t, la
         lean += 0.04 * k;
         break;
       case 'nod':
+        nod = (0.4 + Math.sin(u * Math.PI * 4) * 0.6) * k;
         head += (0.06 + Math.sin(u * Math.PI * 4) * 0.1) * k;
         break;
       case 'shakeHead':
+        shake = Math.sin(u * Math.PI * 5) * k;
         head += Math.sin(u * Math.PI * 5) * 0.11 * k;
         break;
       case 'cheer': {
@@ -258,8 +280,11 @@ function characterPose(character: Character, { placed: start, clips: mine, t, la
     }
   }
 
+  const looksAtUs = front && canFaceUs(character);
+  // From the front a nod and a shake move the face, where from the side they turn the head.
+  if (looksAtUs) head -= nod * 0.16 + shake * 0.11;
   return {
-    kind: 'character', id: character.id, layer: 'cast', x, air, facing, scale, bob, lean, head,
+    kind: 'character', id: character.id, layer: 'cast', x, air, facing, ...(looksAtUs ? { front: { nod, shake } } : {}), scale, bob, lean, head,
     face: facePose(mine, t, seed, language),
     nearLeg: legPose(travelled, true, bob, 1 - walking),
     farLeg: legPose(travelled, false, bob, 1 - walking),
@@ -273,5 +298,5 @@ export const character: Kind<'character'> = {
   can: { speak: true, act: true, feel: true },
   staged: true,
   pose: characterPose,
-  told: `People: simple 2D puppets seen from the side, standing on flat ground. All they can do: ${Object.values(ACTION_WORDS).join(', ')}. Their faces can be ${EXPRESSIONS.join(', ')}. Mouths move by themselves while they speak. They cannot hold or touch things, sit, lie down, fight, or change clothes.`,
+  told: `People: simple 2D puppets standing on flat ground, seen from the side, or from the front when they look at us ("viewer"). They always walk sideways. All they can do: ${Object.values(ACTION_WORDS).join(', ')}. Their faces can be ${EXPRESSIONS.join(', ')}. Mouths move by themselves while they speak. They cannot hold or touch things, sit, lie down, fight, or change clothes.`,
 };

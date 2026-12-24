@@ -19,7 +19,7 @@ import type { Commands } from './commands';
 import { sceneActions } from './elementActions';
 import { ElementSettings } from './ElementSettings';
 import { Choice, Field, FileButton, NumberField, Slider, Toggle } from './fields';
-import { ACTION_LABELS, CAPTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
+import { ACTION_LABELS, CAPTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, FACING_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
 import { withAction } from './newClips';
 import { Panel, Section } from './Panel';
 import type { Selection } from './selection';
@@ -235,7 +235,7 @@ function ActionSettings({ open, project, scene, clip, start }: {
         <Slider label="Walks to" value={clip.toX ?? 960} min={min} max={max} step={5} onChange={(toX) => patch({ toX }, `${clip.id}-x`)} />
       )}
       {clip.action === 'turn' && (
-        <Choice label="Turns to face" value={clip.facing ?? 'left'} options={{ left: 'Left', right: 'Right' }} onChange={(facing) => patch({ facing })} />
+        <Choice label="Turns to face" value={clip.facing ?? 'left'} options={FACING_LABELS} onChange={(facing) => patch({ facing })} />
       )}
     </>
   );

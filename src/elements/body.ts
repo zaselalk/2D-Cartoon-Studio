@@ -15,3 +15,5 @@ export const EYE_Y = -82;
 export const BROW_Y = -106;
 export const MOUTH = { x: 32, y: -48 };
 export const EAR = { x: -34, y: -70, r: 13 };
+/** The face of someone who looks at us. */
+export const FRONT = { eyes: [-22, 22], mouth: { x: 0, y: -45 }, ear: { x: 66, y: -70, r: 13 } };

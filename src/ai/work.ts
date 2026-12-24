@@ -3,14 +3,14 @@ import { askStory, assetUrl, runAi, uploadAsset } from '../api';
 import { changedDrawing, type Checked, type Drawing, newDrawing } from '../document/drawing';
 import { findScene, keepDrawing, setPart, versionOf } from '../document/edit';
 import { applyGuide, describeForGuide, viewOfThing } from '../document/guide';
-import { changedPart, type CheckedPart, newPart, type Part, type PartSlot } from '../document/parts';
+import { changedPart, type CheckedPart, newPart, type Part, type PartSlot, withFront } from '../document/parts';
 import { factsFrom, usedFacts } from '../document/facts';
 import { findElement, isSpeaker, nameOf } from '../elements';
 import { cutOut, type Pixels, plainColorFor } from '../elements/cutout';
 import { looksAlike, TINY } from '../elements/likeness';
 import type { AiChoice, AiJob, Asset, ElementOf, Project, ScriptItem } from '../document/schema';
 import {
-  applyAdditions, applyItems, applyScene, applyScript, applyShowing, applyStoryboard, describeForAdditions, describeForShowing, describeScene, labelsOf, plainScript, setStory,
+  applyAdditions, applyItems, applyScene, applyScript, applyShowing, applyStoryboard, describeForAdditions, describeForShowing, describeScene, hostOf, labelsOf, plainScript, setStory,
 } from '../document/storyboard';
 import {
   applyTranslation, artToMake, backgroundPrompt, clothesOf, clothesToDraw, contextOf, isMade, linesToTranslate, linesToVoice, originalLanguage, paintingNear, picturePrompt, placesOf, setArt,
@@ -96,7 +96,7 @@ export const makeStoryboard = (open: OpenProject, note = '') => tasksOf(open).ru
   const p = now(open);
   const choice = choiceFor(p, 'director');
   const asked = p.story!.script!;
-  const { value } = await askStory(p.id, 'storyboard', choice, { ...plainScript(asked), shape: p.shape, note }, signal);
+  const { value } = await askStory(p.id, 'storyboard', choice, { ...plainScript(asked), shape: p.shape, note, host: hostOf(asked)?.name ?? null }, signal);
   // The directions go by line number, so they belong to the script as it was when asked.
   apply(open, signal, (x) => applyStoryboard({ ...x, story: { ...x.story!, script: asked } }, value));
 });
@@ -156,6 +156,7 @@ export const changeDrawing = (open: OpenProject, elementId: string, change: stri
 /** Which of a character's parts a drawing is for. Part of the names of its task and its proposal. */
 export const partKey = (elementId: string, slot: PartSlot) => `${elementId}/${slot}`;
 
+const partOf = (p: Project, elementId: string, slot: PartSlot) => { const e = findElement(p, elementId); return e?.kind === 'character' ? e.parts?.[slot] : undefined; };
 const wornBy = (p: Project, elementId: string, slot: PartSlot, words: string) => {
   const e = findElement(p, elementId);
   return e?.kind === 'character' ? { part: e.parts?.[slot], material: { slot, words, character: { name: e.name, about: (e.about ?? '').slice(0, 2000) }, ...sharedArt(p) } } : null;
@@ -209,7 +210,9 @@ export const translate = (open: OpenProject, to: string) => tasksOf(open).run(tr
 
 /** `wish` says what to do differently from the one there is. */
 export type Item = { kind: 'voice'; sceneId: string; clipId: string } | { kind: 'picture'; placeId: string; wish?: string } | { kind: 'element'; elementId: string; wish?: string }
-  | { kind: 'clothes'; elementId: string; slot: 'hat' | 'top' };
+  | { kind: 'clothes'; elementId: string; slot: 'hat' | 'top' }
+  /** The view from the front of something worn that is only drawn from the side. */
+  | { kind: 'front'; elementId: string; slot: PartSlot };
 
 /** Everything still missing, in the language being worked on. */
 export const missingItems = (p: Project): Item[] => [
@@ -226,17 +229,18 @@ export function isStillThere(p: Project, item: Item, language: string): boolean 
     return clip?.type === 'dialogue' && !!clip.versions[language]?.text.trim();
   }
   if (item.kind === 'clothes') return clothesOf(p).some((c) => c.character.id === item.elementId && c.slot === item.slot && c.words.trim());
+  if (item.kind === 'front') return !!partOf(p, item.elementId, item.slot);
   return !!findElement(p, item.kind === 'picture' ? item.placeId : item.elementId);
 }
 
 const voiceKey = (sceneId: string, clipId: string) => `${sceneId}/${clipId}`;
 export const itemKey = (item: Item) => (item.kind === 'voice' ? voiceKey(item.sceneId, item.clipId) : item.kind === 'picture' ? `place/${item.placeId}`
-  : item.kind === 'clothes' ? `clothes/${partKey(item.elementId, item.slot)}` : `element/${item.elementId}`);
+  : item.kind === 'clothes' || item.kind === 'front' ? `${item.kind}/${partKey(item.elementId, item.slot)}` : `element/${item.elementId}`);
 
 export function jobOfItem(p: Project, item: Item): AiJob {
   if (item.kind === 'voice') return 'voice';
   if (item.kind === 'picture') return 'background';
-  if (item.kind === 'clothes') return 'drawer';
+  if (item.kind === 'clothes' || item.kind === 'front') return 'drawer';
   const e = findElement(p, item.elementId);
   return e?.kind === 'thing' && artOf(p, e) === 'drawn' ? 'drawer' : 'illustrator';
 }
@@ -383,6 +387,21 @@ async function makeClothes(open: OpenProject, { elementId, slot }: Extract<Item,
   apply(open, signal, (x) => setPart(x, elementId, slot, made.part), merge);
 }
 
+async function makeFront(open: OpenProject, { elementId, slot }: Extract<Item, { kind: 'front' }>, merge: string, signal: AbortSignal) {
+  const p = now(open);
+  const part = partOf(p, elementId, slot);
+  if (!part) return;
+  const { material } = wornBy(p, elementId, slot, part.about || slot)!;
+  const { value } = await askStory(p.id, 'front', choiceFor(p, 'drawer'), { ...material, part }, signal);
+  const made = withFront(slot, part, value);
+  if ('problems' in made) throw new Error('The drawing that came back could not be used. Try again.');
+  apply(open, signal, (x) => {
+    // It goes with the side it was drawn for. Another one may have been put on meanwhile.
+    if (JSON.stringify(partOf(x, elementId, slot)?.drawing) !== JSON.stringify(part.drawing)) return x;
+    return setPart(x, elementId, slot, made.part);
+  }, merge);
+}
+
 /** Draws or paints a thing, or paints a full-screen picture. */
 async function makeElement(open: OpenProject, item: Extract<Item, { kind: 'element' }>, merge: string, signal: AbortSignal) {
   const p = now(open);
@@ -411,6 +430,7 @@ export async function makeItem(open: OpenProject, item: Item, language: string, 
   if (item.kind === 'voice') await makeVoice(open, item, language, merge, signal);
   else if (item.kind === 'picture') await makePicture(open, item, merge, signal);
   else if (item.kind === 'clothes') await makeClothes(open, item, merge, signal);
+  else if (item.kind === 'front') await makeFront(open, item, merge, signal);
   else await makeElement(open, item, merge, signal);
 }
 

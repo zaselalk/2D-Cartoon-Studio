@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 import { drawingReply, drawingSchema, type DrawingReply, type RedrawingReply } from '../document/drawing.ts';
-import { PART_SLOTS, type PartReply, partSchema, type RepartReply } from '../document/parts.ts';
-import { ACTIONS, BACKGROUNDS, BUILDS, EFFECTS, EXPRESSIONS, HAIR_STYLES, PICTURE_MOTIONS, PLACE_VIEWS, SHOTS, TELLINGS, TEXT_POSITIONS, TEXT_STYLES, THING_VIEWS } from '../document/schema.ts';
+import { type FrontReply, PART_SLOTS, type PartReply, partSchema, type RepartReply } from '../document/parts.ts';
+import { ACTIONS, BACKGROUNDS, BUILDS, EFFECTS, EXPRESSIONS, FACINGS, HAIR_STYLES, PICTURE_MOTIONS, PLACE_VIEWS, SHOTS, TELLINGS, TEXT_POSITIONS, TEXT_STYLES, THING_VIEWS } from '../document/schema.ts';
 
 /** Things drawn in one request. With more of them each gets less care. */
 export const MOST_AT_ONCE = 4;
@@ -15,7 +15,8 @@ export type Place = (typeof PLACES)[number];
 
 const text = z.string().trim().min(1);
 const color = z.string().describe('Hex colour such as #e8543f');
-const facing = z.enum(['left', 'right']);
+const side = z.enum(['left', 'right']);
+const facing = z.enum(FACINGS).describe('viewer looks at us');
 
 const height = z.number().describe('How tall it looks compared with an adult, who is 1');
 
@@ -123,7 +124,7 @@ const show = z.object({
   enter: z.enum(EFFECTS),
   exit: z.enum(EFFECTS),
   place: z.enum(PLACES).nullable().describe('Only for a thing'),
-  facing: facing.nullable().describe('Only for a thing'),
+  facing: side.nullable().describe('Only for a thing'),
   lift: z.number().nullable().describe('Only for a thing: how far above the ground, in heights of an adult. Usually 0'),
   size: z.number().nullable().describe('Only for a thing: 1 is its usual size'),
   front: z.boolean().nullable().describe('For a thing: in front of the people. For a picture: true hides the scene, false puts it behind the people'),
@@ -203,7 +204,7 @@ export const sceneReply = z.object({
   transition: z.enum(['cut', 'fade']),
   cast: z.array(z.object({ character: text, x: z.number(), facing })).describe('People'),
   items: z.array(z.object({
-    item: text, x: z.number(), y: z.number().describe('Height above the ground'), size: z.number(), facing, front: z.boolean(),
+    item: text, x: z.number(), y: z.number().describe('Height above the ground'), size: z.number(), facing: side, front: z.boolean(),
   })).describe('Things, pictures and text in this scene. Only things have a place and size'),
   clips: z.array(z.object({
     id: z.string().describe('Keep the id of a clip that stays; give new clips a new one'),
@@ -310,7 +311,8 @@ export const storyInputs = {
     places: z.array(z.object({ name: short, description: short, pieces: z.array(short) })),
     items: z.array(z.object({ kind: z.enum(['thing', 'picture', 'text']), name: short, description: short })), lines: z.array(short),
   }),
-  storyboard: plainScript.extend({ shape, note: short }),
+  /** The host is the one who explains it all to us. */
+  storyboard: plainScript.extend({ shape, note: short, host: maybe }),
   additions: z.object({
     shape, items: z.array(plainItem).min(1),
     scenes: z.array(staged.extend({ lines: z.array(spoken) })),
@@ -327,6 +329,8 @@ export const storyInputs = {
   drawings: z.object({ things: z.array(toDraw).min(1).max(MOST_AT_ONCE), ...together }),
   redrawing: drawn.extend({ change: z.string().trim().min(1, 'Say what to change.').max(2000), drawing: drawingSchema }),
   part: worn,
+  /** The same as an existing one, seen from the front. */
+  front: worn.extend({ part: partSchema }),
   repart: worn.extend({ change: z.string().trim().min(1, 'Say what to change.').max(2000), part: partSchema }),
 };
 export type StoryTask = keyof typeof storyInputs;
@@ -347,5 +351,6 @@ export interface StoryReply {
   drawings: DrawingsReply;
   redrawing: RedrawingReply;
   part: PartReply;
+  front: FrontReply;
   repart: RepartReply;
 }

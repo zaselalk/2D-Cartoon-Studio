@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import type { BackgroundName } from './document/schema';
-import { OUTLINE } from './elements/puppet';
+import { OUTLINE } from './elements/limbs';
 import { type CameraPose, GROUND, WORLD_CENTER } from './elements/world';
 
 /** A painted place. `update` shifts its distant layers with the camera, which reads as depth. */

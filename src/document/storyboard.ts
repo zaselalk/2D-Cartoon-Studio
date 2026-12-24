@@ -170,6 +170,10 @@ export const plainItem = (x: ScriptItem, sceneIds: string[], facts: number[] = [
   ...(x.view ? { view: x.view } : {}), ...(x.why ? { why: x.why } : {}),
 });
 
+/** Who explains it all to us, if anyone does. */
+export const hostOf = ({ telling, narrator, characters }: Script) =>
+  (!narrator && (telling === 'hosted' || (telling === undefined && characters.length === 1)) ? characters[0] : undefined);
+
 /** Lines left empty in the script are not staged. */
 export const spokenLines = (scene: Script['scenes'][number]) => scene.lines.filter((l) => l.text.trim());
 
@@ -388,7 +392,7 @@ function stageScene(
   }
   // Whoever speaks has to be there, whether or not the director thought of them. A narrator never is.
   for (const { elementId } of lines) {
-    if (isCharacter(elementId) && !cast.some((c) => c.elementId === elementId)) cast.push({ elementId, x: placeToX(p.shape, 'center'), facing: 'left' });
+    if (isCharacter(elementId) && !cast.some((c) => c.elementId === elementId)) cast.push({ elementId, x: placeToX(p.shape, 'center'), facing: hostOf(script)?.id === elementId ? 'viewer' : 'left' });
   }
   const present = (id: string | undefined): id is string => cast.some((c) => c.elementId === id);
   const usesWings = reply.cast.some((c) => isOff(c.place)) || reply.actions.some((a) => a.action === 'walkTo' && isOff(a.to));
@@ -694,7 +698,7 @@ export function describeScene(p: Project, scene: Scene): SceneReply {
     items: scene.placed.flatMap((c) => {
       const item = name(c.elementId);
       const front = findElement(p, c.elementId)?.kind === 'picture' ? c.layer !== 'behind' : c.layer === 'front';
-      return item === null || isPerson(c.elementId) ? [] : [{ item, x: c.x, y: c.y ?? 0, size: c.scale ?? 1, facing: c.facing, front }];
+      return item === null || isPerson(c.elementId) ? [] : [{ item, x: c.x, y: c.y ?? 0, size: c.scale ?? 1, facing: c.facing === 'left' ? 'left' : 'right', front }];
     }),
     clips: scene.clips.flatMap((clip): SceneReply['clips'] => {
       if (clip.type === 'sound') return [];

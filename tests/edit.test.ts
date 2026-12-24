@@ -211,14 +211,14 @@ describe('elements in a scene', () => {
 
   it('turns someone round from the start, or after they have walked', () => {
     const start = base.scenes[1].placed.find((c) => c.elementId === max)!.facing;
-    const turned = edit.turnRound(base, s1, max, 0, start);
+    const turned = edit.turnTo(base, s1, max, 0, start === 'left' ? 'right' : 'left');
     expect(turned.scenes[1].placed.find((c) => c.elementId === max)!.facing).not.toBe(start);
     const walk = placed(base, 'walk-in');
-    const after = edit.turnRound(base, s0, max, walk.start + 0.1, 'right', 'round');
+    const after = edit.turnTo(base, s0, max, walk.start + 0.1, 'left', 'round');
     expect(placed(after, 'round').start).toBeCloseTo(walk.end, 2);
     expect(edit.findClip(after, s0, 'round')).toMatchObject({ action: 'turn', facing: 'left' });
     // Doing it again turns them back instead of adding another turn.
-    const back = edit.turnRound(after, s0, max, walk.end + 0.1, 'left');
+    const back = edit.turnTo(after, s0, max, walk.end + 0.1, 'right');
     expect(back.scenes[0].clips).toHaveLength(after.scenes[0].clips.length);
     expect(edit.findClip(back, s0, 'round')).toMatchObject({ facing: 'right' });
     valid(back);

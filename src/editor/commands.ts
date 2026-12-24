@@ -1,10 +1,10 @@
 /** What can be done to the scene at the playhead. The buttons, menus and keys of the editor all go through these. */
 import {
-  addAsset, addClip, addElement, addToScene, copyPiece, duplicateThing, findScene, freeTime, removeElement, removeFromScene, removePiece, removeScene, scenesWith, setPlace, turnRound,
+  addAsset, addClip, addElement, addToScene, copyPiece, duplicateThing, findScene, freeTime, removeElement, removeFromScene, removePiece, removeScene, scenesWith, setPlace, turnTo,
   updateElement,
 } from '../document/edit';
 import { layoutProject, layoutScene, sceneAt } from '../document/layout';
-import type { Clip, ClipOf, ElementKind, Project } from '../document/schema';
+import type { Clip, ClipOf, ElementKind, Facing, Project } from '../document/schema';
 import { newId } from '../document/templates';
 import { findElement, nameOf } from '../elements';
 import { evaluate } from '../evaluate';
@@ -137,10 +137,9 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
       open.update((p) => copyPiece(p, placeId, pieceId, copy, findScene(p, here().sceneId)));
       setSelection({ kind: 'element', elementId: placeId, pieceId: copy });
     },
-    turn(id: string) {
+    turn(id: string, facing: Facing) {
       const { sceneId, at } = here();
-      const pose = evaluate(project(), player.getTime()).characters.find((c) => c.id === id);
-      if (pose) open.update((p) => turnRound(p, sceneId, id, at, pose.facing === 1 ? 'right' : 'left'));
+      open.update((p) => turnTo(p, sceneId, id, at, facing));
     },
     async replacePicture(id: string, file: File) {
       try {

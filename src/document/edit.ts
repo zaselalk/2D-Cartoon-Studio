@@ -8,7 +8,7 @@ import { layoutScene, lineVersion, type PlacedClip } from './layout';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS } from '../elements';
 import { MOST_EARLIER } from './schema';
 import type {
-  AiChoice, Asset, Character, Clip, ClipOf, Element, ElementKind, ElementOf, Piece, Placed, Project, Scene,
+  AiChoice, Asset, Character, Clip, ClipOf, Element, ElementKind, ElementOf, Facing, Piece, Placed, Project, Scene,
 } from './schema';
 import { shapeOf } from '../elements/thing';
 import { PERSON } from '../elements/world';
@@ -496,11 +496,10 @@ export function setScale(p: Project, sceneId: string, elementId: string, time: n
   return by ? patchClip(p, sceneId, by.id, 'move', { toScale: clampScale(scale) }) : updatePlaced(p, sceneId, elementId, { scale: clampScale(scale) });
 }
 
-/** Turns someone round at a moment: from the start of the scene, or with a turn of their own once they have walked or turned. */
-export function turnRound(p: Project, sceneId: string, elementId: string, time: number, now: 'left' | 'right', id = newId()): Project {
+/** Turns someone at a moment: from the start of the scene, or with a turn of their own once they have walked or turned. */
+export function turnTo(p: Project, sceneId: string, elementId: string, time: number, facing: Facing, id = newId()): Project {
   const scene = findScene(p, sceneId);
   if (!scene) return p;
-  const facing = now === 'left' ? 'right' : 'left';
   const last = placedIn(p, scene).findLast(({ clip, start }) =>
     start <= time && clip.type === 'action' && clip.elementId === elementId && (clip.action === 'walkTo' || clip.action === 'turn'));
   if (last?.clip.type !== 'action') return updatePlaced(p, sceneId, elementId, { facing });

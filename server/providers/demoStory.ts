@@ -271,7 +271,7 @@ function storyboard(input: StoryInput['storyboard']): StoryboardReply {
       return {
         backdrop: backdrops[s % backdrops.length],
         transition: s === 0 ? 'cut' : 'fade',
-        cast: people.map((character, i) => ({ character, place: walksIn && i === 0 ? 'off left' : places[i], facing: i === people.length - 1 && i > 0 ? 'left' : 'right' })),
+        cast: people.map((character, i) => ({ character, place: walksIn && i === 0 ? 'off left' : places[i], facing: character === input.host ? 'viewer' as const : i === people.length - 1 && i > 0 ? 'left' as const : 'right' as const })),
         lines: scene.lines.map((line, i) => ({
           line: i + 1,
           pause: i === 0 ? (walksIn ? 1.8 : 0.6) : i === scene.lines.length - 1 ? 0.7 : 0.3,
@@ -338,6 +338,7 @@ const drawings = ({ things }: StoryInput['drawings']): DrawingsReply => ({
   drawings: things.map(({ name }, i) => ({ ...CAR, name, colors: CAR.colors.map((c) => (c.name === 'body' ? { ...c, hex: ['#d64545', '#3f7fbf', '#f2b632', '#4f8a6b'][i % 4] } : c)) })),
 });
 const plain = { behind: [], hides: null, sleeves: null };
+const seen = { behind: [], hides: null };
 /** The demo has one of each, and a crown for kings and queens. */
 const WORN: Record<'hair' | 'hat' | 'crown' | 'top', PartReply> = {
   hair: {
@@ -347,6 +348,12 @@ const WORN: Record<'hair' | 'hat' | 'crown' | 'top', PartReply> = {
       part('plait-3', 'ellipse', [-130, 142, 27, 34], 'hair', 8), part('plait-2', 'ellipse', [-122, 90, 32, 37], 'hair', 8), part('plait-1', 'ellipse', [-104, 36, 35, 40], 'hair', 8),
       part('fringe', 'path', 'M-102 14Q-130 -122 0 -122Q114 -120 100 -34Q40 -88 -6 -58Q-46 -42 -60 8Q-80 30 -102 14Z', 'hair', 8),
     ],
+    front: {
+      ...seen, behind: ['plait', 'tie', 'tuft'], shapes: [
+        part('tuft', 'path', 'M80 188Q58 236 82 262Q116 240 112 188Z', 'hair', 8), part('tie', 'rect', [76, 170, 40, 24, 10], 'ribbon', 8), part('plait', 'path', 'M60 20Q140 60 122 176H74Q96 100 40 60Z', 'hair', 8),
+        part('fringe', 'path', 'M-104 14Q-128 -122 0 -122Q128 -122 104 14Q90 -36 56 -56Q0 -78 -56 -56Q-90 -36 -104 14Z', 'hair', 8),
+      ],
+    },
   },
   hat: {
     ...plain, hides: { left: -52, right: -52 }, colors: [{ name: 'straw', hex: '#f0d28a' }, { name: 'band', hex: '#c0392b' }, { name: 'outline', hex: '#2b2233' }],
@@ -354,6 +361,12 @@ const WORN: Record<'hair' | 'hat' | 'crown' | 'top', PartReply> = {
       part('crown', 'path', 'M-86 -52L-78 -150Q0 -186 78 -150L86 -52Z', 'straw', 8), part('band', 'path', 'M-88 -56L-85 -92Q0 -76 85 -92L88 -56Q0 -40 -88 -56Z', 'band', 8),
       part('brim', 'path', 'M-172 -58Q0 -22 172 -58Q160 -34 0 -28Q-160 -34 -172 -58Z', 'straw', 8),
     ],
+    front: {
+      behind: [], hides: { left: -52, right: -52 }, shapes: [
+        part('crown', 'path', 'M-86 -52L-78 -150Q0 -186 78 -150L86 -52Z', 'straw', 8), part('band', 'path', 'M-88 -56L-85 -92Q0 -76 85 -92L88 -56Q0 -40 -88 -56Z', 'band', 8),
+        part('brim', 'path', 'M-178 -58Q0 -22 178 -58Q160 -30 0 -26Q-160 -30 -178 -58Z', 'straw', 8),
+      ],
+    },
   },
   crown: {
     ...plain, colors: [{ name: 'gold', hex: '#f2b632' }, { name: 'jewel', hex: '#c0392b' }, { name: 'outline', hex: '#2b2233' }],
@@ -361,6 +374,12 @@ const WORN: Record<'hair' | 'hat' | 'crown' | 'top', PartReply> = {
       part('points', 'path', 'M-94 -58L-104 -170L-58 -122L0 -196L58 -122L104 -170L94 -58Q0 -34 -94 -58Z', 'gold', 8),
       part('jewel-middle', 'circle', [6, -96, 15], 'jewel', 6), part('jewel-back', 'circle', [-52, -90, 10], 'jewel', 6), part('jewel-front', 'circle', [60, -90, 10], 'jewel', 6),
     ],
+    front: {
+      ...seen, shapes: [
+        part('points', 'path', 'M-96 -58L-106 -170L-58 -122L0 -196L58 -122L106 -170L96 -58Q0 -34 -96 -58Z', 'gold', 8),
+        part('jewel-middle', 'circle', [0, -96, 15], 'jewel', 6), part('jewel-left', 'circle', [-58, -90, 10], 'jewel', 6), part('jewel-right', 'circle', [58, -90, 10], 'jewel', 6),
+      ],
+    },
   },
   top: {
     ...plain, sleeves: { length: 'long', color: 'top' }, colors: [{ name: 'top', hex: '#3f7fbf' }, { name: 'shirt', hex: '#f4f1ea' }, { name: 'button', hex: '#f2b632' }, { name: 'outline', hex: '#2b2233' }],
@@ -368,13 +387,19 @@ const WORN: Record<'hair' | 'hat' | 'crown' | 'top', PartReply> = {
       part('coat', 'path', 'M-104 60Q-106 -6 -40 -6H40Q106 -6 104 60L118 404Q0 424 -118 404Z', 'top', 10), part('shirt', 'path', 'M-4 -6H62L34 150Z', 'shirt', 8),
       part('front', 'path', 'M34 150L40 412', 'top', 8), part('button-1', 'circle', [58, 196, 9], 'button', 5), part('button-2', 'circle', [60, 256, 9], 'button', 5), part('button-3', 'circle', [62, 316, 9], 'button', 5),
     ],
+    front: {
+      ...seen, shapes: [
+        part('coat', 'path', 'M-104 60Q-106 -6 -40 -6H40Q106 -6 104 60L118 404Q0 424 -118 404Z', 'top', 10), part('shirt', 'path', 'M-34 -6H34L0 150Z', 'shirt', 8),
+        part('front', 'path', 'M0 150V412', 'top', 8), part('button-1', 'circle', [22, 196, 9], 'button', 5), part('button-2', 'circle', [22, 256, 9], 'button', 5), part('button-3', 'circle', [22, 316, 9], 'button', 5),
+      ],
+    },
   },
 };
 const worn = ({ slot, words, character }: StoryInput['part']): PartReply => WORN[slot === 'hat' && /crown|king|queen|royal/i.test(`${words} ${character.name}`) ? 'crown' : slot];
 /** Gives the first colour that is not the character's own another shade. */
 function reworn({ drawing }: { drawing: DrawingReply }): RepartReply {
   const { name, hex } = drawing.colors.find((c) => !followsLook(c.name) && c.name !== 'outline') ?? { name: 'outline', hex: '#2b2233' };
-  return { colors: [{ name, hex: REPAINTS[(REPAINTS.indexOf(hex) + 1) % REPAINTS.length] }], set: [], remove: [], behind: null, hides: null, sleeves: null };
+  return { colors: [{ name, hex: REPAINTS[(REPAINTS.indexOf(hex) + 1) % REPAINTS.length] }], set: [], remove: [], behind: null, hides: null, sleeves: null, front: null };
 }
 
 const REPAINTS = ['#3f7fbf', '#4f8a6b', '#f2b632', '#8d5fd3', '#d64545'];
@@ -397,7 +422,7 @@ function redrawing({ drawing }: { drawing: DrawingReply }): RedrawingReply {
 export function demoStory(name: string, input: any): unknown {
   const answers: Record<StoryTask, () => unknown> = {
     search: () => FOUND, facts: () => facts(input), script: () => script(input), items: () => items(input), additions: () => additions(input), showing: () => showing(input), storyboard: () => storyboard(input), scene: () => scene(input), translation: () => translation(input),
-    guide: () => guide(input), drawing: () => CAR, drawings: () => drawings(input), redrawing: () => redrawing(input), part: () => worn(input), repart: () => reworn(input),
+    guide: () => guide(input), drawing: () => CAR, drawings: () => drawings(input), redrawing: () => redrawing(input), part: () => worn(input), front: () => ({ ...worn(input).front, colors: worn(input).colors }), repart: () => reworn(input),
   };
   return Object.hasOwn(answers, name) ? answers[name as StoryTask]() : undefined;
 }

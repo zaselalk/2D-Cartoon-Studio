@@ -109,7 +109,7 @@ function textFor(job: AiJob, n: Needs): { requests: number; read: number; writte
     case 'director': return { requests: 1, read: 2500 + words, written: 400 * n.scenes + 150 * n.lines };
     // Scripts such as Sinhala and Tamil take several tokens a word.
     case 'translator': return { requests: n.languages.length - 1, read: 500 + words * 2, written: words * 4 };
-    case 'drawer': return { requests: n.drawn, read: 1200, written: 2500 };
+    case 'drawer': return { requests: n.drawn + (n.twice ?? 0), read: 1200, written: 2500 };
     default: return null;
   }
 }
@@ -129,7 +129,7 @@ export function costOf(job: AiJob, n: Needs, m: ModelInfo, usual?: number): numb
 }
 /** The same for one of whatever is needed, so that models can be compared when nothing is needed yet. */
 export const unitCost = (job: AiJob, n: Needs, { model, usual }: Offer) => costOf(job, {
-  ...n, languages: [n.languages[0], n.languages[1] ?? 'en'], letters: Math.max(400, n.letters), spoken: Math.max(30, n.spoken), real: true, places: 1, painted: 1, drawn: 1,
+  ...n, languages: [n.languages[0], n.languages[1] ?? 'en'], letters: Math.max(400, n.letters), spoken: Math.max(30, n.spoken), real: true, places: 1, painted: 1, drawn: 1, twice: 0,
 }, model, usual?.[job]);
 
 // --- Ranking -----------------------------------------------------------------

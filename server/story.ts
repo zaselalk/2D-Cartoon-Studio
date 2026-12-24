@@ -8,7 +8,7 @@ import { aiChoiceSchema, type AiJob, type Telling } from '../src/document/schema
 import { WHAT_IS_POSSIBLE } from '../src/elements/index.ts';
 import type { Ai, Purpose } from './ai.ts';
 import { type Ask, INPUT_MARK } from './ask.ts';
-import { askDrawing, askDrawings, askPart, askRedrawing, askRepart } from './drawings.ts';
+import { askDrawing, askDrawings, askFront, askPart, askRedrawing, askRepart } from './drawings.ts';
 import { HttpError } from './errors.ts';
 
 const STAGE = `A cartoon can show and do this, and nothing else:
@@ -56,6 +56,7 @@ const asks: { [T in Exclude<StoryTask, 'search'>]: (input: StoryInput[T]) => Ask
   drawings: askDrawings,
   redrawing: askRedrawing,
   part: askPart,
+  front: askFront,
   repart: askRepart,
 
   facts: ({ topic, notes, findings, sources }) => ({
@@ -142,14 +143,14 @@ ${ASKED}`,
     schema: guideReply,
   }),
 
-  storyboard: ({ shape, note, narrator, characters, items, places, scenes }) => ({
+  storyboard: ({ shape, note, host, narrator, characters, items, places, scenes }) => ({
     system: `You direct very short cartoons: you decide where people and things are, what they do, how people look, and what the camera shows.
 
 ${STAGE}
 
 How to stage a scene:
 - Answer with one scene for each scene of the script, in the same order. Do not change or leave out any line.
-- "cast" is where people are, never the narrator, when the scene starts, from "far left" to "far right". People face each other when they talk. Someone who arrives later starts "off left" or "off right" and gets a walkTo action.
+- "cast" is where people are, never the narrator, when the scene starts, from "far left" to "far right". People face each other when they talk. Whoever talks to us, the audience, faces the "viewer", and can "turn" to us or to someone else for a line.${host ? ` ${host} is the host, who explains it all to us and so faces the "viewer" unless talking to someone in the scene.` : ''} Someone who arrives later starts "off left" or "off right" and gets a walkTo action.
 - Put at least one place between two people. ${shape === 'vertical' ? 'The picture is tall and narrow, so two or three people fill it.' : 'The picture has room, so use its width.'}
 - Lines are spoken one after another. "pause" is usually 0.2 to 0.6, longer before a punchline. If someone walks in first, let the first line wait for them.
 - Actions belong to a line and usually last 1 to 2 seconds. One or two per line are enough, and they should mean something.
@@ -268,7 +269,7 @@ Answer with every id you were given, once each, and only the translated words.`,
 };
 
 const JOB_OF: Record<StoryTask, AiJob> = {
-  search: 'researcher', facts: 'researcher', script: 'writer', items: 'writer', guide: 'writer', storyboard: 'director', additions: 'director', showing: 'director', scene: 'director', translation: 'translator', drawing: 'drawer', drawings: 'drawer', redrawing: 'drawer', part: 'drawer', repart: 'drawer',
+  search: 'researcher', facts: 'researcher', script: 'writer', items: 'writer', guide: 'writer', storyboard: 'director', additions: 'director', showing: 'director', scene: 'director', translation: 'translator', drawing: 'drawer', drawings: 'drawer', redrawing: 'drawer', part: 'drawer', front: 'drawer', repart: 'drawer',
 };
 
 const bodySchema = z.object({ task: z.enum(STORY_TASKS), choice: aiChoiceSchema, input: z.unknown() });
@@ -279,7 +280,7 @@ export async function runStory(ai: Ai, body: unknown, project: Purpose['project'
   const { task, choice } = parsed.data;
   const input = storyInputs[task].safeParse(parsed.data.input);
   if (!input.success) throw new HttpError(400, input.error.issues[0].message);
-  const purpose = { job: JOB_OF[task], project, ...(task === 'drawings' ? { made: (input.data as StoryInput['drawings']).things.length } : {}) };
+  const purpose = { job: JOB_OF[task], project, ...(task === 'drawings' ? { made: (input.data as StoryInput['drawings']).things.length } : task === 'part' ? { made: 2 } : {}) };
   if (task === 'search') {
     const { topic, notes } = input.data as StoryInput['search'];
     return ai.search(choice, {

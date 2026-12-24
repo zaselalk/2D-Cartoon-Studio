@@ -3,6 +3,7 @@ import type { VoiceInfo } from '../ai/types';
 import { voiceFor } from '../ai/choices';
 import { languageName } from '../ai/languages';
 import { findElement, isSpeaker, nameOf } from '../elements';
+import { canFaceUs } from '../elements/character';
 import type { ThingPose } from '../elements/thing';
 import { GROUND } from '../elements/world';
 import { evaluate, type ScenePose } from '../evaluate';
@@ -161,6 +162,18 @@ export function readyFindings(p: Project, voiceOf: (choice: AiChoice) => VoiceIn
   if (clothes.length > 0) found.push({ id: 'clothes', text: `Not drawn yet: ${list(clothes)}`, why: 'They wear something plain instead.', voices: 'Draw it' });
   if (pictures.length > 0) found.push({ id: 'pictures', text: `Not painted yet: ${list(pictures)}`, why: 'A labelled box is shown instead.', voices: 'Make them' });
   if (places.length > 0) found.push({ id: 'places', text: `Background not painted yet: ${list(places)}`, why: 'A ready-made one is shown, which may not fit.', voices: 'Paint it' });
+
+  for (const { scene, start, clips } of scenes) {
+    for (const { elementId, facing } of scene.placed) {
+      const turn = clips.find(({ clip }) => clip.type === 'action' && clip.elementId === elementId && clip.action === 'turn' && clip.facing === 'viewer');
+      const person = findElement(p, elementId);
+      if (person?.kind !== 'character' || canFaceUs(person) || (facing !== 'viewer' && !turn) || found.some((f) => f.id === `front/${elementId}`)) continue;
+      found.push({
+        id: `front/${elementId}`, text: `${person.name || 'Someone'} cannot look at us yet`, why: 'What they wear is only drawn from the side, so they are seen from the side. One request for each draws the front.',
+        at: { time: start + (facing === 'viewer' ? 0 : turn!.start), sceneId: scene.id, elementId },
+      });
+    }
+  }
 
   if (p.shape === 'vertical' && !p.captions && all.length > 0) {
     found.push({ id: 'captions', text: 'No captions', why: 'Many people watch Shorts without sound.', fix: { label: 'Add captions', change: (x) => ({ ...x, captions: 'outline' }) } });

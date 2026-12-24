@@ -4,9 +4,10 @@ import { nameOf } from '../elements';
 import { lineVersion } from '../document/layout';
 
 export const ACTION_LABELS = {
-  walkTo: 'Walk', turn: 'Turn around', wave: 'Wave', point: 'Point', nod: 'Nod', shakeHead: 'Shake head',
+  walkTo: 'Walk', turn: 'Turn', wave: 'Wave', point: 'Point', nod: 'Nod', shakeHead: 'Shake head',
   jump: 'Jump', cheer: 'Cheer', think: 'Think',
 } as const;
+export const FACING_LABELS = { left: 'Left', viewer: 'To us', right: 'Right' } as const;
 export const EXPRESSION_LABELS = {
   neutral: 'Neutral', happy: 'Happy', sad: 'Sad', angry: 'Angry', surprised: 'Surprised', worried: 'Worried',
 } as const;

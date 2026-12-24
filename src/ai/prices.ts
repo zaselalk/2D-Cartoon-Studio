@@ -25,7 +25,7 @@ export function priceOfItems(p: Project, { offers }: Pick<Offers, 'offers'>, ite
       usd = costOf('voice', { ...needs, languages: [p.activeLanguage], letters: text.length, spoken: estimateSpeech(text) }, offer.model);
     } else usd = unitCost(job, needs, offer);
     if (usd === null) return null;
-    sum += usd;
+    sum += item.kind === 'clothes' ? usd * 2 : usd;
   }
   return sum;
 }

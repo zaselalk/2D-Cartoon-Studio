@@ -17,7 +17,7 @@ const made = (slot: PartSlot, words?: string): Part => {
   return result.part;
 };
 const wearing = (p: Project) => (p.elements[0] as Character).parts;
-const nothing: RepartReply = { colors: [], set: [], remove: [], behind: null, hides: null, sleeves: null };
+const nothing: RepartReply = { colors: [], set: [], remove: [], behind: null, hides: null, sleeves: null, front: null };
 
 describe('hair, hats and tops', () => {
   it('are kept with the character, and older cartoons stay as they are', () => {
@@ -37,7 +37,8 @@ describe('hair, hats and tops', () => {
     expect(made('top').sleeves).toEqual({ length: 'long', color: 'top' });
     // What only makes sense on another part is dropped.
     const odd = newPart('hair', '', { ...asked('hair'), hides: { left: 0, right: 0 }, sleeves: { length: 'long', color: 'hair' } });
-    expect('part' in odd && Object.keys(odd.part).sort()).toEqual(['about', 'behind', 'drawing']);
+    expect('part' in odd && Object.keys(odd.part).sort()).toEqual(['about', 'behind', 'drawing', 'front']);
+    expect('part' in odd && odd.part.front).not.toHaveProperty('hides');
   });
 
   it('take the colours of whoever wears them', () => {

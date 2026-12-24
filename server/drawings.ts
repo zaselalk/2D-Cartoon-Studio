@@ -5,8 +5,10 @@ import { THING_VIEW_WORDS } from '../src/document/views.ts';
 import {
   changedDrawing, type Checked, drawingReply, MAX_COLORS, MAX_SHAPES, newDrawing, plainDrawing, redrawingReply, type DrawingReply, type RedrawingReply,
 } from '../src/document/drawing.ts';
-import { changedPart, type CheckedPart, newPart, PART_LIMITS, PART_SPACE, type PartReply, partReply, type PartSlot, type RepartReply, repartReply } from '../src/document/parts.ts';
-import { BODY, BODY_WIDTH, BROW_Y, EAR, EYE_Y, EYES, MOUTH, SHOULDER } from '../src/elements/body.ts';
+import {
+  changedPart, type CheckedPart, type FrontReply, frontReply, newPart, type Part, PART_LIMITS, PART_SPACE, type PartReply, partReply, type PartSlot, type RepartReply, repartReply, withFront,
+} from '../src/document/parts.ts';
+import { BODY, BODY_WIDTH, BROW_Y, EAR, EYE_Y, EYES, FRONT, MOUTH, SHOULDER } from '../src/elements/body.ts';
 import { type Ask, INPUT_MARK } from './ask.ts';
 
 const RULES = (space: string, outlines: string) => `You draw for a 2D cartoon with simple shapes. The style is flat and colourful, with bold dark outlines.
@@ -90,7 +92,10 @@ const half = BODY_WIDTH.average / 2;
 const across = (v: number) => Math.round(v / PART_SPACE.top.scale);
 const within = (slot: PartSlot) => { const { left, right, top, bottom } = PART_LIMITS[slot]; return `Stay within ${left} to ${right} across and ${top} to ${bottom} down.`; };
 
-const PARTS: Record<PartSlot, { what: string; rules: string }> = {
+const EVEN = 'It is usually the same on both sides, unless the description says otherwise.';
+const FRONT_HEAD = `The head is the same circle around 0,0, now looking straight at us: the eyes at ${onHead(FRONT.eyes[0])} and ${onHead(FRONT.eyes[1])}, the mouth in the middle at 0,${onHead(FRONT.mouth.y, PART_SPACE.hair.y)}, and an ear at each side, at ${onHead(-FRONT.ear.x)} and ${onHead(FRONT.ear.x)}. Heights are as from the side. ${EVEN}`;
+
+const PARTS: Record<PartSlot, { what: string; rules: string; front: string }> = {
   hair: {
     what: 'the hair of a cartoon character',
     rules: `${RULES(HEAD, '7 to 9')}
@@ -102,6 +107,9 @@ How hair is worn:
 - Hair over the head goes 5 to 15 past its edge, so that no bald rim shows. Keep the face free: right of x -45, nothing in front goes below y -35, except a strand if it is asked for. The ear is painted on top of the hair.
 - The main colour is called "hair". It follows the character's own hair colour. A darker or lighter shade for locks may have another name.
 - Usually 3 to 15 shapes. "hides" and "sleeves" are null.`,
+    front: `${FRONT_HEAD}
+- Long hair behind the head now shows on both sides of the neck. A bun or a ponytail high at the back shows above the head, and a low one is hidden, or comes forward over a shoulder.
+- Keep the face free: between x -70 and 70 nothing in front goes below y -35. "hides" is null.`,
   },
   hat: {
     what: 'what a cartoon character wears on the head, such as a hat, a crown, a helmet or a headscarf',
@@ -114,6 +122,9 @@ How it is worn:
 - It must sit on the head and not float: its lower edge is usually at about y -50, and it goes a little past the head on both sides. Leave the eyes free, and do not go below y -25 in front of the face.
 - "hides" says where the hair is covered: the y of the lower edge at x -100 and at x 100. Hair above it disappears, so the hat has to cover the head down to there. Use null for something open, such as a crown, a headband or a flower.
 - Usually 3 to 15 shapes. "sleeves" is null.`,
+    front: `${FRONT_HEAD}
+- Its lower edge is at the same height as from the side. Leave the eyes free, and do not go below y -25 between x -70 and 70.
+- "behind" and "hides" are for this view, as from the side.`,
   },
   top: {
     what: 'the clothes on the upper body of a cartoon character',
@@ -128,22 +139,44 @@ How it is worn:
 - It is made wider or narrower for other builds, so keep it simple at the sides. The near arm hides the middle of the left half.
 - The main colour is called "top". It follows the character's own colour for that.
 - Usually 3 to 15 shapes. "behind" is empty and "hides" is null.`,
+    front: `The body is the same block in the same place, now facing us. The neck comes in at the top, in the middle, and an arm hangs at each side, from ${across(-half + 6)} and ${across(half - 6)}, in front of the body. ${EVEN}
+- What was towards the right edge from the side is now in the middle, such as buttons, a collar or the opening of a coat. It reaches as far down as from the side.
+- "behind" is empty and "hides" is null.`,
   },
 };
 
+const BOTH = (slot: PartSlot) => `
+
+Everyone turns to look at us now and then, so it is drawn twice: first from the side, and then in "front" seen straight from the front.
+- It is one and the same thing: the same colours, materials, length and details, each where it is from there. All colours are in the one list of "colors".
+- ${PARTS[slot].front}`;
+const plainFront = ({ drawing, behind, hides }: NonNullable<Part['front']>) => ({ shapes: plainDrawing(drawing).shapes, behind: behind ?? [], hides: hides ?? null });
+
 export const askPart = ({ slot, ...wanted }: StoryInput['part']): Ask<PartReply> => ({
-  system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}
+  system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}${BOTH(slot)}
 ${GUIDE}`,
   prompt: `Draw it for this character.${INPUT_MARK}${JSON.stringify({ slot, ...wanted })}`,
   schema: checked(partReply, (reply) => newPart(slot, wanted.words, reply)),
 });
 
-export const askRepart = ({ slot, change, part, ...wanted }: StoryInput['repart']): Ask<RepartReply> => ({
+export const askFront = ({ slot, part, ...wanted }: StoryInput['front']): Ask<FrontReply> => ({
   system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}
+
+Someone already has it as seen from the side, and likes it. Draw the same thing seen straight from the front, so that they can turn to us:
+- It is one and the same thing: the same materials, length and details, each where it is from there. Use the colours it has by their names. "colors" is only for new ones, and usually empty.
+- ${PARTS[slot].front}
+${GUIDE}`,
+  prompt: `Draw it from the front.${INPUT_MARK}${JSON.stringify({ slot, ...wanted, drawing: plainDrawing(part.drawing), behind: part.behind ?? [], hides: part.hides ?? null, sleeves: part.sleeves ?? null })}`,
+  schema: checked(frontReply, (reply) => withFront(slot, part, reply)),
+});
+
+export const askRepart = ({ slot, change, part, ...wanted }: StoryInput['repart']): Ask<RepartReply> => ({
+  system: `You draw ${PARTS[slot].what}. ${PARTS[slot].rules}${part.front ? BOTH(slot) : ''}
 
 You are changing one that someone already likes:
 ${CHANGING}
+- ${part.front ? 'Make the same change in "front", the view from the front. Colours are shared, so changing one there is not needed.' : '"front" is null.'}
 ${GUIDE}`,
-  prompt: `Change it as asked.${INPUT_MARK}${JSON.stringify({ slot, change, ...wanted, drawing: plainDrawing(part.drawing), behind: part.behind ?? [], hides: part.hides ?? null, sleeves: part.sleeves ?? null })}`,
+  prompt: `Change it as asked.${INPUT_MARK}${JSON.stringify({ slot, change, ...wanted, drawing: plainDrawing(part.drawing), behind: part.behind ?? [], hides: part.hides ?? null, sleeves: part.sleeves ?? null, ...(part.front ? { front: plainFront(part.front) } : {}) })}`,
   schema: checked(repartReply, (reply) => changedPart(slot, part, reply)),
 });

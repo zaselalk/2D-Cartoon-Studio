@@ -1,15 +1,17 @@
 /** Hair, hats and tops that AI draws for a character. Nothing changes until it is kept. */
 import { useState } from 'react';
 import { Asking, isDemo, Who } from '../ai/Asking';
-import { WithModel } from '../ai/ChooseModel';
+import { JOBS, needsModel, WithModel } from '../ai/ChooseModel';
+import { MakeButton, MakeProblem } from '../ai/Making';
 import { choiceFor } from '../ai/choices';
 import { type Proposal, proposalsOf, useProposal } from '../ai/proposals';
 import { useAi } from '../ai/store';
 import type { AiState } from '../ai/types';
-import { changePart, drawPart, drawTask, partKey } from '../ai/work';
+import { changePart, drawPart, drawTask, type Item, partKey } from '../ai/work';
 import { setPart } from '../document/edit';
-import { followsLook, inColorsOf, type Part, PART_SLOTS, type PartSlot, withPart } from '../document/parts';
+import { followsLook, inColorsOf, type Part, PART_SLOTS, type PartSlot, recolored, withPart } from '../document/parts';
 import type { Character, Project } from '../document/schema';
+import { canFaceUs } from '../elements/character';
 import { DrawingView } from '../DrawingView';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
@@ -52,15 +54,16 @@ function Slot({ open, project, element, slot, ai }: Props & { slot: PartSlot; ai
   const proposal = useProposal(open, key);
   const { example, change, without } = SLOTS[slot];
   if (proposal?.part) return <Compare open={open} element={element} slot={slot} proposal={proposal} part={{ ...proposal.part, drawing: proposal.drawing }} />;
-  const own = part && Object.fromEntries(Object.entries(part.drawing.colors).filter(([name]) => !followsLook(name)));
+  const own = part && Object.fromEntries(Object.entries({ ...part.front?.drawing.colors, ...part.drawing.colors }).filter(([name]) => !followsLook(name)));
   const demo = isDemo(ai, choiceFor(project, 'drawer').connection);
   return (
     <>
       {part && own && (
         <>
-          <span className="own-picture"><DrawingView drawing={inColorsOf(part.drawing, look)} label={part.about || SLOTS[slot].label} /></span>
-          <Colors colors={own} onChange={(name, value) => open.update((p) => setPart(p, id, slot, { ...part, drawing: { ...part.drawing, colors: { ...part.drawing.colors, [name]: value } } }), `${key}-color-${name}`)} />
+          <span className="own-picture"><DrawingView drawing={inColorsOf(part.drawing, look)} label={part.about || SLOTS[slot].label} />{part.front && <DrawingView drawing={inColorsOf(part.front.drawing, look)} label="From the front" />}</span>
+          <Colors colors={own} onChange={(name, value) => open.update((p) => setPart(p, id, slot, recolored(part, name, value)), `${key}-color-${name}`)} />
           {Object.keys(part.drawing.colors).some((name) => followsLook(name)) && <p className="note">Its main colour is under Look.</p>}
+          {!part.front && <Fronts open={open} project={project} element={element} only={slot} />}
         </>
       )}
       <Asking open={open} task={drawTask(key)} busy={part ? 'Changing it…' : 'Drawing it…'}>
@@ -91,15 +94,39 @@ function Slot({ open, project, element, slot, ai }: Props & { slot: PartSlot; ai
   );
 }
 
+/** Offers to draw what is only known from the side, so that they can look at us. */
+export function Fronts({ open, project, element, only }: Props & { only?: PartSlot }) {
+  const { value: ai } = useAi();
+  const missing = PART_SLOTS.filter((s) => element.parts?.[s] && !element.parts[s].front && (!only || s === only));
+  if (missing.length === 0 || !ai) return null;
+  const blocked = needsModel(ai, project, 'drawer');
+  const names = missing.map((s) => SLOTS[s].label.toLowerCase()).join(' and ');
+  return (
+    <>
+      <p className="note">{element.name || 'This character'} cannot look at us yet, because the {names} {missing.length > 1 ? 'are' : 'is'} only drawn from the side.</p>
+      {missing.map((slot) => {
+        const item: Item = { kind: 'front', elementId: element.id, slot };
+        return (
+          <div key={slot}>
+            <MakeProblem open={open} project={project} item={item} />
+            <div className="buttons"><MakeButton open={open} project={project} item={item} disabled={blocked} title={blocked ? `Choose a model for ${JOBS.drawer.doing} first` : undefined}><Icon name="ai" />Draw the {SLOTS[slot].label.toLowerCase()} from the front</MakeButton></div>
+          </div>
+        );
+      })}
+      <Who ai={ai} project={project} job="drawer" />
+    </>
+  );
+}
+
 function Compare({ open, element, slot, proposal, part }: { open: OpenProject; element: Character; slot: PartSlot; proposal: Proposal; part: Part }) {
   const after: Character = { ...element, parts: withPart(element.parts, slot, part) };
-  const [before, standing, waving, walking] = usePortraits([
-    { character: element, moment: 'standing' }, { character: after, moment: 'standing' }, { character: after, moment: 'waving' }, { character: after, moment: 'walking' },
+  const [before, standing, waving, walking, facing] = usePortraits([
+    { character: element, moment: 'standing' }, { character: after, moment: 'standing' }, { character: after, moment: 'waving' }, { character: after, moment: 'walking' }, { character: after, moment: 'facing' },
   ]);
   const now = element.parts?.[slot];
   const moved = !!proposal.from && JSON.stringify(proposal.from) !== JSON.stringify(now?.drawing ?? null);
   const done = () => proposalsOf(open).set(partKey(element.id, slot), null);
-  const views = [['Before', before], ['After', standing], ['Waving', waving], ['Walking', walking]] as const;
+  const views = [['Before', before], ['After', standing], ['Waving', waving], ['Walking', walking], ...(canFaceUs(after) ? [['Looking at us', facing] as const] : [])] as const;
   return (
     <section className="drawing-settings">
       <h3>Keep this {slot}?</h3>

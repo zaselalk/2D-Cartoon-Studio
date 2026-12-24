@@ -22,6 +22,8 @@ export interface Needs {
   things: number;
   /** Things and clothes to be drawn as shapes, and things and full-screen pictures to be painted. */
   drawn: number;
+  /** How many of those are clothes, which are drawn from the side and from the front. */
+  twice?: number;
   painted: number;
   /** Whether it is about something real, so that facts are needed. */
   real?: boolean;
@@ -77,6 +79,7 @@ export function needsOf(p: Project): Needs {
     languages: p.languages,
     things: elements.filter((e) => e.kind === 'thing' && !e.assetId).length,
     drawn: things.filter((t) => artOf(p, t) === 'drawn').length + clothes,
+    ...(clothes ? { twice: clothes } : {}),
     painted: things.filter((t) => artOf(p, t) === 'painted').length + elements.filter((e) => e.kind === 'picture' && !e.assetId).length,
     ...(isReal(p) ? { real: true } : {}),
     shape: SHAPES[p.shape].ratio.join(':'),

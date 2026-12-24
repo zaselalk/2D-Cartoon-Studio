@@ -14,7 +14,9 @@ const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 const seconds = z.number().min(0).max(3600);
 /** Horizontal place in the world. 960 is the middle; see WORLD_CENTER in evaluate.ts. */
 const worldX = z.number().min(-600).max(2600);
-const facing = z.enum(['left', 'right']);
+/** `viewer` is for characters: they look at us. */
+export const FACINGS = ['left', 'right', 'viewer'] as const;
+const facing = z.enum(FACINGS);
 
 export const SHAPE_KEYS = ['vertical', 'widescreen', 'square'] as const;
 export const MOUTH_SHAPES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'X'] as const;
@@ -448,6 +450,7 @@ export type Look = z.infer<typeof lookSchema>;
 export type Asset = z.infer<typeof assetSchema>;
 export type MouthShape = (typeof MOUTH_SHAPES)[number];
 export type Expression = (typeof EXPRESSIONS)[number];
+export type Facing = (typeof FACINGS)[number];
 export type CaptionLook = (typeof CAPTION_LOOKS)[number];
 export type Shot = (typeof SHOTS)[number];
 export type Effect = (typeof EFFECTS)[number];

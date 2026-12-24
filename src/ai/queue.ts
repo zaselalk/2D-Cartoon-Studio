@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import { ApiError } from '../api';
+import { PART_SLOTS } from '../document/parts';
 import type { Project } from '../document/schema';
 import { placesShowing } from '../document/takes';
 import { newId } from '../document/templates';
@@ -56,6 +57,7 @@ const leftSchema = z.array(z.object({
     z.object({ kind: z.literal('picture'), placeId: z.string(), wish: z.string().optional() }),
     z.object({ kind: z.literal('element'), elementId: z.string(), wish: z.string().optional() }),
     z.object({ kind: z.literal('clothes'), elementId: z.string(), slot: z.enum(['hat', 'top']) }),
+    z.object({ kind: z.literal('front'), elementId: z.string(), slot: z.enum(PART_SLOTS) }),
   ]),
   language: z.string(),
 }));

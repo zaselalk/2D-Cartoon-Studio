@@ -6,10 +6,10 @@ import { smallStage, snapshot } from '../pictures';
 import type { Stage } from '../stage';
 
 /** When the character in `alone` does what. */
-export const MOMENTS = { standing: 0.4, waving: 1.9, walking: 3.75 } as const;
+export const MOMENTS = { standing: 0.4, waving: 1.9, walking: 3.75, facing: 5.5 } as const;
 export type Moment = keyof typeof MOMENTS;
 
-/** The character by themself, standing, then waving, then walking. */
+/** The character by themself, standing, then waving, then walking, and then looking at us. */
 export function alone(character: Character): Project {
   const empty = blankProject({ name: 'Portrait', shape: 'square', resolution: 1080 });
   const place = makePlace({ kind: 'color', sky: '#dfe6ee', ground: '#c3ccd6' });
@@ -17,11 +17,12 @@ export function alone(character: Character): Project {
   return {
     ...empty, elements: [character, place],
     scenes: [{
-      ...empty.scenes[0], placeId: place.id, placed: [{ elementId, x: 900, facing: 'right' }], duration: 5,
+      ...empty.scenes[0], placeId: place.id, placed: [{ elementId, x: 900, facing: 'right' }], duration: 6,
       clips: [
-        { id: 'shot', type: 'camera', shot: 'medium', target: elementId, ease: 0, duration: 5, start: { at: 0 } },
+        { id: 'shot', type: 'camera', shot: 'medium', target: elementId, ease: 0, duration: 6, start: { at: 0 } },
         { id: 'wave', type: 'action', elementId, action: 'wave', duration: 1.8, start: { at: 1 } },
         { id: 'walk', type: 'action', elementId, action: 'walkTo', toX: 1200, duration: 1.6, start: { at: 3 } },
+        { id: 'turn', type: 'action', elementId, action: 'turn', facing: 'viewer', duration: 0.5, start: { at: 4.8 } },
       ],
     }],
   };

@@ -21,11 +21,11 @@ import type { Commands } from './commands';
 import { DrawingSettings } from './DrawingSettings';
 import { pieceActions, quickActions } from './elementActions';
 import { Choice, Color, Field, FileButton, Slider, Toggle } from './fields';
-import { BACKGROUND_LABELS, BUILD_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
+import { BACKGROUND_LABELS, BUILD_LABELS, FACING_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
 import { Panel, Section } from './Panel';
 import type { Selection } from './selection';
 import { IMAGE_TYPES, importImage } from './uploads';
-import { WearSettings } from './WearSettings';
+import { Fronts, WearSettings } from './WearSettings';
 
 interface Props {
   open: OpenProject;
@@ -127,7 +127,17 @@ function PlacedSettings({ open, project, scene, entry, kind }: { open: OpenProje
   const [min, max] = STAGE_RANGE[project.shape];
   const patch = (change: Partial<Placed>, merge: string) =>
     open.update((p) => updatePlaced(p, scene.id, entry.elementId, change), `${scene.id}-${entry.elementId}-${merge}`);
-  if (kind === 'character') return <Slider label="Starts at" value={entry.x} min={min} max={max} step={5} onChange={(x) => patch({ x }, 'x')} />;
+  const element = findElement(project, entry.elementId);
+  if (kind === 'character' && element?.kind === 'character') {
+    const looksAtUs = scene.clips.some((c) => c.type === 'action' && c.elementId === element.id && c.action === 'turn' && c.facing === 'viewer') || entry.facing === 'viewer';
+    return (
+      <>
+        <Slider label="Starts at" value={entry.x} min={min} max={max} step={5} onChange={(x) => patch({ x }, 'x')} />
+        <Choice label="Faces" value={entry.facing} options={FACING_LABELS} onChange={(facing) => patch({ facing }, 'facing')} />
+        {looksAtUs && <Fronts open={open} project={project} element={element} />}
+      </>
+    );
+  }
   return (
     <>
       <Slider label="Starts at" value={entry.x} min={-200} max={2120} step={5} onChange={(x) => patch({ x }, 'x')} />

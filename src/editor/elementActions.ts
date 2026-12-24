@@ -4,7 +4,7 @@ import type { Element, Project, Scene } from '../document/schema';
 import { newId } from '../document/templates';
 import type { OpenProject } from '../projectStore';
 import type { Commands } from './commands';
-import { ACTION_LABELS, EXPRESSION_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
+import { ACTION_LABELS, EXPRESSION_LABELS, FACING_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
 import type { Action } from './Menu';
 import { IMAGE_TYPES } from './uploads';
 
@@ -56,7 +56,7 @@ export function quickActions({ open, project, scene, element, pieceId, commands 
       { label: 'Say something', icon: 'dialogue', run: () => commands.add('dialogue', id) },
       { label: 'Do something', icon: 'action', choices: choose(ACTION_LABELS, null, (action) => commands.act(id, action)) },
       { label: 'Show a feeling', icon: 'expression', choices: choose(EXPRESSION_LABELS, null, (expression) => commands.feel(id, expression)) },
-      { label: 'Turn around', icon: 'flip', run: () => commands.turn(id) },
+      { label: 'Turn', icon: 'flip', choices: choose(FACING_LABELS, null, (facing) => commands.turn(id, facing)) },
       remove,
     ];
     case 'thing': return [
