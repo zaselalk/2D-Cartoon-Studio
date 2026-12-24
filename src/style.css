@@ -332,8 +332,8 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .handle.nw { left: -7px; top: -7px; cursor: nwse-resize; } .handle.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
 .handle.ne { right: -7px; top: -7px; cursor: nesw-resize; } .handle.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
 .element-bar { position: absolute; display: flex; box-sizing: border-box; height: 42px; padding: 3px; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 4px 18px #0008; pointer-events: auto; cursor: default; }
-.element-bar > * { width: 34px; height: 34px; min-height: 0; padding: 0; background: none; }
-.element-bar .file { display: grid; place-items: center; }
+.element-bar > *, .toolbar > * { width: 34px; height: 34px; min-height: 0; padding: 0; background: none; }
+.element-bar .file, .toolbar .file { display: grid; place-items: center; }
 .words { position: absolute; box-sizing: border-box; pointer-events: auto; field-sizing: content; max-height: 200px; text-align: center; font-size: 18px; font-weight: 650; background: #17161cee; border: 2px solid var(--accent); }
 .absent { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; padding: 6px 8px 6px 12px; background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; font-size: 13px; }
 .absent button { pointer-events: auto; min-height: 28px; }
@@ -347,22 +347,61 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .play:hover:not(:disabled) { background: #fff; }
 .play path { fill: currentColor; }
 
-.inspector { grid-area: inspector; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.inspector { grid-area: inspector; overflow: hidden auto; padding: 0 14px 14px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; }
+.inspector > * { flex: none; min-width: 0; }
+/* What can be done stays in sight, whatever is scrolled below it. */
+.inspector > header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; min-height: 34px; margin: 0 -14px; padding: 8px 8px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.inspector > footer { display: grid; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+.toolbar { display: flex; margin-left: auto; }
+.toolbar > * { width: 28px; height: 30px; }
+@media (pointer: coarse) { .toolbar > * { width: 38px; height: 38px; } }
+.toolbar > :hover:not(:disabled) { background: var(--raised); }
+.inspector .f { grid-template-columns: minmax(0, 1fr); }
+.inspector .buttons > * { white-space: normal; text-align: left; max-width: 100%; }
+.inspector textarea.grow { max-height: 108px; min-height: 32px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.beside { display: flex; align-items: end; gap: 6px; }
+.beside > .f { flex: 1; min-width: 0; }
+.beside > button { padding: 0 8px; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; }
+.links li { min-width: 0; }
+.links button { max-width: 100%; min-height: 30px; padding: 3px 10px 3px 8px; }
+.links span { overflow: hidden; text-overflow: ellipsis; }
+.links .icon { color: var(--soft); }
+.section { border-top: 1px solid var(--line); }
+.section > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-bottom: -4px; cursor: pointer; list-style: none; }
+.section > summary h3 { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; }
+.section > summary small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section > summary .icon { width: 12px; color: var(--soft); }
+.section > summary:hover .icon { color: var(--text); }
+.section[open] > summary .icon { rotate: 90deg; }
+.section::details-content { display: flex; flex-direction: column; gap: 12px; }
+.section:not([open])::details-content { display: none; }
+.slider > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.slider label { min-width: 0; }
+.amount { flex: none; display: flex; align-items: center; gap: 4px; }
+.amount input { width: 54px; min-height: 24px !important; padding: 1px 6px !important; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; border-color: var(--line) !important; }
+.amount input:hover, .amount input:focus { border-color: var(--edge) !important; }
+.amount input::-webkit-inner-spin-button { display: none; }
+.slider input[type='range'] { margin: 0; }
 .inspector h2 { display: flex; align-items: center; gap: 8px; --tone: var(--soft); }
 .inspector h2 .icon { padding: 5px; border-radius: 7px; background: var(--tone); color: var(--ink); }
 .dialogue { --tone: var(--dialogue) !important; } .action { --tone: var(--action) !important; } .expression { --tone: var(--expression) !important; }
 .camera { --tone: var(--camera) !important; } .show { --tone: var(--show) !important; } .move { --tone: var(--move) !important; } .sound, .music { --tone: var(--sound) !important; }
 .colors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .color { display: flex; align-items: center; gap: 8px; }
+/* A drawing can have a dozen colours, and each is easy to find in it. Their names are in the tooltips. */
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatches span { display: none; }
 .color input { width: 30px; height: 26px; padding: 0; border: 0; background: none; }
 .cast { display: grid; gap: 6px; }
-.cast legend { color: var(--text); font-weight: 600; margin-bottom: 4px; }
 
 .own-picture { display: grid; place-items: center; height: 110px; border-radius: 8px; background: repeating-conic-gradient(var(--raised) 0 25%, var(--ink) 0 50%) 0 0 / 18px 18px; }
 .own-picture img, .own-picture svg { max-width: 100%; max-height: 110px; object-fit: contain; }
 .own-picture svg { box-sizing: border-box; width: 100%; height: 110px; padding: 8px; }
 .badge svg { width: 100%; height: 100%; }
-.drawing-settings { display: flex; flex-direction: column; gap: 12px; }
+section.drawing-settings { display: flex; flex-direction: column; gap: 12px; }
+.drawing-settings { scroll-margin-top: 56px; }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .compare figure { margin: 0; display: grid; gap: 4px; }
 .compare figcaption { color: var(--soft); font-size: 13px; text-align: center; }
@@ -370,13 +409,13 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 /* Drawings have dark outlines, which would vanish on the dark squares used behind pictures. */
 .own-picture:has(svg) { background: repeating-conic-gradient(#d9d5e0 0 25%, #f4f2f7 0 50%) 0 0 / 18px 18px; }
 .sample-drawing svg { display: block; box-sizing: border-box; width: 280px; max-width: 100%; height: 200px; padding: 10px; border-radius: 7px; background: repeating-conic-gradient(#d9d5e0 0 25%, #f4f2f7 0 50%) 0 0 / 20px 20px; }
-.piece, .pieces-here { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+.piece { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
 .piece summary { font-weight: 600; cursor: pointer; }
-.piece[open], .pieces-here[open] { display: grid; gap: 8px; }
+.piece[open] { display: grid; gap: 8px; }
 .piece[open] { border-color: var(--accent); }
-.piece::details-content, .pieces-here::details-content { display: grid; gap: 8px; }
+.piece::details-content { display: grid; gap: 8px; }
 
-.ask-ai { display: grid; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.ask-ai { display: grid; gap: 8px; }
 .mouths { display: grid; gap: 6px; justify-items: start; }
 .mouths legend { margin-bottom: 4px; }
 .mouths div { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; width: 100%; }
@@ -389,11 +428,14 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 /* Lies in the gap to the left of the settings. */
 .splitter.left { grid-area: inspector; justify-self: start; width: 10px; margin-left: -10px; cursor: ew-resize; }
 .splitter.left::before { width: 3px; height: 44px; }
-.timeline { grid-area: timeline; min-height: 0; min-width: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.timeline { grid-area: timeline; container-type: inline-size; min-height: 0; min-width: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tools { display: flex; gap: 5px; }
 .tools > * { padding: 4px 10px 4px 8px; min-height: 30px; }
 .tools .icon { color: var(--tone); }
+@container (max-width: 700px) { .tools { gap: 2px; } .tools > * { padding: 4px 7px; gap: 4px; } }
+/* Too narrow for the words, which are in the tooltips and still read out. */
+@container (max-width: 630px) { .tools > * { gap: 0; } .tools span { font-size: 0; } }
 .zoom { display: flex; }
 .tracks { overflow: auto; display: flex; align-items: flex-start; }
 .labels { position: sticky; left: 0; z-index: 5; flex: none; width: 112px; background: var(--panel); border-right: 1px solid var(--line); box-sizing: border-box; font-size: 12px; }
@@ -443,7 +485,13 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .playhead-top::before { content: ''; position: absolute; top: 2px; left: -5px; width: 12px; height: 13px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); }
 .hint { position: absolute; top: 58px; left: 16px; z-index: 2; white-space: nowrap; color: var(--soft); pointer-events: none; }
 
-/* A tall picture gets the full height of the window, with the scenes laid out as a storyboard. */
+/* The settings get the full height of the window where the timeline can spare the width. */
+@media (min-width: 1100px) {
+  .editor:not(.vertical) {
+    grid-template: 'top top top' 50px 'board preview inspector' minmax(0, 1fr) 'split split inspector' 10px 'timeline timeline inspector' min(var(--timeline), 60vh) / 196px minmax(0, 1fr) min(var(--side), 40vw);
+  }
+}
+/* A tall picture gets the full height too, with the scenes laid out as a storyboard. */
 @media (min-width: 1100px) {
   .editor.vertical {
     grid-template: 'top top top' 50px 'board inspector preview' minmax(0, 1fr) 'split split preview' 10px 'timeline timeline preview' min(var(--timeline), 60vh) / minmax(0, 1fr) min(var(--side), 40vw) min(36vw, calc((100vh - 110px) * 9 / 16));
@@ -454,6 +502,12 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
   .vertical .scenes .add { align-items: center; justify-content: center; border: 1px dashed var(--edge); min-height: 120px; }
   .vertical .thumb { width: 100%; height: auto; max-width: none; aspect-ratio: 4 / 5 !important; }
   .vertical .people { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+}
+/* The settings too, where the timeline can spare the width. A low window needs it most, and its picture is narrower. */
+@media (min-width: 1360px), (min-width: 1200px) and (max-height: 820px) {
+  .editor.vertical {
+    grid-template: 'top top top' 50px 'board inspector preview' minmax(0, 1fr) 'split inspector preview' 10px 'timeline inspector preview' min(var(--timeline), 60vh) / minmax(0, 1fr) min(var(--side), 40vw) min(36vw, calc((100vh - 110px) * 9 / 16));
+  }
 }
 @media (max-width: 1000px) {
   .roomy { display: none; }

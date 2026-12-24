@@ -1,6 +1,7 @@
-/** What can be done with an element, in one place, so that the bar in the picture and every menu offer the same. */
-import { changePieceHere, scenesWith, updateElement, updatePiece, updatePlaced } from '../document/edit';
+/** What can be done with an element, in one place, so that the bar in the picture, the settings and every menu offer the same. */
+import { changePieceHere, duplicateScene, moveScene, scenesWith, updateElement, updatePiece, updatePlaced } from '../document/edit';
 import type { Element, Project, Scene } from '../document/schema';
+import { newId } from '../document/templates';
 import type { OpenProject } from '../projectStore';
 import type { Commands } from './commands';
 import { ACTION_LABELS, EXPRESSION_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
@@ -30,7 +31,8 @@ export function quickActions({ open, project, scene, element, pieceId, commands 
   const { id } = element;
   if (element.kind === 'place') {
     const piece = element.pieces.find((x) => x.id === pieceId);
-    if (!piece || scene.placeId !== id) return [];
+    if (!piece) return [];
+    const isShown = scene.placeId === id && !scene.pieces?.[piece.id]?.hidden;
     const change = (to: Partial<typeof piece>) => open.update((p) => updatePiece(p, id, piece.id, to));
     const deeper = (by: number) => change({ depth: +Math.min(0.95, Math.max(-0.6, piece.depth + by)).toFixed(2) });
     const name = project.elements.find((e) => e.id === piece.elementId)?.name ?? '';
@@ -38,7 +40,7 @@ export function quickActions({ open, project, scene, element, pieceId, commands 
       { label: 'Flip', icon: 'flip', run: () => change({ flip: !piece.flip }) },
       { label: 'Nearer', icon: 'nearer', disabled: piece.depth <= -0.6, run: () => deeper(-0.2) },
       { label: 'Farther', icon: 'farther', disabled: piece.depth >= 0.95, run: () => deeper(0.2) },
-      { label: 'Hide it in this scene only', icon: 'hide', run: () => open.update((p) => changePieceHere(p, scene.id, piece.id, { hidden: true })) },
+      { label: 'Hide it in this scene only', icon: 'hide', disabled: !isShown, run: () => open.update((p) => changePieceHere(p, scene.id, piece.id, { hidden: true })) },
       { label: 'Remove from this background', icon: 'close', danger: true, run: () => commands.removePiece(id, piece.id, name) },
     ];
   }
@@ -78,6 +80,23 @@ export function quickActions({ open, project, scene, element, pieceId, commands 
     ];
     case 'narrator': return [];
   }
+}
+
+export function sceneActions({ open, project, scene, commands }: Pick<About, 'open' | 'project' | 'scene' | 'commands'>): Action[] {
+  const index = project.scenes.indexOf(scene);
+  const last = project.scenes.length - 1;
+  return [
+    { label: 'Move earlier', icon: 'earlier', disabled: index === 0, run: () => open.update((p) => moveScene(p, scene.id, index - 1)) },
+    { label: 'Move later', icon: 'later', disabled: index === last, run: () => open.update((p) => moveScene(p, scene.id, index + 1)) },
+    {
+      label: 'Duplicate', icon: 'copy', run: () => {
+        const id = newId();
+        open.update((p) => duplicateScene(p, scene.id, id));
+        commands.select({ kind: 'scene', sceneId: id });
+      },
+    },
+    { label: 'Delete this scene', icon: 'trash', danger: true, disabled: last === 0, run: () => commands.deleteScene(scene.id) },
+  ];
 }
 
 /** Everything, for a menu. */

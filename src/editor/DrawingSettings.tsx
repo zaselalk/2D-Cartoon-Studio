@@ -1,5 +1,5 @@
 /** Making and changing a thing's drawing with AI. Nothing replaces what is there until it is kept. */
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Asking, isDemo, Who } from '../ai/Asking';
 import { WithModel } from '../ai/ChooseModel';
 import { choiceFor } from '../ai/choices';
@@ -14,10 +14,12 @@ import { DrawingView } from '../DrawingView';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import { Color, Field } from './fields';
+import { Section } from './Panel';
 
 interface Props { open: OpenProject; project: Project; element: ElementOf<'thing'> }
 
-export function DrawingSettings({ open, project, element }: Props) {
+/** `children` are the words it is drawn from. */
+export function DrawingSettings({ open, project, element, children }: Props & { children: ReactNode }) {
   const { value: ai, error } = useAi();
   const [wish, setWish] = useState('');
   const proposal = useProposal(open, element.id);
@@ -25,11 +27,11 @@ export function DrawingSettings({ open, project, element }: Props) {
   if (proposal) return <Compare open={open} project={project} element={element} proposal={proposal} onDiscard={() => setWish(proposal.wish)} onKeep={() => setWish('')} />;
   const demo = !!ai && isDemo(ai, choiceFor(project, 'drawer').connection);
   return (
-    <section className="drawing-settings">
-      <h3>Drawing</h3>
+    <Section id="drawing" title="Drawing" note={drawing ? undefined : 'None'} className="drawing-settings">
       {drawing && !assetId && <span className="own-picture"><DrawingView drawing={drawing} label={name || 'Drawing'} /></span>}
       {drawing && assetId && <p className="note">It has a drawing too. Take away the picture below to show it.</p>}
       {drawing && !assetId && <Colors open={open} id={id} drawing={drawing} />}
+      {children}
       {error && <p className="bad">{error}</p>}
       {ai && (
         <Asking open={open} task={drawTask(id)} busy={drawing ? 'Changing the drawing…' : 'Drawing it…'}>
@@ -38,7 +40,7 @@ export function DrawingSettings({ open, project, element }: Props) {
               <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); void changeDrawing(open, id, wish.trim()); }}>
                 <Field label="Ask AI to change the drawing">
                   <textarea
-                    rows={2} maxLength={2000} dir="auto" value={wish} placeholder={demo ? 'The demo repaints it and adds a lamp' : 'Make the roof lower and add a spare wheel at the back'}
+                    className="grow" rows={1} maxLength={2000} dir="auto" value={wish} placeholder={demo ? 'Repaint it' : 'Make the roof lower'}
                     onChange={(e) => setWish(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
                   />
@@ -60,7 +62,7 @@ export function DrawingSettings({ open, project, element }: Props) {
       )}
       {!drawing && <p className="note">Uses the name and the description above. {assetId ? 'Your picture stays until you choose to keep the drawing.' : 'You see it before it is used.'}</p>}
       {!drawing && artOf(element) === 'painted' && <p className="note">This sounds better painted, which the studio cannot do yet. A drawing can stand in until then.</p>}
-    </section>
+    </Section>
   );
 }
 
@@ -70,7 +72,7 @@ function Colors({ open, id, drawing }: { open: OpenProject; id: string; drawing:
   const names = Object.keys(drawing.colors);
   if (names.length === 0) return null;
   return (
-    <div className="colors">
+    <div className="colors swatches">
       {names.map((name) => (
         <Color
           key={name} label={name.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase())} value={drawing.colors[name]}

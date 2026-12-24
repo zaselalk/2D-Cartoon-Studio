@@ -156,7 +156,7 @@ export function Studio({ open, onClose, onStory }: {
     if (!notice) return;
     open.undo();
     setNotice(null);
-    setSelection(notice.selection);
+    select(notice.selection);
   };
 
   const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
@@ -220,7 +220,7 @@ export function Studio({ open, onClose, onStory }: {
     if (isBox && key === 'escape') return target.blur();
     if (isBox || e.altKey || document.querySelector(':popover-open')) return;
     // Buttons in the picture and in menus are pressed with the space bar, as anywhere else.
-    if (key === ' ' && target.closest('.element-bar, .board, .menu')) return;
+    if (key === ' ' && target.closest('.element-bar, .board, .menu, .toolbar, summary')) return;
     if (key === ' ' && !target.matches('input')) {
       if (!e.repeat) player.toggle();
     } else if (key === 'delete' || key === 'backspace') deleteSelected();
@@ -359,13 +359,13 @@ export function Studio({ open, onClose, onStory }: {
               return (
                 <button
                   key={type} className={type} onClick={() => commands.add(type, actor?.id)} disabled={type !== 'camera' && !actor}
-                  title={type === 'camera' ? 'Add a camera shot at the playhead' : `Add for ${actor?.name || 'a character'} at the playhead`}
+                  title={type === 'camera' ? 'Add a camera shot at the playhead' : `${label}: add for ${actor?.name || 'a character'} at the playhead`}
                 >
-                  <Icon name={type} />{label}
+                  <Icon name={type} /><span>{label}</span>
                 </button>
               );
             })}
-            <FileButton accept={AUDIO_TYPES} onFile={addSound} className="sound"><Icon name="sound" />Sound</FileButton>
+            <FileButton accept={AUDIO_TYPES} onFile={addSound} className="sound" title="Add a sound file at the playhead"><Icon name="sound" /><span>Sound</span></FileButton>
           </span>
         )}
       />

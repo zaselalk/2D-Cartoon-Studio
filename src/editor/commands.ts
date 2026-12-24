@@ -1,6 +1,6 @@
 /** What can be done to the scene at the playhead. The buttons, menus and keys of the editor all go through these. */
 import {
-  addAsset, addClip, addElement, addToScene, duplicateThing, findScene, freeTime, removeElement, removeFromScene, removePiece, scenesWith, setPlace, turnRound,
+  addAsset, addClip, addElement, addToScene, duplicateThing, findScene, freeTime, removeElement, removeFromScene, removePiece, removeScene, scenesWith, setPlace, turnRound,
   updateElement,
 } from '../document/edit';
 import { layoutProject, layoutScene, sceneAt } from '../document/layout';
@@ -154,8 +154,9 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
       // Its settings are there after the next time the page is drawn.
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const part = document.querySelector('.inspector .drawing-settings');
+        if (part instanceof HTMLDetailsElement) part.open = true;
         part?.scrollIntoView({ block: 'start' });
-        part?.querySelector<HTMLElement>('textarea, button')?.focus({ preventScroll: true });
+        (part?.querySelector<HTMLElement>('.ask-ai textarea') ?? part?.querySelector<HTMLElement>('textarea, button'))?.focus({ preventScroll: true });
       }));
     },
 
@@ -169,6 +170,9 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
     },
     deleteEverywhere(id: string) {
       takeAway((p) => removeElement(p, id), `${nameIn(id)} is deleted from the whole cartoon.`, { kind: 'element', elementId: id });
+    },
+    deleteScene(sceneId: string) {
+      takeAway((p) => removeScene(p, sceneId), `${quoted(findScene(project(), sceneId)?.title ?? '')} is deleted.`, { kind: 'scene', sceneId });
     },
     /** Moves the playhead to where an element can first be seen or heard: in this scene if it is there, or else in the first scene with it. */
     goTo(id: string) {

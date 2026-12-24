@@ -1,26 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Asking, Who } from '../ai/Asking';
 import { needsModel, WithModel } from '../ai/ChooseModel';
 import { useAi } from '../ai/store';
 import { useTask } from '../ai/tasks';
 import { changeScene, make, MAKE, sceneTask } from '../ai/work';
 import {
-  addAsset, addToScene, anchorClip, canFollow, changePieceHere, duplicateScene, findClip, findScene, isTakeStale, moveClip, moveScene,
-  patchClip, positionAt, removeScene, setLineText, setPlace, STAGE_RANGE, trimClip, updateScene,
+  addAsset, anchorClip, canFollow, changePieceHere, findClip, findScene, isTakeStale, moveClip, patchClip, positionAt, setLineText, setPlace, STAGE_RANGE, trimClip, updateScene,
 } from '../document/edit';
 import { layoutProject, layoutScene } from '../document/layout';
 import { type Asset, type ClipOf, MOUTH_SHAPES, type PlaceElement, type Project, type Scene } from '../document/schema';
 import { editMouth, mouthIndex, shapeAt, splitMouth } from '../document/takes';
-import { abilitiesOf, elementsOf, findElement, isStaged, nameOf } from '../elements';
+import { abilitiesOf, elementsOf, findElement, isStaged, KINDS, nameOf } from '../elements';
 import { placeOf } from '../elements/place';
 import { Icon } from '../Icon';
 import { type Player, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
-import { ElementSettings, PlacedSettings } from './ElementSettings';
-import { Choice, Field, FileButton, NumberField, Panel, Slider, Toggle } from './fields';
 import type { Commands } from './commands';
+import { sceneActions } from './elementActions';
+import { ElementSettings } from './ElementSettings';
+import { Choice, Field, FileButton, NumberField, Slider, Toggle } from './fields';
 import { ACTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
 import { withAction } from './newClips';
+import { Panel, Section } from './Panel';
 import type { Selection } from './selection';
 import { ABILITY_OF } from './tracks';
 import { AUDIO_TYPES, importAudio } from './uploads';
@@ -67,7 +68,13 @@ function ClipSettings({ open, project, player, scene, clipId, freshLine, onDelet
   const { line, edge = 'start', at } = clip.start;
 
   return (
-    <Panel title={TYPE_LABELS[clip.type]} icon={clip.type}>
+    <Panel
+      title={TYPE_LABELS[clip.type]} icon={clip.type}
+      actions={[
+        { label: 'Duplicate (Ctrl+D)', icon: 'copy', run: onDuplicateClip },
+        { label: 'Delete (Delete key)', icon: 'trash', danger: true, run: onDeleteClip },
+      ]}
+    >
       {'elementId' in clip && (
         <Choice
           label={clip.type === 'show' || clip.type === 'move' ? 'What' : 'Who'} value={clip.elementId}
@@ -96,7 +103,7 @@ function ClipSettings({ open, project, player, scene, clipId, freshLine, onDelet
       {clip.type === 'camera' && <CameraSettings open={open} project={project} scene={scene} clip={clip} />}
       {clip.type === 'sound' && (
         <Slider
-          label="Volume" value={clip.volume} min={0} max={1.5} step={0.05}
+          label="Volume" percent value={clip.volume} min={0} max={1.5} step={0.05}
           onChange={(volume) => open.update((p) => patchClip(p, scene.id, clipId, 'sound', { volume }), merge('volume'))}
         />
       )}
@@ -118,27 +125,25 @@ function ClipSettings({ open, project, player, scene, clipId, freshLine, onDelet
           return patchClip(p, scene.id, clipId, clip.type, { start });
         })}
       />
-      {line === undefined
-        ? (
+      <div className="pair">
+        {line === undefined
+          ? (
+            <NumberField
+              label="Start" unit="s" value={placed.start} min={0} max={600}
+              onChange={(v) => open.update((p) => moveClip(p, scene.id, clipId, v), merge('start'))}
+            />
+          ) : (
+            <NumberField
+              label="Delay" unit="s" value={at} min={-60} max={600}
+              onChange={(v) => open.update((p) => moveClip(p, scene.id, clipId, placed.start + v - at), merge('start'))}
+            />
+          )}
+        {clip.type !== 'dialogue' && (
           <NumberField
-            label="Start" unit="s" value={placed.start} min={0} max={600}
-            onChange={(v) => open.update((p) => moveClip(p, scene.id, clipId, v), merge('start'))}
-          />
-        ) : (
-          <NumberField
-            label="Delay" unit="s" value={at} min={-60} max={600}
-            onChange={(v) => open.update((p) => moveClip(p, scene.id, clipId, placed.start + v - at), merge('start'))}
+            label="Length" unit="s" value={placed.duration} min={0.1} max={600}
+            onChange={(v) => open.update((p) => trimClip(p, scene.id, clipId, 'end', placed.start + v), merge('length'))}
           />
         )}
-      {clip.type !== 'dialogue' && (
-        <NumberField
-          label="Length" unit="s" value={placed.duration} min={0.1} max={600}
-          onChange={(v) => open.update((p) => trimClip(p, scene.id, clipId, 'end', placed.start + v), merge('length'))}
-        />
-      )}
-      <div className="buttons">
-        <button onClick={onDuplicateClip} title="Ctrl+D"><Icon name="copy" />Duplicate</button>
-        <button className="danger" onClick={onDeleteClip} title="Delete key"><Icon name="trash" />Delete</button>
       </div>
     </Panel>
   );
@@ -243,7 +248,7 @@ function MoveSettings({ open, project, scene, clip, start }: { open: OpenProject
     <>
       <Slider label="Moves to" value={clip.toX ?? before.x} min={-200} max={2120} step={5} onChange={(toX) => patch({ toX }, 'x')} />
       <Slider label="Height above the ground" value={clip.toY ?? before.y} min={0} max={900} step={5} onChange={(toY) => patch({ toY }, 'y')} />
-      <Slider label="Size" value={clip.toScale ?? size} min={0.1} max={4} step={0.05} onChange={(toScale) => patch({ toScale }, 'scale')} />
+      <Slider label="Size" percent value={clip.toScale ?? size} min={0.1} max={4} step={0.05} onChange={(toScale) => patch({ toScale }, 'scale')} />
       <p className="note">You can also move the playhead into this clip and drag it in the picture.</p>
     </>
   );
@@ -280,14 +285,13 @@ function CameraSettings({ open, project, scene, clip }: { open: OpenProject; pro
 
 // --- Scenes ------------------------------------------------------------------
 
-function SceneSettings({ open, project, scene, onSelect }: Props & { scene: Scene }) {
+function SceneSettings({ open, project, scene, commands, onSelect }: Props & { scene: Scene }) {
   const index = project.scenes.indexOf(scene);
   const change = (fn: (s: Scene) => Scene, merge?: string) => open.update((p) => updateScene(p, scene.id, fn), merge);
   const place = placeOf(project, scene);
-  const outside = project.elements.filter((e) => isStaged(e) && !scene.placed.some((x) => x.elementId === e.id));
 
   return (
-    <Panel title="Scene" icon="scene">
+    <Panel title="Scene" icon="scene" actions={sceneActions({ open, project, scene, commands })}>
       <AskAi open={open} project={project} sceneId={scene.id} />
       <Field label="Title">
         <input
@@ -295,13 +299,13 @@ function SceneSettings({ open, project, scene, onSelect }: Props & { scene: Scen
           onChange={(e) => { const title = e.target.value; change((s) => ({ ...s, title }), `${scene.id}-title`); }}
         />
       </Field>
-      <Choice
-        label="Background" value={scene.placeId}
-        options={elementsOf(project, 'place').map((e): [string, string] => [e.id, e.name || 'No name'])}
-        onChange={(placeId) => open.update((p) => setPlace(p, scene.id, placeId))}
-      />
-      {place && <div className="buttons"><button onClick={() => onSelect({ kind: 'element', elementId: place.id })}><Icon name="scene" />Change this background</button></div>}
-      {place && place.pieces.length > 0 && <PiecesHere open={open} project={project} scene={scene} place={place} />}
+      <Beside button={place && <button onClick={() => onSelect({ kind: 'element', elementId: place.id })} title="Change this background" aria-label="Change this background"><Icon name="edit" /></button>}>
+        <Choice
+          label="Background" value={scene.placeId}
+          options={elementsOf(project, 'place').map((e): [string, string] => [e.id, e.name || 'No name'])}
+          onChange={(placeId) => open.update((p) => setPlace(p, scene.id, placeId))}
+        />
+      </Beside>
       {index > 0 && (
         <Choice
           label="Comes in with" value={scene.transition} options={{ cut: 'A cut', fade: 'A fade through black' }}
@@ -323,44 +327,31 @@ function SceneSettings({ open, project, scene, onSelect }: Props & { scene: Scen
       )}
 
       <h3>In this scene</h3>
-      {scene.placed.length === 0 && <p className="note">Nothing yet.</p>}
-      {scene.placed.map((entry) => {
-        const element = findElement(project, entry.elementId);
-        return element && (
-          <fieldset key={element.id} className="cast">
-            <legend><button className="link" onClick={() => onSelect({ kind: 'element', elementId: element.id })}>{element.name || 'No name'}</button></legend>
-            <PlacedSettings open={open} project={project} scene={scene} entry={entry} element={element} />
-          </fieldset>
-        );
-      })}
-      {outside.length > 0 && (
-        <Choice
-          label="Bring in" value="" options={[['', 'Choose…'], ...outside.map((c): [string, string] => [c.id, c.name || 'No name'])]}
-          onChange={(id) => { if (id) open.update((p) => addToScene(p, scene.id, id)); }}
-        />
+      {scene.placed.length === 0 ? <p className="note">Nothing yet. Use the Add button beside the scenes.</p> : (
+        <ul className="links">
+          {scene.placed.map(({ elementId }) => {
+            const element = findElement(project, elementId);
+            return element && (
+              <li key={elementId}>
+                <button onClick={() => onSelect({ kind: 'element', elementId })}><Icon name={KINDS[element.kind].icon} /><span>{element.name || 'No name'}</span></button>
+              </li>
+            );
+          })}
+        </ul>
       )}
-
-      <div className="buttons">
-        <button disabled={index === 0} onClick={() => open.update((p) => moveScene(p, scene.id, index - 1))}>Move earlier</button>
-        <button disabled={index === project.scenes.length - 1} onClick={() => open.update((p) => moveScene(p, scene.id, index + 1))}>Move later</button>
-        <button onClick={() => {
-          open.update((p) => duplicateScene(p, scene.id));
-          onSelect({ kind: 'scene', sceneId: open.getState().project.scenes[index + 1].id });
-        }}
-        >
-          Duplicate
-        </button>
-        <button className="danger" disabled={project.scenes.length === 1} onClick={() => open.update((p) => removeScene(p, scene.id))}>Delete</button>
-      </div>
+      {place && place.pieces.length > 0 && <PiecesHere open={open} project={project} scene={scene} place={place} />}
     </Panel>
   );
 }
 
+/** A field with a button at its end. */
+const Beside = ({ button, children }: { button: ReactNode; children: ReactNode }) => <div className="beside">{children}{button}</div>;
+
 /** What this scene changes about the pieces of a background it may share with others. */
 function PiecesHere({ open, project, scene, place }: { open: OpenProject; project: Project; scene: Scene; place: PlaceElement }) {
   return (
-    <details className="pieces-here">
-      <summary>Pieces of the background, in this scene only</summary>
+    <Section id="pieces-here" title="Pieces of its background" closed>
+      <p className="note">These changes show in this scene only.</p>
       {place.pieces.map((piece) => {
         const here = scene.pieces?.[piece.id];
         const moved = here?.x !== undefined || here?.y !== undefined;
@@ -378,29 +369,32 @@ function PiecesHere({ open, project, scene, place }: { open: OpenProject; projec
           </fieldset>
         );
       })}
-    </details>
+    </Section>
   );
 }
 
-/** Changes the scene from a sentence, as one step that can be undone. */
+/** Changes the scene from a sentence, as one step that can be undone. It is one line until it is used. */
 function AskAi({ open, project, sceneId }: { open: OpenProject; project: Project; sceneId: string }) {
   const { value: ai } = useAi();
   const [wish, setWish] = useState('');
+  const [used, setUsed] = useState(false);
   if (!ai) return null;
   return (
     <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); if (needsModel(ai, project, 'director')) return; void changeScene(open, sceneId, wish).then((ok) => { if (ok) setWish(''); }); }}>
       <Asking open={open} task={sceneTask(sceneId)} busy="Changing the scene…">
         <Field label="Ask AI to change this scene">
           <textarea
-            rows={2} maxLength={2000} dir="auto" value={wish} placeholder="Make it funnier, or add a close-up on the last line"
+            className="grow" rows={1} maxLength={2000} dir="auto" value={wish} placeholder="Make it funnier" onFocus={() => setUsed(true)}
             onChange={(e) => setWish(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
           />
         </Field>
-        <WithModel open={open} project={project} ai={ai} job="director">
-          <button disabled={!wish.trim()}><Icon name="ai" />Change the scene</button>
-          <Who ai={ai} project={project} job="director" />
-        </WithModel>
+        {(used || wish) && (
+          <WithModel open={open} project={project} ai={ai} job="director">
+            <button disabled={!wish.trim()}><Icon name="ai" />Change the scene</button>
+            <Who ai={ai} project={project} job="director" />
+          </WithModel>
+        )}
       </Asking>
     </form>
   );
@@ -437,7 +431,7 @@ function MusicSettings({ open, project, onError }: Props) {
       <FileButton accept={AUDIO_TYPES} disabled={busy} onFile={upload}>{busy ? 'Adding…' : 'Add a music file'}</FileButton>
       {music && (
         <Slider
-          label="Volume" value={music.volume} min={0} max={1} step={0.02}
+          label="Volume" percent value={music.volume} min={0} max={1} step={0.02}
           onChange={(volume) => open.update((p) => (p.music ? { ...p, music: { ...p.music, volume } } : p), 'music-volume')}
         />
       )}

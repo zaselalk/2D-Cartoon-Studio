@@ -1,11 +1,10 @@
 /** The settings of one element, and of how it is placed in the scene being worked on. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAi } from '../ai/store';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { assetSource } from '../ai/work';
 import {
-  addAsset, addNewPiece, addPiece, addToScene, describeElement, removeFromScene, removePiece, scenesWith, setPlace, setWords,
-  STAGE_RANGE, updateElement, updatePiece, updatePlaced,
+  addAsset, addNewPiece, addPiece, describeElement, scenesWith, setWords, STAGE_RANGE, updateElement, updatePiece, updatePlaced,
 } from '../document/edit';
 import type { Asset, Element, ElementKind, ElementOf, Look, Placed, PlaceElement, Project, Scene, Speaker } from '../document/schema';
 import { usualGround } from '../document/takes';
@@ -14,9 +13,11 @@ import { elementsOf, findElement, isSpeaker, isStaged, KINDS, nameOf } from '../
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import type { Commands } from './commands';
-import { Choice, Color, Field, FileButton, Panel, Slider, Toggle } from './fields';
 import { DrawingSettings } from './DrawingSettings';
+import { quickActions } from './elementActions';
+import { Choice, Color, Field, FileButton, Slider, Toggle } from './fields';
 import { BACKGROUND_LABELS, BUILD_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
+import { Panel, Section, Toolbar } from './Panel';
 import type { Selection } from './selection';
 import { IMAGE_TYPES, importImage } from './uploads';
 
@@ -48,66 +49,43 @@ export function ElementSettings(props: Props & { element: Element; pieceId?: str
   const entry = scene.placed.find((c) => c.elementId === id);
   const used = scenesWith(project, id).length;
   const inUse = project.scenes.some((s) => s.placeId === id);
+  const title = scene.title || 'this scene';
   return (
-    <Panel title={KINDS[kind].label} icon={KINDS[kind].icon}>
+    // What can be done to a piece is beside that piece, further down.
+    <Panel title={KINDS[kind].label} icon={KINDS[kind].icon} actions={quickActions({ open, project, scene, element, commands })}>
       <Field label="Name">
         <input type="text" value={name} maxLength={80} onChange={(e) => { const next = e.target.value; open.update((p) => describeElement(p, id, { name: next }), `${id}-name`); }} />
       </Field>
+      {(isStaged(element) ? !entry : kind === 'place' && scene.placeId !== id) && (
+        <div className="buttons">
+          <button onClick={() => commands.bringIn(id)}><Icon name="plus" />{kind === 'place' ? `Use it in “${title}”` : `Bring it into “${title}”`}</button>
+        </div>
+      )}
+      {entry && (kind === 'character' || kind === 'thing') && (
+        <Section id="here" title={`In “${title}”`}><PlacedSettings open={open} project={project} scene={scene} entry={entry} kind={kind} /></Section>
+      )}
       <Settings {...props} />
-      {isStaged(element) && (
-        <>
-          <h3>In “{scene.title || 'this scene'}”</h3>
-          {entry
-            ? <PlacedSettings open={open} project={project} scene={scene} entry={entry} element={element} />
-            : <div className="buttons"><button onClick={() => open.update((p) => addToScene(p, scene.id, id))}>Bring it into this scene</button></div>}
-        </>
-      )}
-      {kind === 'place' && scene.placeId !== id && (
-        <div className="buttons"><button onClick={() => open.update((p) => setPlace(p, scene.id, id))}>Use it in “{scene.title || 'this scene'}”</button></div>
-      )}
-      <p className="note">In {used} of {project.scenes.length} {project.scenes.length === 1 ? 'scene' : 'scenes'}.{inUse && ' To delete it, first give its scenes another background.'}</p>
-      <div className="buttons">
-        <button
-          className="danger" disabled={inUse}
-          onClick={() => commands.deleteEverywhere(id)}
-        >
-          <Icon name="trash" />Delete everywhere
-        </button>
-      </div>
+      <footer>
+        <p className="note">In {used} of {project.scenes.length} {project.scenes.length === 1 ? 'scene' : 'scenes'}.{inUse && ' To delete it, first give its scenes another background.'}</p>
+        <div className="buttons">
+          <button className="danger" disabled={inUse} onClick={() => commands.deleteEverywhere(id)}><Icon name="trash" />Delete everywhere</button>
+        </div>
+      </footer>
     </Panel>
   );
 }
 
-/** Where and how an element is in one scene. */
-export function PlacedSettings({ open, project, scene, entry, element }: {
-  open: OpenProject; project: Project; scene: Scene; entry: Placed; element: Element;
-}) {
+/** Where and how large an element is when a scene starts. */
+function PlacedSettings({ open, project, scene, entry, kind }: { open: OpenProject; project: Project; scene: Scene; entry: Placed; kind: 'character' | 'thing' }) {
   const [min, max] = STAGE_RANGE[project.shape];
-  const { kind, id } = element;
-  const patch = (change: Partial<Placed>, merge?: string) =>
-    open.update((p) => updatePlaced(p, scene.id, id, change), merge && `${scene.id}-${id}-${merge}`);
-  const layered = kind === 'thing' || kind === 'picture';
+  const patch = (change: Partial<Placed>, merge: string) =>
+    open.update((p) => updatePlaced(p, scene.id, entry.elementId, change), `${scene.id}-${entry.elementId}-${merge}`);
+  if (kind === 'character') return <Slider label="Starts at" value={entry.x} min={min} max={max} step={5} onChange={(x) => patch({ x }, 'x')} />;
   return (
     <>
-      {kind === 'character' && <Slider label="Starts at" value={entry.x} min={min} max={max} step={5} onChange={(x) => patch({ x }, 'x')} />}
-      {kind === 'thing' && (
-        <>
-          <Slider label="Starts at" value={entry.x} min={-200} max={2120} step={5} onChange={(x) => patch({ x }, 'x')} />
-          <Slider label="Height above the ground" value={entry.y ?? 0} min={0} max={900} step={5} onChange={(y) => patch({ y }, 'y')} />
-          <Slider label="Size here" value={entry.scale ?? 1} min={0.1} max={4} step={0.05} onChange={(scale) => patch({ scale }, 'scale')} />
-        </>
-      )}
-      {layered && (
-        <Choice
-          label="Goes" value={entry.layer ?? (kind === 'thing' ? 'behind' : 'front')}
-          options={{ behind: 'Behind the characters', front: 'In front of the characters' }} onChange={(layer) => patch({ layer })}
-        />
-      )}
-      <div className="buttons">
-        {kind === 'character' && <button onClick={() => patch({ facing: entry.facing === 'left' ? 'right' : 'left' })}>Faces {entry.facing}</button>}
-        {kind === 'thing' && <button aria-pressed={entry.facing === 'left'} onClick={() => patch({ facing: entry.facing === 'left' ? 'right' : 'left' })}>Flip</button>}
-        <button onClick={() => open.update((p) => removeFromScene(p, scene.id, id))} aria-label={`Remove ${element.name} from this scene`}>Remove from scene</button>
-      </div>
+      <Slider label="Starts at" value={entry.x} min={-200} max={2120} step={5} onChange={(x) => patch({ x }, 'x')} />
+      <Slider label="Height above ground" value={entry.y ?? 0} min={0} max={900} step={5} onChange={(y) => patch({ y }, 'y')} />
+      <Slider label="Size here" percent value={entry.scale ?? 1} min={0.1} max={4} step={0.05} onChange={(scale) => patch({ scale }, 'scale')} />
     </>
   );
 }
@@ -165,11 +143,10 @@ function PictureChoice({ open, project, element, onError, hint }: Props & { elem
 function VoiceSettings({ open, project, speaker }: { open: OpenProject; project: Project; speaker: Speaker }) {
   const { value: ai, error } = useAi();
   return (
-    <>
-      <h3>Voice</h3>
+    <Section id={`voice-${speaker.kind}`} title="Voice" closed={speaker.kind !== 'narrator'} note={speaker.voice ? 'Their own' : "The cartoon's"}>
       {error && <p className="bad">{error}</p>}
       {ai && isSpeaker(speaker) && <VoiceChoice open={open} project={project} speaker={speaker} ai={ai} />}
-    </>
+    </Section>
   );
 }
 
@@ -181,18 +158,24 @@ function CharacterSettings({ open, project, element }: For<'character'>) {
     open.update((p) => updateElement(p, id, 'character', (c) => ({ ...c, look: { ...c.look, ...change } })), merge && `${id}-${merge}`);
   return (
     <>
-      <Choice label="Hair" value={look.hairStyle} options={HAIR_LABELS} onChange={(hairStyle) => patch({ hairStyle })} />
-      <Choice label="Build" value={look.build} options={BUILD_LABELS} onChange={(build) => patch({ build })} />
-      <Slider label="Height" value={look.height} min={0.5} max={1.25} step={0.01} onChange={(height) => patch({ height }, 'height')} />
-      <div className="colors">
-        <Color label="Skin" value={look.skin} onChange={(skin) => patch({ skin }, 'skin')} />
-        <Color label="Hair" value={look.hair} onChange={(hair) => patch({ hair }, 'hair')} />
-        <Color label="Top" value={look.top} onChange={(top) => patch({ top }, 'top')} />
-        <Color label="Trousers" value={look.bottom} onChange={(bottom) => patch({ bottom }, 'bottom')} />
-        <Color label="Shoes" value={look.shoes} onChange={(shoes) => patch({ shoes }, 'shoes')} />
-      </div>
-      <Toggle label="Glasses" value={look.glasses} onChange={(glasses) => patch({ glasses })} />
-      <Toggle label="Beard" value={look.beard} onChange={(beard) => patch({ beard })} />
+      <Section id="look" title="Look">
+        <div className="pair">
+          <Choice label="Hair" value={look.hairStyle} options={HAIR_LABELS} onChange={(hairStyle) => patch({ hairStyle })} />
+          <Choice label="Build" value={look.build} options={BUILD_LABELS} onChange={(build) => patch({ build })} />
+        </div>
+        <Slider label="Height" percent value={look.height} min={0.5} max={1.25} step={0.01} onChange={(height) => patch({ height }, 'height')} />
+        <div className="colors">
+          <Color label="Skin" value={look.skin} onChange={(skin) => patch({ skin }, 'skin')} />
+          <Color label="Hair" value={look.hair} onChange={(hair) => patch({ hair }, 'hair')} />
+          <Color label="Top" value={look.top} onChange={(top) => patch({ top }, 'top')} />
+          <Color label="Trousers" value={look.bottom} onChange={(bottom) => patch({ bottom }, 'bottom')} />
+          <Color label="Shoes" value={look.shoes} onChange={(shoes) => patch({ shoes }, 'shoes')} />
+        </div>
+        <div className="pair">
+          <Toggle label="Glasses" value={look.glasses} onChange={(glasses) => patch({ glasses })} />
+          <Toggle label="Beard" value={look.beard} onChange={(beard) => patch({ beard })} />
+        </div>
+      </Section>
       <VoiceSettings open={open} project={project} speaker={element} />
     </>
   );
@@ -213,12 +196,14 @@ function ThingSettings(props: For<'thing'>) {
   const patch = (change: Partial<ElementOf<'thing'>>, merge: string) => open.update((p) => updateElement(p, id, 'thing', (e) => ({ ...e, ...change })), `${id}-${merge}`);
   return (
     <>
-      <About open={open} element={element} label="What it looks like" placeholder="A shiny red sports car, seen from the side" />
-      <DrawingSettings key={id} open={open} project={props.project} element={element} />
-      <h3>Picture</h3>
-      <PictureChoice {...props} hint="PNG or WebP pictures with a see-through background work best." />
-      <Slider label={`Height: ${height.toFixed(2)} × a person`} value={height} min={0.05} max={6} step={0.05} onChange={(v) => patch({ height: v }, 'height')} />
+      <Slider label="Usual height" unit="× a person" value={height} min={0.05} max={6} step={0.05} onChange={(v) => patch({ height: v }, 'height')} />
       {!assetId && !drawing && <Slider label="Shape of the box: tall to wide" value={ratio} min={0.2} max={4} step={0.1} onChange={(v) => patch({ ratio: v }, 'ratio')} />}
+      <DrawingSettings key={id} open={open} project={props.project} element={element}>
+        <About open={open} element={element} label="What it looks like" placeholder="A shiny red sports car, seen from the side" />
+      </DrawingSettings>
+      <Section id="own-picture" title="Own picture" closed note={assetId ? 'In use' : 'None'}>
+        <PictureChoice {...props} hint="PNG or WebP pictures with a see-through background work best." />
+      </Section>
     </>
   );
 }
@@ -255,7 +240,13 @@ function TextSettings({ open, project, element }: For<'text'>) {
   );
 }
 
-function PlaceSettings({ open, project, element, pieceId, scene, onSelect, onError }: For<'place'> & { pieceId?: string }) {
+function PlaceSettings({ open, project, element, pieceId, scene, commands, onSelect, onError }: For<'place'> & { pieceId?: string }) {
+  const chosen = useRef<HTMLDetailsElement>(null);
+  // Only the settings scroll: on a phone they are below the picture that was just tapped.
+  useEffect(() => {
+    const panel = chosen.current?.closest('.inspector');
+    if (panel && chosen.current && panel.scrollHeight > panel.clientHeight) panel.scrollTop += chosen.current.getBoundingClientRect().top - panel.getBoundingClientRect().top - 60;
+  }, [pieceId]);
   const { id, base, pieces } = element;
   const pictures = project.assets.filter((a) => a.kind === 'image');
   const setBase = (next: PlaceElement['base'], merge?: string) => open.update((p) => updateElement(p, id, 'place', (e) => ({ ...e, base: next })), merge && `${id}-${merge}`);
@@ -264,79 +255,79 @@ function PlaceSettings({ open, project, element, pieceId, scene, onSelect, onErr
   const select = (piece: string) => onSelect({ kind: 'element', elementId: id, pieceId: piece });
   return (
     <>
-      <About open={open} element={element} label="What it looks like" placeholder="A dusty road in front of a huge rock" />
-      <Choice
-        label="Made of" value={base.kind === 'builtin' ? base.name : base.kind === 'color' ? '#color' : `#${base.assetId}`}
-        options={[
-          ['#color', 'Plain sky and ground'], ...(Object.entries(BACKGROUND_LABELS) as [string, string][]).map(([key, label]): [string, string] => [key, `Ready-made: ${label}`]),
-          ...pictures.map((a): [string, string] => [`#${a.id}`, a.name]),
-        ]}
-        onChange={(value) => setBase(
-          value === '#color' ? { kind: 'color', sky: '#bfe3f5', ground: '#a9c77b' }
-            : value.startsWith('#') ? { kind: 'image', assetId: value.slice(1), ground }
-              : { kind: 'builtin', name: value as keyof typeof BACKGROUND_LABELS })}
-      />
-      <OwnPicture
-        project={project} onError={onError}
-        onPicture={(asset) => open.update((p) => updateElement(addAsset(p, asset), id, 'place', (e) => ({ ...e, base: { kind: 'image', assetId: asset.id, ground } })))}
-      >
-        Use my own picture
-      </OwnPicture>
-      {base.kind === 'image' && (
-        <Slider
-          label="Floor height in picture" value={1 - base.ground} min={0.05} max={0.6} step={0.01}
-          onChange={(v) => setBase({ ...base, ground: +(1 - v).toFixed(2) }, 'ground')}
-        />
-      )}
-      {base.kind === 'color' && (
-        <div className="colors">
-          <Color label="Sky" value={base.sky} onChange={(sky) => setBase({ ...base, sky }, 'sky')} />
-          <Color label="Ground" value={base.ground} onChange={(color) => setBase({ ...base, ground: color }, 'ground-color')} />
-        </div>
-      )}
-
-      <h3>Pieces</h3>
-      <p className="note">
-        {pieces.length === 0 ? 'Add things such as rocks, trees or clouds to build this background up.'
-          : scene.placeId === id ? 'Drag them in the picture. Changes show in every scene set here.' : 'Go to a scene set here to drag them in the picture.'}
-      </p>
-      {pieces.map((piece) => {
-        const change = (to: Partial<typeof piece>, merge?: string) => open.update((p) => updatePiece(p, id, piece.id, to), merge && `${piece.id}-${merge}`);
-        const name = nameOf(project, piece.elementId) || 'No name';
-        return (
-          <details key={piece.id} className="piece" open={piece.id === pieceId} onToggle={(e) => { if (e.currentTarget.open && piece.id !== pieceId) select(piece.id); }}>
-            <summary>{name}</summary>
-            <Slider label="Position" value={piece.x} min={-200} max={2120} step={5} onChange={(x) => change({ x }, 'x')} />
-            <Slider label="Height above the ground" value={piece.y} min={0} max={900} step={5} onChange={(y) => change({ y }, 'y')} />
-            <Slider label="Size" value={piece.scale} min={0.1} max={6} step={0.05} onChange={(scale) => change({ scale }, 'scale')} />
-            <Slider label={piece.depth < 0 ? 'Distance: in front of the characters' : piece.depth > 0.6 ? 'Distance: far away' : 'Distance: behind the characters'} value={piece.depth} min={-0.6} max={0.95} step={0.05} onChange={(depth) => change({ depth }, 'depth')} />
-            <div className="buttons">
-              <button aria-pressed={piece.flip} onClick={() => change({ flip: !piece.flip })}>Flip</button>
-              <button onClick={() => onSelect({ kind: 'element', elementId: piece.elementId })}>Its picture</button>
-              <button onClick={() => open.update((p) => removePiece(p, id, piece.id))}>Remove</button>
-            </div>
-          </details>
-        );
-      })}
-      {things.length > 0 && (
+      <Section id="base" title="Background">
+        <About open={open} element={element} label="What it looks like" placeholder="A dusty road in front of a huge rock" />
         <Choice
-          label="Add a thing you have" value="" options={[['', 'Choose…'], ...things.map((e): [string, string] => [e.id, e.name || 'No name'])]}
-          onChange={(thing) => { if (!thing) return; const made = newId(); open.update((p) => addPiece(p, id, thing, made)); select(made); }}
+          label="Made of" value={base.kind === 'builtin' ? base.name : base.kind === 'color' ? '#color' : `#${base.assetId}`}
+          options={[
+            ['#color', 'Plain sky and ground'], ...(Object.entries(BACKGROUND_LABELS) as [string, string][]).map(([key, label]): [string, string] => [key, `Ready-made: ${label}`]),
+            ...pictures.map((a): [string, string] => [`#${a.id}`, a.name]),
+          ]}
+          onChange={(value) => setBase(
+            value === '#color' ? { kind: 'color', sky: '#bfe3f5', ground: '#a9c77b' }
+              : value.startsWith('#') ? { kind: 'image', assetId: value.slice(1), ground }
+                : { kind: 'builtin', name: value as keyof typeof BACKGROUND_LABELS })}
         />
-      )}
-      <div className="buttons">
-        <button onClick={() => { const made = newId(); open.update((p) => addNewPiece(p, id, {}, made)); select(made); }}>New thing</button>
         <OwnPicture
           project={project} onError={onError}
-          onPicture={(asset) => {
-            const made = newId();
-            open.update((p) => addNewPiece(addAsset(p, asset), id, { name: asset.name.slice(0, 80), assetId: asset.id }, made));
-            if (findElement(open.getState().project, id)) select(made);
-          }}
+          onPicture={(asset) => open.update((p) => updateElement(addAsset(p, asset), id, 'place', (e) => ({ ...e, base: { kind: 'image', assetId: asset.id, ground } })))}
         >
-          From my own picture
+          Use my own picture
         </OwnPicture>
-      </div>
+        {base.kind === 'image' && (
+          <Slider
+            label="Floor height in picture" percent value={1 - base.ground} min={0.05} max={0.6} step={0.01}
+            onChange={(v) => setBase({ ...base, ground: +(1 - v).toFixed(2) }, 'ground')}
+          />
+        )}
+        {base.kind === 'color' && (
+          <div className="colors">
+            <Color label="Sky" value={base.sky} onChange={(sky) => setBase({ ...base, sky }, 'sky')} />
+            <Color label="Ground" value={base.ground} onChange={(color) => setBase({ ...base, ground: color }, 'ground-color')} />
+          </div>
+        )}
+
+      </Section>
+      <Section id="pieces" title="Pieces" note={pieces.length ? String(pieces.length) : 'None'} needed={pieceId !== undefined}>
+        <p className="note">
+          {pieces.length === 0 ? 'Add things such as rocks, trees or clouds to build this background up.'
+            : scene.placeId === id ? 'Drag them in the picture. Changes show in every scene set here.' : 'Go to a scene set here to drag them in the picture.'}
+        </p>
+        {pieces.map((piece) => {
+          const change = (to: Partial<typeof piece>, merge?: string) => open.update((p) => updatePiece(p, id, piece.id, to), merge && `${piece.id}-${merge}`);
+          const name = nameOf(project, piece.elementId) || 'No name';
+          return (
+            <details key={piece.id} ref={piece.id === pieceId ? chosen : undefined} className="piece" open={piece.id === pieceId} onToggle={(e) => { if (e.currentTarget.open && piece.id !== pieceId) select(piece.id); }}>
+              <summary>{name}</summary>
+              <Toolbar label={`Change ${name}`} actions={quickActions({ open, project, scene, element, pieceId: piece.id, commands })} />
+              <Slider label="Position" value={piece.x} min={-200} max={2120} step={5} onChange={(x) => change({ x }, 'x')} />
+              <Slider label="Height above ground" value={piece.y} min={0} max={900} step={5} onChange={(y) => change({ y }, 'y')} />
+              <Slider label="Size" percent value={piece.scale} min={0.1} max={6} step={0.05} onChange={(scale) => change({ scale }, 'scale')} />
+              <Slider label={piece.depth < 0 ? 'Distance: in front of the characters' : piece.depth > 0.6 ? 'Distance: far away' : 'Distance: behind the characters'} value={piece.depth} min={-0.6} max={0.95} step={0.05} onChange={(depth) => change({ depth }, 'depth')} />
+              <div className="buttons"><button onClick={() => onSelect({ kind: 'element', elementId: piece.elementId })}>Change its drawing or picture</button></div>
+            </details>
+          );
+        })}
+        {things.length > 0 && (
+          <Choice
+            label="Add a thing you have" value="" options={[['', 'Choose…'], ...things.map((e): [string, string] => [e.id, e.name || 'No name'])]}
+            onChange={(thing) => { if (!thing) return; const made = newId(); open.update((p) => addPiece(p, id, thing, made)); select(made); }}
+          />
+        )}
+        <div className="buttons">
+          <button onClick={() => { const made = newId(); open.update((p) => addNewPiece(p, id, {}, made)); select(made); }}>New thing</button>
+          <OwnPicture
+            project={project} onError={onError}
+            onPicture={(asset) => {
+              const made = newId();
+              open.update((p) => addNewPiece(addAsset(p, asset), id, { name: asset.name.slice(0, 80), assetId: asset.id }, made));
+              if (findElement(open.getState().project, id)) select(made);
+            }}
+          >
+            From my own picture
+          </OwnPicture>
+        </div>
+      </Section>
     </>
   );
 }

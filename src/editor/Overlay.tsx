@@ -4,15 +4,14 @@ import { changePieceHere, setWords } from '../document/edit';
 import type { Project, Scene } from '../document/schema';
 import { findElement } from '../elements';
 import type { Rect } from '../elements/world';
-import { Icon } from '../Icon';
 import { type Player, playingOf, usePlayer } from '../player';
 import type { Format } from '../project';
 import type { OpenProject } from '../projectStore';
 import type { Stage } from '../stage';
 import type { Commands } from './commands';
 import { quickActions } from './elementActions';
-import { FileButton } from './fields';
-import { type Action, type OpenMenu, under } from './Menu';
+import type { Action, OpenMenu } from './Menu';
+import { ActionButtons } from './Panel';
 
 /** What is outlined: an element, or one piece of a place. */
 export interface Target { elementId: string; pieceId?: string }
@@ -146,17 +145,7 @@ function Bar({ actions, seen, size, name, onMenu }: { actions: Action[]; seen: R
   const top = below + BAR <= size.height - 4 ? below : above >= 4 ? above : size.height - BAR - GAP;
   return (
     <div className="element-bar" role="toolbar" aria-label={`Change ${name || 'this'}`} style={{ left, top }} onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-      {actions.map(({ label, icon, run, choices, file, danger, disabled }) => {
-        if (file) return <FileButton key={label} accept={file.accept} onFile={file.onFile} title={label}><Icon name={icon!} /></FileButton>;
-        return (
-          <button
-            key={label} className={danger ? 'danger' : ''} title={label} aria-label={label} disabled={disabled} aria-haspopup={choices ? 'menu' : undefined}
-            onClick={(e) => (choices ? onMenu({ label, actions: choices, ...under(e.currentTarget) }) : run?.())}
-          >
-            <Icon name={icon!} />
-          </button>
-        );
-      })}
+      <ActionButtons actions={actions} onMenu={onMenu} />
     </div>
   );
 }
