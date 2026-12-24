@@ -1,59 +1,26 @@
 import { Fragment, memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { moveClip, trimClip } from '../document/edit';
-import { FPS, layoutProject, type PlacedClip, type PlacedScene } from '../document/layout';
+import { FPS, layoutProject, type PlacedScene } from '../document/layout';
 import type { Clip, Project } from '../document/schema';
 import { editMouth, moveMouth } from '../document/takes';
 import { newId } from '../document/templates';
-import { isStaged } from '../elements';
 import { Icon } from '../Icon';
 import { type Player, timeOf, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
 import { clipLabel, MOUTH_LABELS } from './labels';
+import { type Item, type Row, rowsOf } from './rows';
 import type { Selection } from './selection';
-import { tracksOf } from './tracks';
 
 const LANE = 26;
 /** Width of the track names, as in the stylesheet. */
-const LABELS = 112;
+const LABELS = 120;
 const MIN_ZOOM = 6;
 const MAX_ZOOM = 400;
 /** A very short cartoon does not need stretching over the whole window. */
 const MAX_FIT_ZOOM = 130;
 const SNAP_PX = 8;
 
-interface Item { placed: PlacedClip; scene: PlacedScene; lane: number }
 type AddableType = Exclude<Clip['type'], 'sound'>;
-interface Track { key: string; label: string; type: Clip['type']; elementId?: string; /** Shown beside the element's first track. */ name?: string }
-interface Row extends Track { items: Item[]; lanes: number; /** Scenes it is in view of from start to end. */ always: PlacedScene[] }
-
-function makeRow(track: Track, layout: PlacedScene[]): Row {
-  const belongs = (clip: Clip) => clip.type === track.type && ('elementId' in clip ? clip.elementId : undefined) === track.elementId;
-  const laneEnds: number[] = [];
-  const items = layout.flatMap((scene) => scene.clips.filter((c) => belongs(c.clip)).map((placed): Item => {
-    const start = scene.start + placed.start;
-    // Clips that overlap sit on separate lanes so each can still be grabbed.
-    let lane = laneEnds.findIndex((end) => end <= start + 2e-3);
-    if (lane < 0) lane = laneEnds.length;
-    laneEnds[lane] = Math.min(scene.start + scene.duration, start + placed.duration);
-    return { placed, scene, lane };
-  }));
-  const always = track.type !== 'show' ? [] : layout.filter((s) => (
-    s.scene.placed.some((c) => c.elementId === track.elementId) && !items.some((i) => i.scene === s)));
-  return { ...track, items, lanes: Math.max(1, laneEnds.length), always };
-}
-
-function rowsOf(project: Project): Row[] {
-  const { scenes } = layoutProject(project);
-  const tracks: Track[] = [
-    { key: 'camera', label: 'Camera', type: 'camera' },
-    ...project.elements
-      // Things that only stand in a background have nothing to time.
-      .filter((e) => e.kind === 'character' || !isStaged(e) || project.scenes.some((s) => s.placed.some((c) => c.elementId === e.id)))
-      .flatMap((e) => tracksOf(e).map(({ type, label }, i): Track => ({ key: `${e.id}-${type}`, label, type, elementId: e.id, ...(i === 0 ? { name: e.name } : {}) }))),
-    { key: 'sound', label: 'Sounds', type: 'sound' },
-  ];
-  return tracks.map((track) => makeRow(track, scenes));
-}
 
 /** Times worth lining up with: the playhead, scene edges, and clips that will not move along. */
 function snapTimes(scene: PlacedScene, clipId: string, playhead: number): number[] {
@@ -92,7 +59,10 @@ interface Props {
 
 export const Timeline = memo(function Timeline({ open, project, player, selection, sceneId, onSelect, onAdd, tools }: Props) {
   const layout = layoutProject(project);
-  const rows = useMemo(() => rowsOf(project), [project]);
+  /** Elements whose empty rows are shown too. */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const rows = useMemo(() => rowsOf(project, unfolded), [project, unfolded]);
+  const fold = (id: string) => setUnfolded((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0);
@@ -271,6 +241,14 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
           {rows.map((row) => (
             <Fragment key={row.key}>
             <div className={rowClass(row)} style={{ height: row.lanes * LANE }}>
+              {!!row.spare && (
+                <button
+                  className="fold" aria-expanded={unfolded.has(row.elementId!)} onClick={() => fold(row.elementId!)}
+                  aria-label={`Empty rows of ${row.name || 'this element'}`} title={unfolded.has(row.elementId!) ? 'Hide the empty rows' : `Show ${row.spare === 1 ? 'the empty row' : `${row.spare} empty rows`}`}
+                >
+                  <Icon name="next" />
+                </button>
+              )}
               {row.name !== undefined && row.elementId !== undefined && (
                 <button className="quiet" title={`Settings of ${row.name || 'this element'}`} onClick={() => onSelect({ kind: 'element', elementId: row.elementId! })}>
                   {row.name || 'No name'}

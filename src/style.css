@@ -267,6 +267,10 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 }
 .top { grid-area: top; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .top > * { flex: none; }
+/* The parts of making a cartoon, apart from what is done to the one on screen. */
+.top .group { display: flex; margin: 0 6px; padding: 0 6px; border: 1px solid var(--line); border-width: 0 1px; }
+.top .group button { color: var(--text); padding: 5px 9px; }
+.top .group .icon { color: var(--accent); }
 .top select { max-width: 150px; margin: 0 4px; background-color: var(--panel); border-color: transparent; }
 .top .title { flex: 1 1 90px; }
 .title { font-size: 16px !important; font-weight: 650; background: none !important; border-color: transparent !important; text-overflow: ellipsis; }
@@ -430,21 +434,29 @@ section.drawing-settings { display: flex; flex-direction: column; gap: 12px; }
 .splitter.left::before { width: 3px; height: 44px; }
 .timeline { grid-area: timeline; container-type: inline-size; min-height: 0; min-width: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
-.tools { display: flex; gap: 5px; }
-.tools > * { padding: 4px 10px 4px 8px; min-height: 30px; }
+.tools, .tools > div[role] { display: flex; align-items: center; gap: 5px; }
+.tools { gap: 11px; flex: 1; min-width: 0; }
+.tools > :first-child { min-width: 0; }
+.tools > div + div { padding-left: 11px; border-left: 1px solid var(--edge); }
+.tools :is(button, .file) { padding: 4px 10px 4px 8px; min-height: 30px; }
 .tools .icon { color: var(--tone); }
-@container (max-width: 700px) { .tools { gap: 2px; } .tools > * { padding: 4px 7px; gap: 4px; } }
+.tools .who { flex: 0 1 auto; min-width: 96px; background: none; border-color: var(--edge); }
+.tools .who b { max-width: 110px; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
+.tools .who .icon { color: var(--soft); }
+.tools .who .icon:last-child { width: 10px; rotate: 90deg; }
 /* Too narrow for the words, which are in the tooltips and still read out. */
-@container (max-width: 630px) { .tools > * { gap: 0; } .tools span { font-size: 0; } }
+@container (max-width: 760px) { .tools { gap: 8px; } .tools > div + div { padding-left: 8px; } .tools > div[role] { gap: 3px; } .tools :is(button, .file) { padding: 4px 7px 4px 6px; gap: 5px; } }
+@container (max-width: 660px) { .tools > div > :is(button, .file):not(.who) { gap: 0; padding: 4px 7px; } .tools > div > :not(.who) > span { font-size: 0; } }
+@container (max-width: 450px) { .tools { gap: 5px; } .tools > div + div { padding-left: 5px; } .tools > div > small { display: none; } .tools .who { min-width: 80px; } .zoom button { padding: 4px 6px; } }
 .zoom { display: flex; }
 .tracks { overflow: auto; display: flex; align-items: flex-start; }
-.labels { position: sticky; left: 0; z-index: 5; flex: none; width: 112px; background: var(--panel); border-right: 1px solid var(--line); box-sizing: border-box; font-size: 12px; }
+.labels { position: sticky; left: 0; z-index: 5; flex: none; width: 120px; background: var(--panel); border-right: 1px solid var(--line); box-sizing: border-box; font-size: 12px; }
 .content { position: relative; flex: none; }
 .ruler { position: sticky; top: 0; z-index: 4; height: 24px; box-sizing: border-box; background: var(--panel); border-bottom: 1px solid var(--line); }
 .content .ruler { cursor: ew-resize; touch-action: none; user-select: none; }
 .ruler span { position: absolute; bottom: 2px; padding-left: 4px; border-left: 1px solid var(--edge); color: var(--soft); font-size: 11px; pointer-events: none; }
 .scene-strip { position: relative; height: 28px; box-sizing: border-box; }
-.labels .scene-strip, .labels .row { padding: 0 9px 0 10px; line-height: 26px; }
+.labels .scene-strip, .labels .row { padding: 0 9px 0 18px; line-height: 26px; }
 .labels .scene-strip, .labels .row span { color: var(--soft); }
 .scene-strip button { position: absolute; top: 2px; min-height: 0; height: 23px; padding: 0 8px; border-radius: 5px; justify-content: flex-start; font-size: 12px; overflow: hidden; }
 .scene-strip .current { border-color: var(--accent); }
@@ -456,9 +468,13 @@ section.drawing-settings { display: flex; flex-direction: column; gap: 12px; }
 .labels .row:not(.first):first-of-type span, .labels .row.first:last-child span { margin-left: 0; }
 .labels .row button { padding: 0; min-height: 0; height: 25px; font-size: 12px; font-weight: 650; color: var(--text); overflow: hidden; display: block; text-overflow: ellipsis; }
 .labels .row button:hover { background: none; text-decoration: underline; }
+.labels .row .fold { background: none; position: absolute; left: 2px; top: 0; width: 17px; display: grid; place-items: center; color: var(--soft); }
+.labels .fold:hover { color: var(--text); }
+.labels .fold .icon { width: 10px; }
+.labels .fold[aria-expanded='true'] .icon { rotate: 90deg; }
 .content .row:hover { background: #ffffff08; }
 .row.chosen, .content .row.chosen:hover { background: var(--tint); }
-.labels .row.chosen button { color: var(--accent); }
+.labels .row.chosen button:not(.fold) { color: var(--accent); }
 .labels .row.chosen { box-shadow: inset 3px 0 var(--accent); }
 .clip { position: absolute; min-height: 0; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: var(--tone); color: #1d1820; display: block; text-align: left; font-size: 12px; line-height: 21px; overflow: hidden; text-overflow: ellipsis; cursor: grab; touch-action: none; user-select: none; }
 .clip .icon { display: inline-block; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; opacity: 0.65; }
@@ -520,7 +536,6 @@ section.drawing-settings { display: flex; flex-direction: column; gap: 12px; }
   .board-preview { position: static; order: -1; }
   .editor { grid-template-columns: 158px minmax(0, 1fr) min(var(--side), 40vw); gap: 0 8px; }
   .thumb { max-width: 50px; }
-  .tools > * { padding: 4px 8px 4px 6px; }
 }
 @media (max-width: 600px) {
   .home > header { flex-wrap: wrap; }

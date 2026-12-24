@@ -13,16 +13,15 @@ import { FPS, layoutProject, sceneAt } from './document/layout';
 import type { AiJob } from './document/schema';
 import { Dialog } from './Dialog';
 import { newId } from './document/templates';
-import { type AddableType, makeCommands, type Notice } from './editor/commands';
-import { FileButton } from './editor/fields';
+import { makeCommands, type Notice } from './editor/commands';
 import { Inspector } from './editor/Inspector';
 import { silenceNote } from './editor/labels';
 import { Preview } from './editor/Preview';
 import { SceneList } from './editor/SceneList';
 import { type Selection, validSelection } from './editor/selection';
 import { Timeline } from './editor/Timeline';
-import { actorFor } from './editor/tracks';
-import { AUDIO_TYPES, importAudio } from './editor/uploads';
+import { Tools } from './editor/Tools';
+import { importAudio } from './editor/uploads';
 import { findElement } from './elements';
 import { exportVideo } from './exportVideo';
 import { Icon } from './Icon';
@@ -56,10 +55,6 @@ const SHORTCUTS: [string, string][] = [
   ['Double-click words in the picture', 'Change them there'],
   ['Double-click a track', 'Add a clip there'],
 ];
-
-const ADD_BUTTONS = [
-  ['dialogue', 'Line'], ['action', 'Action'], ['expression', 'Expression'], ['show', 'Show'], ['move', 'Move'], ['camera', 'Camera'],
-] as const;
 
 /** Where in a scene to put the playhead so that the scene can be seen: a fade starts out black. */
 const FADE_IN = 0.4;
@@ -162,8 +157,6 @@ export function Studio({ open, onClose, onStory }: {
   const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
   const chosen = selection.kind === 'element' ? selection.elementId
     : selectedClip && 'elementId' in selectedClip ? selectedClip.elementId : undefined;
-  const actorOf = (type: AddableType) => (
-    type === 'camera' ? findElement(project, chosen ?? sceneHere.placed[0]?.elementId) : actorFor(project, sceneHere, type, chosen));
   const addSound = async (file: File) => {
     setFailure('');
     const { sceneId: targetScene, at } = commands.here();
@@ -303,10 +296,14 @@ export function Studio({ open, onClose, onStory }: {
         {open.persistent && <span className={save.kind === 'error' ? 'bad' : 'size roomy'} role="status">{SAVE_LABEL[save.kind]}</span>}
         <button className="quiet" onClick={() => open.undo()} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
         <button className="quiet" onClick={() => open.redo()} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
-        {onStory && <button className="quiet" onClick={onStory} disabled={busy} title="Back to the idea, script and storyboard">Story</button>}
-        <button onClick={() => setShowVoices(true)} title="Make voices, translations and backgrounds">
-          <Icon name="ai" />{making?.running ? `Making ${making.done} of ${making.total}` : <>Voices<span className="roomy"> and art</span></>}
-        </button>
+        <span className="group">
+          {onStory && <button className="quiet" onClick={onStory} disabled={busy} aria-label="Story" title="Back to the idea, script and storyboard"><Icon name="story" /><span className="roomy">Story</span></button>}
+          <button className="quiet" onClick={() => setShowVoices(true)} aria-label={making?.running ? undefined : 'Voices and art'} title="Make voices, translations and backgrounds">
+            <Icon name="ai" />{making?.running ? `Making ${making.done} of ${making.total}` : <span className="roomy">Voices and art</span>}
+          </button>
+          <button className="quiet" onClick={() => setShowModels(true)} aria-label="Models" title="Which AI model does which job in this cartoon"><Icon name="models" /><span className="roomy">Models</span></button>
+        </span>
+        <button className="quiet roomy" onClick={() => setShowKeys(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" /></button>
         {project.languages.length > 1 && (
           <select
             aria-label="Language" title="Language you see, hear and export" value={project.activeLanguage}
@@ -315,8 +312,6 @@ export function Studio({ open, onClose, onStory }: {
             {project.languages.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
           </select>
         )}
-        <button className="quiet" onClick={() => setShowModels(true)} aria-label="Models for this cartoon" title="Models for this cartoon"><Icon name="ai" /><span className="roomy">Models</span></button>
-        <button className="quiet roomy" onClick={() => setShowKeys(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" /></button>
         <select
           aria-label="Resolution" title="Resolution of the exported video" value={project.resolution}
           onChange={(e) => {
@@ -350,24 +345,7 @@ export function Studio({ open, onClose, onStory }: {
       <Splitter edge="top" label="Timeline height" size={() => timelineHeight} onResize={resizeTimeline} />
       <Timeline
         open={open} project={project} player={player} selection={selection} sceneId={sceneHere.id} onSelect={select} onAdd={commands.insert}
-        tools={(
-          <span className="tools" role="group" aria-label="Add at the playhead">
-            {ADD_BUTTONS.map(([type, label]) => {
-              const actor = actorOf(type);
-              // Nothing to show or move yet, so nothing to offer.
-              if (!actor && (type === 'show' || type === 'move')) return null;
-              return (
-                <button
-                  key={type} className={type} onClick={() => commands.add(type, actor?.id)} disabled={type !== 'camera' && !actor}
-                  title={type === 'camera' ? 'Add a camera shot at the playhead' : `${label}: add for ${actor?.name || 'a character'} at the playhead`}
-                >
-                  <Icon name={type} /><span>{label}</span>
-                </button>
-              );
-            })}
-            <FileButton accept={AUDIO_TYPES} onFile={addSound} className="sound" title="Add a sound file at the playhead"><Icon name="sound" /><span>Sound</span></FileButton>
-          </span>
-        )}
+        tools={<Tools project={project} scene={sceneHere} chosen={chosen} commands={commands} onSound={addSound} />}
       />
 
       <div className="toasts">
