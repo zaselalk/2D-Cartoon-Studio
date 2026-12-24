@@ -1,5 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
-import { AiSettings } from './ai/AiSettings';
+import { ModelsDialog, OpenModels } from './ai/Models';
 import { languageName } from './ai/languages';
 import { useAi } from './ai/store';
 import { useTask } from './ai/tasks';
@@ -75,7 +75,7 @@ export function Studio({ open, onClose, onStory }: {
   const [previewProblem, setPreviewProblem] = useState('');
   const [freshLine, setFreshLine] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
-  const [showAi, setShowAi] = useState(false);
+  const [showModels, setShowModels] = useState(false);
   const [showVoices, setShowVoices] = useState(false);
   const { value: ai } = useAi();
   const making = useTask(open, MAKE);
@@ -293,6 +293,7 @@ export function Studio({ open, onClose, onStory }: {
   };
 
   return (
+    <OpenModels value={() => setShowModels(true)}>
     <main className={`editor ${project.shape}`} style={{ '--timeline': `${timelineHeight}px` } as CSSProperties}>
       <header className="top">
         <button className="quiet" onClick={onClose} disabled={busy} title="All cartoons" aria-label="All cartoons"><Icon name="back" /></button>
@@ -326,7 +327,7 @@ export function Studio({ open, onClose, onStory }: {
             {project.languages.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
           </select>
         )}
-        <button className="quiet" onClick={() => setShowAi(true)} aria-label="AI settings" title="AI settings"><Icon name="ai" /></button>
+        <button className="quiet" onClick={() => setShowModels(true)} aria-label="Models for this cartoon" title="Models for this cartoon"><Icon name="ai" /><span className="roomy">Models</span></button>
         <button className="quiet roomy" onClick={() => setShowKeys(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" /></button>
         <select
           aria-label="Resolution" title="Resolution of the exported video" value={project.resolution}
@@ -399,12 +400,13 @@ export function Studio({ open, onClose, onStory }: {
           <dl className="keys">{SHORTCUTS.map(([keys, what]) => <div key={keys}><dt>{keys}</dt><dd>{what}</dd></div>)}</dl>
         </Dialog>
       )}
-      {showAi && <AiSettings open={open} project={project} onClose={() => setShowAi(false)} />}
+      {showModels && <ModelsDialog open={open} project={project} onClose={() => setShowModels(false)} />}
       {showVoices && ai && (
         <Dialog title="Voices and art" onClose={() => setShowVoices(false)} wide><VoicesAndArt open={open} project={project} ai={ai} /></Dialog>
       )}
       {status.kind === 'done' && <ExportResult result={status} name={project.name} onClose={closeResult} />}
     </main>
+    </OpenModels>
   );
 }
 

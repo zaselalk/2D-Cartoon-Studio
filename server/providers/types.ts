@@ -31,6 +31,9 @@ export interface ImageRequest {
   /** Such as "9:16". */
   aspectRatio: string;
   references?: { type: string; data: Buffer }[];
+  /** Asks for a see-through background. Only for models that can. */
+  transparent?: boolean;
+  info?: ModelInfo;
 }
 export interface ImageResult { image: Buffer; type: string; usd: number | null }
 

@@ -8,6 +8,7 @@ const PATHS = {
   undo: 'M3 6.5h6.5a3.5 3.5 0 0 1 0 7H6M3 6.5l3-3M3 6.5l3 3',
   redo: 'M13 6.5H6.5a3.5 3.5 0 0 0 0 7H10M13 6.5l-3-3M13 6.5l-3 3',
   plus: 'M8 3v10M3 8h10',
+  check: 'M3 8.5l3.2 3.2L13 4.8',
   minus: 'M3 8h10',
   close: 'M4 4l8 8M12 4l-8 8',
   copy: 'M6 6h7v7H6zM10 6V3H3v7h3',

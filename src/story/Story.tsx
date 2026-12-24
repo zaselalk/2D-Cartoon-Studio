@@ -1,10 +1,13 @@
 import { type CSSProperties, useEffect, useState } from 'react';
 import { AiSettings } from '../ai/AiSettings';
 import { Asking, Who } from '../ai/Asking';
+import { chooseModels } from '../ai/choices';
 import { languageName, languageOptions } from '../ai/languages';
+import { Models, ModelsDialog, OpenModels, useWriter, WriterChoice } from '../ai/Models';
 import { useAi } from '../ai/store';
 import type { AiState } from '../ai/types';
 import { makeStoryboard, writeScript } from '../ai/work';
+import { rememberWriter } from '../api';
 import { layoutProject } from '../document/layout';
 import type { Project, Script } from '../document/schema';
 import { scriptSeconds, setScript, setStory, spokenLines } from '../document/storyboard';
@@ -21,8 +24,9 @@ import { type OpenProject, SAVE_LABEL, useOpenProject } from '../projectStore';
 import type { Stage } from '../stage';
 import { VoicesAndArt } from './VoicesAndArt';
 
-const STEPS = [['idea', 'Idea'], ['script', 'Script'], ['storyboard', 'Storyboard'], ['voices', 'Voices and art']] as const;
+const STEPS = [['idea', 'Idea'], ['script', 'Script'], ['models', 'Models'], ['storyboard', 'Storyboard'], ['voices', 'Voices and art']] as const;
 type Step = (typeof STEPS)[number][0];
+const atStep = (step: Step) => STEPS.findIndex(([key]) => key === step);
 const TONES = ['Funny', 'Heartwarming', 'Silly', 'Dramatic', 'Mysterious', 'Educational', 'Calm bedtime story'];
 const LENGTHS: [string, string][] = [['15', '15 seconds'], ['30', '30 seconds'], ['45', '45 seconds'], ['60', '1 minute'], ['90', '1½ minutes'], ['120', '2 minutes']];
 
@@ -32,17 +36,18 @@ interface StepProps { open: OpenProject; project: Project; ai: AiState }
 export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: () => void; onEdit: () => void }) {
   const { project, save, canUndo, canRedo } = useOpenProject(open);
   const { value: ai, error } = useAi();
-  const [showAi, setShowAi] = useState(false);
+  const [showing, setShowing] = useState<'services' | 'models' | null>(null);
   const story = project.story!;
-  const reached = story.step === 'done' ? STEPS.length - 1 : STEPS.findIndex(([key]) => key === story.step);
+  const reached = story.step === 'done' ? STEPS.length - 1 : atStep(story.step);
   const [wanted, setWanted] = useState(reached);
   // Undoing a step also takes you back to the one before.
   const at = Math.min(wanted, reached);
-  const go = (step: Step) => setWanted(STEPS.findIndex(([key]) => key === step));
+  const go = (step: Step) => setWanted(atStep(step));
   useEffect(() => { scrollTo(0, 0); }, [at]);
 
   const step = { open, project, ai: ai! };
   return (
+    <OpenModels value={() => setShowing('models')}>
     <main className="story">
       <header className="top">
         <button className="quiet" onClick={onClose} title="All cartoons" aria-label="All cartoons"><Icon name="back" /></button>
@@ -50,7 +55,7 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
         <span className={save.kind === 'error' ? 'bad' : 'size'} role="status">{SAVE_LABEL[save.kind]}</span>
         <button className="quiet" onClick={() => open.undo()} disabled={!canUndo} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
         <button className="quiet" onClick={() => open.redo()} disabled={!canRedo} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
-        <button className="quiet" onClick={() => setShowAi(true)}><Icon name="ai" />AI settings</button>
+        <button className="quiet" onClick={() => setShowing('services')}><Icon name="ai" />AI services</button>
       </header>
       <nav aria-label="Steps">
         <ol className="steps">
@@ -60,15 +65,19 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
             </li>
           ))}
           <li>
-            <button disabled={reached < 3} onClick={onEdit} title={reached < 3 ? 'Approve a storyboard first' : 'Open the timeline'}><i>5</i>Edit</button>
+            <button disabled={reached < atStep('voices')} onClick={onEdit} title={reached < atStep('voices') ? 'Approve a storyboard first' : 'Open the timeline'}><i>{STEPS.length + 1}</i>Edit</button>
           </li>
         </ol>
       </nav>
       {save.kind === 'error' && <p className="bad" role="alert">{save.message}</p>}
       {error && <p className="bad" role="alert">{error}</p>}
-      {ai && at === 0 && <Idea {...step} onDone={() => go('script')} />}
-      {ai && at === 1 && story.script && <ScriptStep {...step} script={story.script} onDone={() => go('storyboard')} />}
-      {ai && at === 2 && (
+      {ai && at === 0 && <Idea {...step} onServices={() => setShowing('services')} onDone={() => go('script')} />}
+      {ai && at === 1 && story.script && <ScriptStep {...step} script={story.script} onDone={() => {
+        if (story.step === 'script') open.update((p) => setStory(p, { step: 'models' }));
+        go('models');
+      }} />}
+      {ai && at === atStep('models') && <ModelsStep {...step} onServices={() => setShowing('services')} onDone={() => go('storyboard')} />}
+      {ai && at === atStep('storyboard') && (
         <Storyboard
           {...step}
           onDone={() => {
@@ -77,7 +86,7 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
           }}
         />
       )}
-      {ai && at === 3 && (
+      {ai && at === atStep('voices') && (
         <div className="step">
           <h1>Give it voices and backgrounds</h1>
           <VoicesAndArt {...step} />
@@ -95,18 +104,27 @@ export function Story({ open, onClose, onEdit }: { open: OpenProject; onClose: (
           </footer>
         </div>
       )}
-      {showAi && <AiSettings open={open} project={project} onClose={() => setShowAi(false)} />}
+      {showing === 'services' && <AiSettings onClose={() => setShowing(null)} />}
+      {showing === 'models' && <ModelsDialog open={open} project={project} onClose={() => setShowing(null)} />}
     </main>
+    </OpenModels>
   );
 }
 
 // --- Idea --------------------------------------------------------------------
 
-function Idea({ open, project, ai, onDone }: StepProps & { onDone: () => void }) {
+function Idea({ open, project, ai, onServices, onDone }: StepProps & { onServices: () => void; onDone: () => void }) {
   const story = project.story!;
   const [language, setLanguage] = useState(project.languages[0]);
   const written = story.script !== null;
-  const start = async () => { if (await writeScript(open, ai, language, null)) onDone(); };
+  const { choice, settled } = useWriter(project, ai);
+  const start = async () => {
+    if (!project.ai?.writer) {
+      open.update((p) => chooseModels(p, { writer: choice }));
+      void rememberWriter(choice).catch(() => {});
+    }
+    if (await writeScript(open, language, null)) onDone();
+  };
   return (
     <form className="step narrow" onSubmit={(e) => { e.preventDefault(); void start(); }}>
       <h1>What is your cartoon about?</h1>
@@ -129,11 +147,11 @@ function Idea({ open, project, ai, onDone }: StepProps & { onDone: () => void })
         <Choice label="Language" value={language} options={languageOptions(project.languages)} onChange={setLanguage} />
       </div>
       <p className="note">Pick the language to write in. You can add others once the lines are ready.</p>
+      <WriterChoice open={open} project={project} ai={ai} onServices={onServices} />
       <Asking open={open} task="script" busy="Writing the script…">
         <footer>
-          <button className="primary" disabled={!project.brief.trim()}>{written ? 'Write a new script' : 'Write the script'}</button>
+          <button className="primary" disabled={!project.brief.trim() || !settled}>{written ? 'Write a new script' : 'Write the script'}</button>
           {written && <button type="button" onClick={onDone}>Keep the script I have</button>}
-          <Who ai={ai} project={project} job="writer" />
         </footer>
       </Asking>
     </form>
@@ -153,7 +171,7 @@ function ScriptStep({ open, project, ai, script, onDone }: StepProps & { script:
   type ScriptScene = Script['scenes'][number];
   const changeScene = (id: string, fn: (s: ScriptScene) => ScriptScene, merge?: string) =>
     change((s) => ({ ...s, scenes: s.scenes.map((x) => (x.id === id ? fn(x) : x)) }), merge);
-  const staged = project.story!.step !== 'script';
+  const staged = !['script', 'models'].includes(project.story!.step);
   const ready = script.scenes.some((s) => spokenLines(s).length > 0);
   const people = script.characters.map((c): [string, string] => [c.id, c.name]);
   return (
@@ -229,7 +247,7 @@ function ScriptStep({ open, project, ai, script, onDone }: StepProps & { script:
       </div>
 
       <Asking open={open} task="script" busy="Rewriting the script…">
-        <form className="ask" onSubmit={(e) => { e.preventDefault(); void writeScript(open, ai, project.languages[0], note).then((ok) => { if (ok) setNote(''); }); }}>
+        <form className="ask" onSubmit={(e) => { e.preventDefault(); void writeScript(open, project.languages[0], note).then((ok) => { if (ok) setNote(''); }); }}>
           <Field label="Or ask the writer to change it">
             <input type="text" maxLength={2000} value={note} dir="auto" placeholder="Make the ending funnier" onChange={(e) => setNote(e.target.value)} />
           </Field>
@@ -237,13 +255,32 @@ function ScriptStep({ open, project, ai, script, onDone }: StepProps & { script:
           <Who ai={ai} project={project} job="writer" />
         </form>
       </Asking>
+      <footer>
+        <button className="primary" disabled={!ready} onClick={onDone}>{staged ? 'Go on to the models' : 'Approve and choose models'}</button>
+        <small>{staged ? 'To use a changed script, make the storyboard again there.' : 'The studio looks at what this script needs and suggests a model for each job. Free.'}</small>
+      </footer>
+    </div>
+  );
+}
+
+// --- Models ------------------------------------------------------------------
+
+function ModelsStep({ open, project, ai, onServices, onDone }: StepProps & { onServices: () => void; onDone: () => void }) {
+  const staged = project.story!.step !== 'models' && project.story!.step !== 'script';
+  // With nothing but the demo there is nothing to choose, so it can go straight on.
+  const waiting = !project.ai?.director && ai.connections.some((c) => !c.builtIn);
+  return (
+    <div className="step narrow">
+      <h1>Choose the models</h1>
+      <p className="note">Suggested for what this script needs. They are for this cartoon only, and you can change them at any time.</p>
+      <Models open={open} project={project} ai={ai} onServices={onServices} />
       <Asking open={open} task="storyboard" busy="Planning the scenes…">
         <footer>
-          <button className="primary" disabled={!ready} onClick={async () => { if (await makeStoryboard(open, ai)) onDone(); }}>
-            {staged ? 'Make the storyboard again' : 'Approve and make the storyboard'}
+          <button className="primary" disabled={waiting} onClick={async () => { if (await makeStoryboard(open)) onDone(); }}>
+            {staged ? 'Make the storyboard again' : 'Make the storyboard'}
           </button>
           {staged && <button onClick={onDone}>Keep the storyboard I have</button>}
-          <Who ai={ai} project={project} job="director" />
+          {waiting ? <small>Choose a director first.</small> : <Who ai={ai} project={project} job="director" />}
           {staged && <p className="note">Making it again replaces the scenes, along with changes made to them in the timeline. Undo brings them back.</p>}
         </footer>
       </Asking>
@@ -335,7 +372,7 @@ function Storyboard({ open, project, ai, onDone }: StepProps & { onDone: () => v
           </section>
         ))}
         <Asking open={open} task="storyboard" busy="Planning the scenes again…">
-          <form className="ask" onSubmit={(e) => { e.preventDefault(); void makeStoryboard(open, ai, note).then((ok) => { if (ok) setNote(''); }); }}>
+          <form className="ask" onSubmit={(e) => { e.preventDefault(); void makeStoryboard(open, note).then((ok) => { if (ok) setNote(''); }); }}>
             <Field label="Or ask the director to do it differently">
               <input type="text" maxLength={2000} value={note} placeholder="More close-ups, and let them walk in together" onChange={(e) => setNote(e.target.value)} />
             </Field>

@@ -67,6 +67,7 @@ function emptyProject(options: NewProjectOptions): Project {
     assets: [],
     music: null,
     spending: [],
+    ownModels: true,
   };
 }
 

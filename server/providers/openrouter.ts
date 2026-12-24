@@ -1,8 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { ModelInfo } from '../../src/ai/types.ts';
+import type { ModelInfo, Scores } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
 import { chatBody, readChat } from './chat.ts';
 import { call, callJson } from './http.ts';
+import { knownGoogle } from './knownModels.ts';
 import { asAudio, asImage } from './media.ts';
 import type { Connection, ProviderAdapter } from './types.ts';
 
@@ -10,6 +11,28 @@ const SERVICE = 'OpenRouter';
 
 /** Dollars per million tokens, from a price per token. */
 const perMillion = (price: unknown) => `$${+(Number(price) * 1e6).toFixed(2)}`;
+/** A price as a number, unless it is missing or stands for "it depends", which is written as -1. */
+const dollars = (price: unknown) => (price !== undefined && price !== null && Number(price) >= 0 ? Number(price) : undefined);
+
+/** Test results listed with a model, under the studio's own names. Voices are judged in two contests, which are averaged. */
+function scoresOf(listed: any): Scores | undefined {
+  const elo = (...categories: string[]) => {
+    const found = (listed?.benchmarks?.design_arena ?? []).filter((d: any) => d.arena === 'models' && categories.includes(d.category) && d.elo > 0);
+    return found.length ? Math.round(found.reduce((sum: number, d: any) => sum + d.elo, 0) / found.length) : undefined;
+  };
+  const scores: Scores = {
+    thinking: listed?.benchmarks?.artificial_analysis?.intelligence_index ?? undefined,
+    svg: elo('svg'), picture: elo('image'), voice: elo('audiorealism', 'text-to-speech'),
+  };
+  return Object.values(scores).some((v) => v !== undefined) ? scores : undefined;
+}
+
+/** What the list leaves open about Google's models, from Google's own pages. */
+const fromGoogle = (id: string) => {
+  const { languages, transparent, rates } = id.startsWith('google/') ? knownGoogle(id.slice(7)) : {};
+  return { languages, transparent, picture: rates?.picture };
+};
+
 const isFree = (pricing: any) => !!pricing && Object.values(pricing).every((p) => typeof p === 'object' || Number(p) === 0);
 
 /** `base` is replaceable so that tests can stand in for the real service. */
@@ -33,6 +56,13 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
     return null;
   }
 
+  /** The price of one picture of about a megapixel, where it is charged that way. */
+  async function pictureOf(connection: Connection, id: string, signal: AbortSignal): Promise<number | undefined> {
+    const { endpoints } = await callJson({ ...to(connection, `/images/models/${id}/endpoints`, signal), timeoutMs: 15_000 });
+    const prices: any[] = (endpoints?.[0]?.pricing ?? []).filter((x: any) => x.billable === 'output_image' && (x.unit === 'image' || x.unit === 'megapixel'));
+    return dollars((prices.find((x) => /(^|_)1k$/i.test(x.variant ?? '')) ?? prices[0])?.cost_usd);
+  }
+
   return {
     info: {
       id: 'openrouter',
@@ -54,12 +84,18 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
     async listModels(connection, kind, signal) {
       const get = async (path: string): Promise<any[]> => (await callJson(to(connection, path, signal))).data ?? [];
       if (kind === 'text') {
-        return (await get('/models')).filter((m) => m.architecture?.output_modalities?.join() === 'text').map((m): ModelInfo => {
+        // Some entries only take work in batches that are answered hours later.
+        const chats = (m: any) => !m.endpoints || m.endpoints.includes('/api/v1/chat/completions');
+        return (await get('/models')).filter((m) => m.architecture?.output_modalities?.join() === 'text' && chats(m)).map((m): ModelInfo => {
           const free = isFree(m.pricing);
           return {
             id: m.id, name: m.name, free,
             price: free ? 'Free' : `${perMillion(m.pricing?.prompt)} in, ${perMillion(m.pricing?.completion)} out per million tokens`,
             structured: !!m.supported_parameters?.includes('structured_outputs'),
+            rates: { input: dollars(m.pricing?.prompt), output: dollars(m.pricing?.completion) },
+            scores: scoresOf(m),
+            context: m.context_length ?? undefined,
+            ends: m.expiration_date ?? undefined,
           };
         });
       }
@@ -68,19 +104,41 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
         const listed = new Map(priced.map((m) => [m.id, m]));
         return models.map((m): ModelInfo => {
           const can = m.output_modalities?.[0]?.supported_parameters ?? {};
-          const free = isFree(listed.get(m.id)?.pricing);
+          const about = listed.get(m.id);
+          const free = isFree(about?.pricing);
+          const [input, output] = [dollars(about?.pricing?.prompt), dollars(about?.pricing?.completion)];
           const voices: string[] | undefined = can.voice?.values ?? listed.get(m.id)?.supported_voices;
           return {
             id: m.id, name: m.name, free, price: free ? 'Free' : undefined,
             voices: voices?.length ? voices.map((v) => ({ id: v })) : undefined,
             formats: can.response_format?.values,
             wordTimes: !!can.timestamp_granularities?.values?.includes('word'),
+            // Most are billed by the character. Those with a price for the sound count it in units of their own, known only for Google's.
+            rates: output === 0 ? { character: input } : output && m.id.startsWith('google/') ? { input, second: output * 25 } : undefined,
+            scores: scoresOf(about),
+            languages: m.output_modalities?.[0]?.languages ?? fromGoogle(m.id).languages,
+            ends: about?.expiration_date ?? undefined,
           };
         });
       }
+      const [models, listed] = await Promise.all([get('/images/models'), get('/models?output_modalities=image').catch(() => [])]);
+      const about = new Map(listed.map((m) => [m.id, m]));
       // Models without a shape setting are tools such as background removers.
-      return (await get('/images/models')).filter((m) => m.supported_parameters?.aspect_ratio).map((m): ModelInfo => ({
-        id: m.id, name: m.name, references: m.supported_parameters.input_references?.max ?? 0,
+      return Promise.all(models.filter((m) => m.supported_parameters?.aspect_ratio).map(async (m): Promise<ModelInfo> => {
+        const can = m.supported_parameters;
+        const known = fromGoogle(m.id);
+        const scores = scoresOf(about.get(m.id));
+        // Prices need a request per model, so only those that could be suggested are looked up.
+        const picture = known.picture ?? (scores ? await pictureOf(connection, m.id, signal).catch(() => undefined) : undefined);
+        return {
+          id: m.id, name: m.name, references: can.input_references?.max ?? 0, formats: can.output_format?.values,
+          price: picture === undefined ? undefined : `about $${+picture.toFixed(3)} a picture`,
+          rates: picture === undefined ? undefined : { picture },
+          scores,
+          transparent: known.transparent ?? !!can.background?.values?.includes('transparent'),
+          shapes: can.aspect_ratio.values,
+          ends: about.get(m.id)?.expiration_date ?? undefined,
+        };
       }));
     },
 
@@ -115,11 +173,12 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
       return { ...asAudio(SERVICE, sound, declared), words, usd };
     },
 
-    async generateImage(connection, { model, prompt, aspectRatio, references = [] }, signal) {
+    async generateImage(connection, { model, prompt, aspectRatio, references = [], transparent, info }, signal) {
       const data = await callJson({
         ...to(connection, '/images', signal),
         body: {
           model, prompt, aspect_ratio: aspectRatio,
+          ...(transparent ? { background: 'transparent', ...(info?.formats?.includes('png') ? { output_format: 'png' } : {}) } : {}),
           ...(references.length ? {
             input_references: references.map((r) => ({ type: 'image_url', image_url: { url: `data:${r.type};base64,${r.data.toString('base64')}` } })),
           } : {}),

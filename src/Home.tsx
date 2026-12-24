@@ -67,7 +67,7 @@ export function Home({ onOpen, onSyncTest }: Props) {
     <main className="home">
       <header>
         <h1>2D Cartoon Studio</h1>
-        <button onClick={() => setShowAi(true)}><Icon name="ai" />AI settings</button>
+        <button onClick={() => setShowAi(true)}><Icon name="ai" />AI services</button>
       </header>
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="home-columns">

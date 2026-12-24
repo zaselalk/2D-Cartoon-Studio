@@ -1,6 +1,6 @@
 import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
 import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo } from './ai/types';
-import type { AiChoice, AiJob, Asset, MouthShape, Project } from './document/schema';
+import type { AiChoice, Asset, MouthShape, Project } from './document/schema';
 
 export interface ProjectSummary {
   id: string;
@@ -52,7 +52,7 @@ export const saveConnection = (connection: Pick<ConnectionInfo, 'provider' | 'la
 export const removeConnection = (id: string) => call<object>(`/api/ai/connections/${id}`, { method: 'DELETE' });
 export const testConnection = (id: string) => call<{ message: string }>(`/api/ai/connections/${id}/test`, { method: 'POST' });
 export const listModels = (id: string, kind: AiKind) => call<ModelInfo[]>(`/api/ai/connections/${id}/models?kind=${kind}`);
-export const setAiJob = (job: AiJob, choice: AiChoice) => call<object>(`/api/ai/jobs/${job}`, json('PUT', choice));
+export const rememberWriter = (choice: AiChoice) => call<object>('/api/ai/last-writer', json('PUT', choice));
 /** One sample request whose answer is only shown, not kept. */
 export const tryAi = (request: AiRunRequest, signal: AbortSignal) => call<AiResult>('/api/ai/try', { ...json('POST', request), signal });
 

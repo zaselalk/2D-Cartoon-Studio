@@ -55,7 +55,7 @@ export function ModelPicker({ ai, job, value, sample, onChange }: {
             onPick={(voice) => onChange({ ...value, voice })}
           />
         )}
-        {!known && <p className="bad">This service is not set up on this computer. Pick another, or add it in AI settings.</p>}
+        {!known && <p className="bad">This service is not set up on this computer. Pick another, or add it under AI services.</p>}
         {partial !== null && <p className="note">Choose a model to finish.</p>}
         {error && <p className="bad">{error}</p>}
       </div>
@@ -104,7 +104,7 @@ export function TryIt({ ai, job, choice, input }: { ai: AiState; job: AiJob; cho
         <div className="result" role="status">
           {result.kind === 'text' && <p>“{result.text}”</p>}
           {result.kind === 'speech' && <audio controls autoPlay src={`data:${result.type};base64,${result.data}`} />}
-          {result.kind === 'image' && <img src={`data:${result.type};base64,${result.data}`} alt="Sample background" />}
+          {result.kind === 'image' && <img className={job === 'background' ? '' : 'see-through'} src={`data:${result.type};base64,${result.data}`} alt="Sample picture" />}
           <small>{cost(result.usd)}</small>
         </div>
       )}

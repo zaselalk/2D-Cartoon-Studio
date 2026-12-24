@@ -1,16 +1,19 @@
 /** The page's copy of the AI settings, shared by everything that shows them. */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { listModels, loadAi } from '../api';
-import type { AiKind, AiState, ModelInfo } from './types';
+import type { Offer } from './suggest';
+import type { AiKind, AiState, ConnectionInfo, ModelInfo } from './types';
 
 interface Loaded<T> { value?: T; error?: string }
 const LOADING: Loaded<never> = {};
+const KINDS: AiKind[] = ['text', 'speech', 'image'];
 
 let settings: Loaded<AiState> = LOADING;
 const models = new Map<string, Loaded<ModelInfo[]>>();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
-const tell = () => listeners.forEach((l) => l());
+let changes = 0;
+const tell = () => { changes += 1; listeners.forEach((l) => l()); };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Reads the settings again, after a change or when a screen that shows them opens. */
@@ -35,20 +38,43 @@ export function useAi(): Loaded<AiState> {
   return state;
 }
 
+const load = (connection: string, kind: AiKind) => {
+  const key = `${connection}/${kind}`;
+  if (models.has(key)) return;
+  const waiting: Loaded<ModelInfo[]> = {};
+  models.set(key, waiting);
+  const put = (result: Loaded<ModelInfo[]>) => {
+    // A list asked for before the connection changed is no longer wanted.
+    if (models.get(key) !== waiting) return;
+    models.set(key, result);
+    tell();
+  };
+  listModels(connection, kind).then((value) => put({ value }), (error) => put({ error: message(error) }));
+};
+
 /** The models a connection offers. Loaded once and kept; asking for the list costs nothing. */
 export function useModels(connection: string | undefined, kind: AiKind): Loaded<ModelInfo[]> {
   const key = `${connection}/${kind}`;
   const state = useSyncExternalStore(subscribe, () => models.get(key));
-  useEffect(() => {
-    if (!connection || models.has(key)) return;
-    models.set(key, LOADING);
-    const put = (result: Loaded<ModelInfo[]>) => {
-      // A list asked for before the connection changed is no longer wanted.
-      if (!models.has(key)) return;
-      models.set(key, result);
-      tell();
-    };
-    listModels(connection, kind).then((value) => put({ value }), (error) => put({ error: message(error) }));
-  }, [connection, kind, key, state]);
+  useEffect(() => { if (connection) load(connection, kind); }, [connection, kind, state]);
   return state ?? LOADING;
+}
+
+export interface Offers { offers: Record<AiKind, Offer[]>; loading: boolean; errors: string[] }
+
+/** Everything the connected services offer, for choosing between them. */
+export function useOffers(connections: ConnectionInfo[]): Offers {
+  // The number only says that something has arrived; the lists themselves are read below.
+  const change = useSyncExternalStore(subscribe, () => changes);
+  const real = connections.filter((c) => !c.builtIn);
+  useEffect(() => { for (const c of real) for (const kind of KINDS) load(c.id, kind); });
+  return useMemo(() => {
+    const listed = real.flatMap((connection) => KINDS.map((kind) => ({ connection, kind, list: models.get(`${connection.id}/${kind}`) ?? LOADING })));
+    const of = (kind: AiKind) => listed.filter((x) => x.kind === kind).flatMap(({ connection, list }) => (list.value ?? []).map((model): Offer => ({ connection, model })));
+    return {
+      offers: { text: of('text'), speech: of('speech'), image: of('image') },
+      loading: listed.some(({ list }) => !list.value && !list.error),
+      errors: [...new Set(listed.flatMap(({ connection, list }) => (list.error ? [`${connection.label}: ${list.error}`] : [])))],
+    };
+  }, [change, connections]);
 }

@@ -74,8 +74,8 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
         if (kind !== 'text' && kind !== 'speech' && kind !== 'image') throw new HttpError(400, 'Ask for text, speech or image models.');
         return ai.listModels(id, kind);
       }
-      case 'PUT jobs/:id':
-        return settings.setJob(id, await readJson(req));
+      case 'PUT last-writer':
+        return settings.rememberWriter(await readJson(req));
       case 'POST story':
         return runStory(ai, await readJson(req), signal);
       case 'POST lipsync':

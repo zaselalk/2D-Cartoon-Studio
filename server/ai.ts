@@ -14,7 +14,7 @@ const runSchema = z.object({
   job: z.enum(AI_JOBS),
   choice: aiChoiceSchema,
   input: z.string().trim().min(1).max(4000).optional(),
-  aspectRatio: z.enum(['9:16', '16:9', '1:1']).default('9:16'),
+  aspectRatio: z.enum(['9:16', '16:9', '1:1']).optional(),
   reference: z.string().max(100).optional(),
 });
 
@@ -23,8 +23,18 @@ const SAMPLES = {
   director: 'In one short sentence, describe how a cartoon character should act when a robot surprises them.',
   translator: 'Translate into French: "Good morning, robot! Did you sleep well?"',
   voice: 'Hello! This is how I sound.',
+  drawer: 'A small red car seen from the side.',
+  illustrator: 'A small red car seen from the side. Flat, colourful 2D cartoon with bold dark outlines and simple shapes. Only the car, with nothing around it and no text.',
   background: 'An empty sunny park with a wide path in front. Flat, colourful 2D cartoon with bold dark outlines and simple shapes. No people, no text.',
 };
+
+/** A finished drawing, and nothing in it that could act or fetch something. It is only ever shown as a picture, which cannot do either. */
+const isDrawing = (svg: string) => /^\s*<svg[\s>][\s\S]*<\/svg>\s*$/.test(svg) && !/<(script|foreignObject|iframe|image)\b|\son\w+\s*=|https?:(?!\/\/www\.w3\.org\/)/i.test(svg);
+const drawingReply = z.object({ svg: z.string().max(200_000).refine(isDrawing, 'Must be one complete <svg> element with only shapes in it') });
+const DRAWING = `You draw things for a flat, colourful 2D cartoon with bold dark outlines, as SVG.
+Answer with one <svg> element that has xmlns="http://www.w3.org/2000/svg" and a viewBox that fits the drawing closely. Leave the background see-through.
+Use only shapes, paths, groups and gradients. No text, scripts, style sheets, links or embedded pictures. Outlines are about 1.5% of the drawing's height.
+Draw it from the side, complete, and recognisable at a small size.`;
 
 const add = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
 
@@ -131,14 +141,21 @@ export class Ai {
   async run(body: unknown, signal: AbortSignal, projectId?: string): Promise<AiResult> {
     const parsed = runSchema.safeParse(body);
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0].message);
-    const { job, choice, aspectRatio } = parsed.data;
+    const { job, choice, aspectRatio = job === 'illustrator' ? '1:1' : '9:16' } = parsed.data;
     const input = parsed.data.input ?? SAMPLES[job];
+    if (job === 'drawer' && projectId !== undefined) throw new HttpError(400, 'Drawings can only be tried out for now.');
     if (projectId !== undefined) await this.projects.load(projectId);
     const store = async (type: string, data: Buffer) => (projectId === undefined
       ? { type, data: data.toString('base64') }
       : { type, file: (await this.projects.addAsset(projectId, type, data)).file });
 
     const kind = JOB_KINDS[job];
+    if (job === 'drawer') {
+      const { value, usd } = await this.structured(choice, { name: 'drawing', system: DRAWING, prompt: input, schema: drawingReply }, signal);
+      // Without this a browser does not take it for a picture.
+      const svg = /<svg[^>]*\sxmlns=/.test(value.svg) ? value.svg : value.svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+      return { kind: 'image', type: 'image/svg+xml', data: Buffer.from(svg).toString('base64'), usd };
+    }
     if (kind === 'text') {
       const { value, usd } = await this.structured(choice, {
         name: 'reply', system: 'You help make short cartoons.', prompt: input, schema: z.object({ line: z.string().min(1) }),
@@ -155,6 +172,8 @@ export class Ai {
     const { image, type, usd } = await adapter.generateImage(connection, {
       model: choice.model,
       aspectRatio,
+      info,
+      transparent: job === 'illustrator' && info?.transparent === true,
       ...(earlier ? {
         prompt: `${input}\n\nThe attached picture is from the same cartoon. Match its drawing style and colours exactly, but paint the new place described above.`,
         references: [{ type: earlier.type, data: await readFile(earlier.path) }],

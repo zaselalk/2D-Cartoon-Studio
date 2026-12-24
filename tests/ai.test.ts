@@ -13,7 +13,7 @@ import { googleAiStudio } from '../server/providers/google';
 import { openAiCompatible } from '../server/providers/openaiCompatible';
 import { openRouter } from '../server/providers/openrouter';
 import { SettingsStore } from '../server/settings';
-import { projectSchema } from '../src/document/schema';
+import { AI_JOBS, projectSchema } from '../src/document/schema';
 import { starterProject } from '../src/document/templates';
 
 const KEY = 'sk-secret-1234567890';
@@ -129,14 +129,28 @@ describe('AI settings', () => {
     expect((await add('nobody', {})).status).toBe(400);
   });
 
-  it('puts jobs back on the demo when their connection is removed', async () => {
+  it('remembers only the last writer, and forgets it with its connection', async () => {
     const id = await connect();
-    expect((await send('PUT', '/ai/jobs/voice', { connection: id, model: 'm', voice: 'v' })).status).toBe(200);
-    expect((await send('GET', '/ai')).body.jobs.voice).toEqual({ connection: id, model: 'm', voice: 'v' });
-    expect((await send('PUT', '/ai/jobs/voice', { connection: 'gone', model: 'm' })).status).toBe(404);
-    expect((await send('PUT', '/ai/jobs/dancer', { connection: id, model: 'm' })).status).toBe(400);
+    const writer = { connection: id, model: 'm' };
+    expect((await send('PUT', '/ai/last-writer', writer)).status).toBe(200);
+    const { body } = await send('GET', '/ai');
+    expect(body.lastWriter).toEqual(writer);
+    expect(body.jobs.writer).toEqual({ connection: 'demo', model: 'demo' });
+    expect((await send('PUT', '/ai/last-writer', { connection: 'gone', model: 'm' })).status).toBe(404);
+    expect((await send('PUT', '/ai/last-writer', { model: 'm' })).status).toBe(400);
+    expect((await send('PUT', '/ai/jobs/voice', writer)).status).toBe(404);
     await send('DELETE', `/ai/connections/${id}`);
-    expect((await send('GET', '/ai')).body.jobs.voice).toEqual({ connection: 'demo', model: 'demo', voice: 'middle' });
+    expect((await send('GET', '/ai')).body.lastWriter).toBeUndefined();
+  });
+
+  it('still tells cartoons from before which models they shared', async () => {
+    const id = await connect();
+    const file = join(settingsFolder, 'settings.json');
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify({ ...saved, jobs: { voice: { connection: id, model: 'm', voice: 'v' } } }));
+    const { jobs } = (await send('GET', '/ai')).body;
+    expect(jobs.voice).toEqual({ connection: id, model: 'm', voice: 'v' });
+    expect(jobs.director).toEqual({ connection: 'demo', model: 'demo' });
   });
 
   it('never overwrites a damaged settings file', async () => {
@@ -181,14 +195,53 @@ describe('OpenRouter', () => {
     });
     const models = async (kind: string) => (await send('GET', `/ai/connections/${id}/models?kind=${kind}`)).body;
     expect(await models('text')).toEqual([
-      { id: 'a', name: 'A', free: false, structured: true, price: '$2 in, $10 out per million tokens' },
-      { id: 'b', name: 'B', free: true, structured: false, price: 'Free' },
+      { id: 'a', name: 'A', free: false, structured: true, price: '$2 in, $10 out per million tokens', rates: { input: 0.000002, output: 0.00001 } },
+      { id: 'b', name: 'B', free: true, structured: false, price: 'Free', rates: { input: 0, output: 0 } },
     ]);
     expect(await models('speech')).toMatchObject([{ id: 's', voices: [{ id: 'amy' }], formats: ['pcm'], wordTimes: true }]);
-    expect(await models('image')).toEqual([{ id: 'i', name: 'I', references: 3 }]);
+    // What the lists do not say stays out, apart from see-through pictures, which this one does settle.
+    expect(await models('image')).toEqual([{ id: 'i', name: 'I', references: 3, transparent: false }]);
     const asked = seen.length;
     await models('text');
     expect(seen).toHaveLength(asked);
+  });
+
+  it('adds prices, scores and limits, and leaves out models that cannot be used', async () => {
+    const id = await connect();
+    const arena = (category: string, elo: number) => ({ arena: 'models', category, elo });
+    const text = (more: object) => ({ name: 'N', architecture: { output_modalities: ['text'] }, supported_parameters: ['structured_outputs'], ...more });
+    answer = (r) => {
+      if (r.path === '/images/models/pic/endpoints') {
+        return { body: { endpoints: [{ pricing: [{ billable: 'input_image', unit: 'image', cost_usd: 9 }, { billable: 'output_image', unit: 'image', cost_usd: 0.04 }] }] } };
+      }
+      if (r.path === '/images/models/tokens/endpoints') return { body: { endpoints: [{ pricing: [{ billable: 'output_image', unit: 'token', cost_usd: 0.00003 }] }] } };
+      const lists: Record<string, unknown[]> = {
+        '/models': [
+          text({ id: 'smart', context_length: 200_000, expiration_date: '2027-05-01', pricing: { prompt: '-1', completion: '-1' }, endpoints: ['/api/v1/chat/completions'],
+            benchmarks: { artificial_analysis: { intelligence_index: 60 }, design_arena: [arena('svg', 1300.4)] } }),
+          text({ id: 'smart:batch', endpoints: ['/api/v1/batches'] }),
+        ],
+        '/audio/speech/models': [{ id: 'talk', name: 'T', output_modalities: [{ supported_parameters: {}, languages: ['en', 'si'] }] }, { id: 'odd', name: 'O', output_modalities: [{ supported_parameters: {} }] }],
+        '/models?output_modalities=speech': [
+          { id: 'talk', pricing: { prompt: '0.00008', completion: '0' }, benchmarks: { design_arena: [arena('audiorealism', 1100), arena('text-to-speech', 1200)] } },
+          { id: 'odd', pricing: { prompt: '0.1', completion: '0.2' } },
+        ],
+        '/images/models': ['pic', 'tokens'].map((m) => ({ id: m, name: m, supported_parameters: { aspect_ratio: { values: ['9:16'] }, background: { values: ['auto', 'transparent'] } } })),
+        '/models?output_modalities=image': ['pic', 'tokens'].map((m) => ({ id: m, benchmarks: { design_arena: [arena('image', 1250)] } })),
+      };
+      return { body: { data: lists[r.path] ?? [] } };
+    };
+    const models = async (kind: string) => (await send('GET', `/ai/connections/${id}/models?kind=${kind}`)).body;
+    const [smart, ...others] = await models('text');
+    expect(others).toEqual([]);
+    expect(smart).toMatchObject({ context: 200_000, ends: '2027-05-01', scores: { thinking: 60, svg: 1300 } });
+    expect(smart.rates).toEqual({});
+    const [talk, odd] = await models('speech');
+    expect(talk).toMatchObject({ languages: ['en', 'si'], rates: { character: 0.00008 }, scores: { voice: 1150 } });
+    expect([odd.rates, odd.languages, odd.scores]).toEqual([undefined, undefined, undefined]);
+    const [pic, tokens] = await models('image');
+    expect(pic).toMatchObject({ transparent: true, shapes: ['9:16'], rates: { picture: 0.04 }, scores: { picture: 1250 } });
+    expect(tokens.rates).toBeUndefined();
   });
 
   it('asks for text held to a schema and reports the cost', async () => {
@@ -209,6 +262,37 @@ describe('OpenRouter', () => {
     expect((await run('voice', { voice: 'amy' })).body).toEqual({ kind: 'speech', type: 'audio/mpeg', data: MP3.toString('base64'), words, usd: 0.004 });
     expect(seen.find((r) => r.method === 'POST')!.body).toMatchObject({ voice: 'amy', response_format: 'mp3', timestamp_granularities: ['word'] });
     expect(seen.at(-1)!.path).toBe('/generation?id=gen-1');
+  });
+
+  it('takes a drawing only as shapes that cannot act or fetch anything', async () => {
+    const good = '<svg viewBox="0 0 10 10"><circle r="4" fill="red"/></svg>';
+    const replies: unknown[] = [{ svg: good.replace('<circle', '<script>x()</script><circle') }, { svg: good }];
+    answer = withModels(() => chat(replies.shift(), 0.01));
+    const { body } = await run('drawer');
+    expect(body).toMatchObject({ kind: 'image', type: 'image/svg+xml', usd: 0.02 });
+    expect(Buffer.from(body.data, 'base64').toString()).toBe(good.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'));
+    for (const bad of ['<image href="x"/>', '<g onload="x()"/>', '<rect fill="url(https://example.com/a)"/>', '<foreignObject/>']) {
+      answer = withModels(() => chat({ svg: good.replace('<circle', `${bad}<circle`) }));
+      expect((await run('drawer')).status, bad).toBe(502);
+    }
+  });
+
+  it('does not pay for a drawing it could not keep', async () => {
+    const project = starterProject({ name: 'Film', shape: 'vertical', resolution: 1080 });
+    await send('POST', '/projects', project);
+    expect((await send('POST', `/projects/${project.id}/ai`, { job: 'drawer', choice: { connection: await connect(), model: 'm' }, input: 'A car' })).status).toBe(400);
+    expect(seen).toEqual([]);
+  });
+
+  it('asks for see-through things only from models that can make them', async () => {
+    const can = (values: string[]) => [{ id: 'm/one', name: 'I', supported_parameters: { aspect_ratio: { values: ['1:1'] }, background: { values }, output_format: { values: ['png', 'webp'] } } }];
+    const picture = { body: { data: [{ b64_json: PNG.toString('base64') }] } };
+    answer = withModels(() => picture, { '/images/models': can(['transparent']) });
+    await run('illustrator');
+    expect(seen.at(-1)!.body).toMatchObject({ background: 'transparent', output_format: 'png', aspect_ratio: '1:1' });
+    answer = withModels(() => picture, { '/images/models': can(['opaque']) });
+    await run('illustrator');
+    expect(seen.at(-1)!.body).not.toHaveProperty('background');
   });
 
   it('turns raw samples into a playable file', async () => {
@@ -294,7 +378,7 @@ describe('Google AI Studio', () => {
     };
     answer = (r) => ({ body: pages[r.path] ?? { models: names.map((n) => ({ name: `models/${n}`, displayName: n.toUpperCase() })) } });
     const models = async (kind: string) => (await send('GET', `/ai/connections/${id}/models?kind=${kind}`)).body;
-    expect(await models('text')).toEqual([{ id: 'gemini-helium', name: 'GEMINI-HELIUM', structured: true }, { id: 'gemma-4-31b-it', name: 'GEMMA-4-31B-IT' }]);
+    expect(await models('text')).toEqual([{ id: 'gemini-helium', name: 'GEMINI-HELIUM', structured: true, rates: { input: 0.0000015, output: 0.0000075 }, scores: { thinking: 55 } }, { id: 'gemma-4-31b-it', name: 'GEMMA-4-31B-IT' }]);
     expect((await models('image')).map((m: any) => m.id)).toEqual(['gemini-nano-banana-3', 'gemini-3-pro-image']);
     const [current, older] = await models('speech');
     expect(current.voices).toHaveLength(32);
@@ -405,7 +489,7 @@ describe('demo provider', () => {
   const run = async (job: string, extra = {}) => (await send('POST', '/ai/try', { job, choice: { connection: 'demo', model: 'demo', ...extra } })).body;
 
   it('does every job offline, for free, the same each time', async () => {
-    for (const job of ['writer', 'director', 'translator', 'voice', 'background']) {
+    for (const job of AI_JOBS) {
       const first = await run(job);
       expect(first.usd).toBe(0);
       expect(await run(job)).toEqual(first);

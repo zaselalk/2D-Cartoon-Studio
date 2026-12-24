@@ -33,6 +33,20 @@ export interface ConnectionInfo {
   builtIn: boolean;
 }
 
+/** US dollars. What a service does not say is left out. */
+export interface Rates {
+  /** Per token of text read, and of text written. */
+  input?: number;
+  output?: number;
+  /** Per picture of the usual size, second of speech, or character spoken. */
+  picture?: number;
+  second?: number;
+  character?: number;
+}
+
+/** Published test results. `thinking` is out of 100 (Artificial Analysis); the others are Elo ratings (Design Arena). */
+export interface Scores { thinking?: number; svg?: number; picture?: number; voice?: number }
+
 export interface VoiceInfo { id: string; name?: string; note?: string }
 
 export interface ModelInfo {
@@ -50,12 +64,31 @@ export interface ModelInfo {
   wordTimes?: boolean;
   /** Image: how many pictures can be given as a reference. */
   references?: number;
+
+  // For suggestions. Undefined always means not known, never no.
+  rates?: Rates;
+  scores?: Scores;
+  /** Text: how many tokens fit in one request. */
+  context?: number;
+  /** Speech: language codes. */
+  languages?: string[];
+  /** Image: whether it can leave the background see-through. */
+  transparent?: boolean;
+  /** Image: aspect ratios such as "9:16". */
+  shapes?: string[];
+  /** Whether a free account cannot use it. */
+  paidOnly?: boolean;
+  /** The day the service will stop offering it. */
+  ends?: string;
 }
 
 export interface AiState {
   providers: ProviderInfo[];
   connections: ConnectionInfo[];
-  jobs: Record<AiJob, AiChoice>;
+  /** The models all cartoons shared before each had its own. Only cartoons from then still look here. */
+  jobs: Partial<Record<AiJob, AiChoice>>;
+  /** The writer chosen last, to start the next cartoon with. */
+  lastWriter?: AiChoice;
 }
 
 export interface WordTime { text: string; start: number; end: number }

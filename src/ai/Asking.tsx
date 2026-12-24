@@ -1,18 +1,26 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useContext } from 'react';
 import type { AiJob, Project } from '../document/schema';
 import type { OpenProject } from '../projectStore';
+import { choiceFor } from './choices';
+import { OpenModels } from './Models';
 import { tasksOf, useTask } from './tasks';
 import type { AiState } from './types';
-import { choiceFor } from './work';
 
 export const isDemo = (ai: AiState, connection: string) => !!ai.connections.find((c) => c.id === connection)?.builtIn;
 
-/** Says who will answer, and warns that the demo is not really AI. */
+/** Says who will answer, warns that the demo is not really AI, and leads to choosing another. */
 export function Who({ ai, project, job }: { ai: AiState; project: Project; job: AiJob }) {
-  const choice = choiceFor(project, ai, job);
+  const openModels = useContext(OpenModels);
+  const choice = choiceFor(project, job);
   const connection = ai.connections.find((c) => c.id === choice.connection);
-  if (!connection) return <small className="bad">The service for this job is not set up on this computer. Choose another in AI settings.</small>;
-  return <small>{connection.builtIn ? job === 'writer' ? 'By the demo: free, but it always writes the same sample. Choose a real writer in AI settings.' : 'By the demo: free, but not real AI.' : `By ${choice.model}, through ${connection.label}. One request.`}</small>;
+  return (
+    <small className={connection ? '' : 'bad'}>
+      {!connection ? 'The service for this job is not set up on this computer.'
+        : connection.builtIn ? job === 'writer' ? 'By the demo: free, but it always writes the same sample.' : 'By the demo: free, but not real AI.'
+          : `By ${choice.model}, through ${connection.label}. One request.`}
+      {openModels && <> <button type="button" className="link" onClick={openModels}>{connection && !connection.builtIn ? 'Change' : 'Choose a model'}</button></>}
+    </small>
+  );
 }
 
 /** The buttons that start a piece of AI work, replaced by its progress while it runs, with any problem below. */

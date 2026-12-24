@@ -1,5 +1,5 @@
 /**
- * AI connections and default models, kept in the user's own folder rather than
+ * AI connections, kept in the user's own folder rather than
  * with the projects, so that sharing a project never shares a key.
  */
 import { randomUUID } from 'node:crypto';
@@ -7,7 +7,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { AiState, ConnectionInfo } from '../src/ai/types.ts';
-import { AI_JOBS, aiChoiceSchema, type AiChoice, type AiJob } from '../src/document/schema.ts';
+import { demoChoice } from '../src/ai/choices.ts';
+import { AI_JOBS, aiChoiceSchema } from '../src/document/schema.ts';
 import { HttpError } from './errors.ts';
 import type { Connection, ProviderAdapter } from './providers/types.ts';
 
@@ -17,7 +18,9 @@ const connectionSchema = z.object({
 const settingsSchema = z.object({
   version: z.literal(1),
   connections: z.array(connectionSchema),
+  /** From when all cartoons shared their models. Kept for cartoons that have not been opened since. */
   jobs: z.partialRecord(z.enum(AI_JOBS), aiChoiceSchema),
+  lastWriter: aiChoiceSchema.optional(),
 });
 type Settings = z.infer<typeof settingsSchema>;
 
@@ -28,7 +31,7 @@ const inputSchema = z.object({
 });
 
 const DEMO: Connection = { id: 'demo', provider: 'demo', label: 'Demo', config: {} };
-const DEMO_CHOICE: AiChoice = { connection: DEMO.id, model: 'demo' };
+const SHARED_JOBS = ['writer', 'director', 'translator', 'voice', 'background'] as const;
 
 /** On this computer or the home network, where https is rare. */
 const isNearby = (host: string) =>
@@ -90,7 +93,7 @@ export class SettingsStore {
 
   async connection(id: string): Promise<Connection> {
     const found = id === DEMO.id ? DEMO : (await this.read()).connections.find((c) => c.id === id);
-    if (!found) throw new HttpError(404, 'That AI connection no longer exists. Pick another in AI settings.');
+    if (!found) throw new HttpError(404, 'That AI connection no longer exists. Pick another model.');
     return found;
   }
 
@@ -107,11 +110,12 @@ export class SettingsStore {
   }
 
   async state(): Promise<AiState> {
-    const { connections, jobs } = await this.read();
+    const { connections, jobs, lastWriter } = await this.read();
     return {
       providers: this.providers.map((p) => p.info).filter((p) => p.id !== DEMO.provider),
       connections: [...connections, DEMO].map((c) => this.forPage(c)),
-      jobs: Object.fromEntries(AI_JOBS.map((job) => [job, jobs[job] ?? (job === 'voice' ? { ...DEMO_CHOICE, voice: 'middle' } : DEMO_CHOICE)])) as AiState['jobs'],
+      jobs: Object.fromEntries(SHARED_JOBS.map((job) => [job, jobs[job] ?? demoChoice(job)])),
+      lastWriter,
     };
   }
 
@@ -152,21 +156,22 @@ export class SettingsStore {
     return url;
   }
 
-  /** Jobs that used the connection go back to the demo. */
+  /** Cartoons that use the connection keep saying so, and ask for another model when it is needed. */
   removeConnection(id: string): Promise<object> {
     return this.change((settings) => {
       settings.connections = settings.connections.filter((c) => c.id !== id);
       for (const job of AI_JOBS) if (settings.jobs[job]?.connection === id) delete settings.jobs[job];
+      if (settings.lastWriter?.connection === id) delete settings.lastWriter;
       return {};
     });
   }
 
-  async setJob(job: string, input: unknown): Promise<object> {
+  async rememberWriter(input: unknown): Promise<object> {
     const choice = aiChoiceSchema.safeParse(input);
-    if (!(AI_JOBS as readonly string[]).includes(job) || !choice.success) throw new HttpError(400, 'Pick a connection and a model.');
+    if (!choice.success) throw new HttpError(400, 'Pick a connection and a model.');
     await this.connection(choice.data.connection);
     return this.change((settings) => {
-      settings.jobs[job as AiJob] = choice.data;
+      settings.lastWriter = choice.data;
       return {};
     });
   }

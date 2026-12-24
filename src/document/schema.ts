@@ -56,8 +56,12 @@ const lookSchema = z.object({
 });
 
 /** The kinds of work AI does, each with its own choice of model. */
-export const AI_JOBS = ['writer', 'director', 'translator', 'voice', 'background'] as const;
-export const JOB_KINDS = { writer: 'text', director: 'text', translator: 'text', voice: 'speech', background: 'image' } as const;
+export const AI_JOBS = ['writer', 'director', 'translator', 'voice', 'background', 'drawer', 'illustrator'] as const;
+export const JOB_KINDS = {
+  writer: 'text', director: 'text', translator: 'text', voice: 'speech', background: 'image',
+  /** Things made of shapes, written as SVG by a text model, and things and pictures painted by an image model. */
+  drawer: 'text', illustrator: 'image',
+} as const;
 
 export const aiChoiceSchema = z.object({
   /** Id of a connection in this computer's AI settings. */
@@ -110,6 +114,8 @@ const elementSchema = z.discriminatedUnion('kind', [
     height: z.number().min(0.02).max(20),
     /** Width compared with height, for the stand-in. */
     ratio: z.number().min(0.1).max(10),
+    /** How AI should make its picture. Left out, the studio decides from the description. */
+    art: z.enum(['drawn', 'painted']).optional(),
   }),
   z.object({ ...elementBase, kind: z.literal('picture'), assetId: id.optional(), motion: z.enum(PICTURE_MOTIONS) }),
   z.object({
@@ -266,7 +272,7 @@ const scriptSchema = z.object({
 
 /** How far a cartoon made from an idea has come. The idea itself is the project's `brief`. */
 const storySchema = z.object({
-  step: z.enum(['idea', 'script', 'storyboard', 'voices', 'done']),
+  step: z.enum(['idea', 'script', 'models', 'storyboard', 'voices', 'done']),
   tone: z.string().max(200),
   seconds: z.number().min(5).max(300),
   script: scriptSchema.nullable(),
@@ -289,8 +295,10 @@ export const projectSchema = z.object({
   scenes: z.array(sceneSchema).min(1),
   assets: z.array(assetSchema),
   music: z.object({ assetId: id, volume: z.number().min(0).max(1) }).nullable(),
-  /** Models for this cartoon only. Jobs left out use the choice for all cartoons. */
+  /** The model chosen for each job. A job left out has not been given one. */
   ai: z.partialRecord(z.enum(AI_JOBS), aiChoiceSchema).optional(),
+  /** Missing on cartoons from when models were shared by all of them; those take over the shared ones when opened. */
+  ownModels: z.literal(true).optional(),
   /** Only for cartoons started from an idea. */
   story: storySchema.optional(),
   /** What AI requests have cost. `usd` is null when the provider does not say. */
@@ -320,6 +328,7 @@ export type Shot = (typeof SHOTS)[number];
 export type Effect = (typeof EFFECTS)[number];
 export type Script = z.infer<typeof scriptSchema>;
 export type Story = z.infer<typeof storySchema>;
+export type Art = NonNullable<ElementOf<'thing'>['art']>;
 export type AiJob = (typeof AI_JOBS)[number];
 export type AiChoice = z.infer<typeof aiChoiceSchema>;
 export type BackgroundName = (typeof BACKGROUNDS)[number];

@@ -1,36 +1,25 @@
 import { useState } from 'react';
-import { removeConnection, saveConnection, setAiJob, testConnection } from '../api';
+import { removeConnection, saveConnection, testConnection } from '../api';
 import { Dialog } from '../Dialog';
-import { AI_JOBS, type AiChoice, type AiJob, type Project } from '../document/schema';
-import type { OpenProject } from '../projectStore';
-import { ModelPicker } from './ModelPicker';
 import { forgetModels, refreshAi, useAi } from './store';
 import type { AiState, ConnectionInfo, ProviderInfo } from './types';
 
-const JOBS: Record<AiJob, [string, string]> = {
-  writer: ['Writer', 'Writes the script'],
-  director: ['Director', 'Turns it into scenes, moves and shots'],
-  translator: ['Translator', 'Puts lines into other languages'],
-  voice: ['Voice', 'Speaks the lines'],
-  background: ['Background artist', 'Paints the places'],
-};
-
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Connections to AI services, and which model does which job. */
-export function AiSettings({ open, project, onClose }: { open?: OpenProject; project?: Project; onClose: () => void }) {
+/** Connections to AI services. Which models do the work is chosen in each cartoon. */
+export function AiSettings({ onClose }: { onClose: () => void }) {
   const { value: ai, error } = useAi();
   const [editing, setEditing] = useState<ConnectionInfo | 'new' | null>(null);
   const [notice, setNotice] = useState('');
   const edit = (what: ConnectionInfo | 'new') => { setNotice(''); setEditing(what); };
   const done = (saved?: string) => { setNotice(saved ?? ''); setEditing(null); };
   return (
-    <Dialog title="AI settings" onClose={onClose} wide>
+    <Dialog title="AI services" onClose={onClose} wide>
       {error && <p className="bad" role="alert">{error}</p>}
       {ai && (
         <>
           <section className="services">
-            <h3>Services</h3>
+            <p className="note">These are for all your cartoons and stay on this computer. Each cartoon chooses its own models from them.</p>
             <ul>
               {ai.connections.map((c) => (editing !== 'new' && editing?.id === c.id
                 ? <li key={c.id}><ConnectionForm ai={ai} old={c} onDone={done} /></li>
@@ -41,7 +30,6 @@ export function AiSettings({ open, project, onClose }: { open?: OpenProject; pro
               : <div className="buttons"><button className={ai.connections.length === 1 ? 'primary' : ''} onClick={() => edit('new')}>Add a service</button></div>}
             {notice && <p className="good" role="status">{notice}</p>}
           </section>
-          <Jobs ai={ai} open={open} project={project} />
         </>
       )}
       {!ai && !error && <p className="note">Loading…</p>}
@@ -58,7 +46,6 @@ function Connection({ ai, connection, onEdit }: { ai: AiState; connection: Conne
   const secrets = provider?.fields.filter((f) => f.kind === 'secret') ?? [];
   const about = connection.builtIn ? 'Offline and free. Gives stand-in answers, not real AI.'
     : [connection.config.baseUrl, ...secrets.map((f) => (connection.secrets[f.key] ? `${f.label} saved` : `no ${f.label}`))].filter(Boolean).join(' · ');
-  const uses = AI_JOBS.filter((j) => ai.jobs[j].connection === connection.id).length;
 
   const test = async () => {
     setState({ busy: true });
@@ -92,7 +79,7 @@ function Connection({ ai, connection, onEdit }: { ai: AiState; connection: Conne
           <button className="danger" onClick={() => setRemoving(true)}>Remove</button>
         </span>
       ))}
-      {removing && uses > 0 && <p className="note">{uses === 1 ? 'One job uses' : `${uses} jobs use`} this and will go back to the demo.</p>}
+      {removing && <p className="note">Cartoons that use its models will ask you to choose others.</p>}
       {state.ok && <p className="good" role="status">{state.ok}</p>}
       {state.bad && <p className="bad" role="alert">{state.bad}</p>}
     </li>
@@ -126,7 +113,7 @@ function ConnectionForm({ ai, old, onDone }: { ai: AiState; old?: ConnectionInfo
         return;
       }
       await refreshAi();
-      onDone(`${found}${old ? '' : ' Now choose its models for the jobs below.'}`);
+      onDone(`${found}${old ? '' : ' Your cartoons can now choose its models.'}`);
     } catch (reason) {
       setError(message(reason));
     } finally {
@@ -188,65 +175,5 @@ function ConnectionForm({ ai, old, onDone }: { ai: AiState; old?: ConnectionInfo
         <button type="button" onClick={() => onDone()}>{savedId && !old ? 'Close' : 'Cancel'}</button>
       </div>
     </form>
-  );
-}
-
-// --- Jobs --------------------------------------------------------------------
-
-function Jobs({ ai, open, project }: { ai: AiState; open?: OpenProject; project?: Project }) {
-  const [here, setHere] = useState(!!project?.ai && Object.keys(project.ai).length > 0);
-  const [error, setError] = useState('');
-  const own = here ? project?.ai : undefined;
-
-  const change = async (job: AiJob, choice: AiChoice | undefined) => {
-    setError('');
-    if (here && open) {
-      open.update((p) => {
-        const { [job]: _, ...rest } = p.ai ?? {};
-        return { ...p, ai: choice ? { ...rest, [job]: choice } : rest };
-      });
-    } else if (choice) {
-      try {
-        await setAiJob(job, choice);
-      } catch (reason) {
-        setError(message(reason));
-      }
-      await refreshAi();
-    }
-  };
-
-  return (
-    <section className="jobs">
-      <h3>Who does what</h3>
-      {project && (
-        <fieldset className="scope">
-          <label><input type="radio" name="scope" checked={!here} onChange={() => setHere(false)} />All cartoons</label>
-          <label><input type="radio" name="scope" checked={here} onChange={() => setHere(true)} />Only this cartoon</label>
-        </fieldset>
-      )}
-      {error && <p className="bad" role="alert">{error}</p>}
-      <ul>
-        {AI_JOBS.map((job) => {
-          const usual = ai.jobs[job];
-          const choice = own?.[job] ?? usual;
-          const follows = here && !own?.[job];
-          return (
-            <li key={job}>
-              <span className="about"><b>{JOBS[job][0]}</b><small>{JOBS[job][1]}</small></span>
-              <div className="job">
-                {here && (
-                  <label className="toggle">
-                    <input type="checkbox" checked={follows} onChange={(e) => change(job, e.target.checked ? undefined : usual)} />
-                    Same as all cartoons
-                  </label>
-                )}
-                {!follows && <ModelPicker key={String(here)} ai={ai} job={job} value={choice} onChange={(next) => change(job, next)} />}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="note">Try it sends one small sample. Services other than the demo may charge for it.</p>
-    </section>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { withOwnModels } from './ai/choices';
 import { tasksOf } from './ai/tasks';
-import { loadProject } from './api';
+import { loadAi, loadProject } from './api';
 import { syncTestProject } from './document/templates';
 import { Home } from './Home';
 import { OpenProject } from './projectStore';
@@ -27,7 +28,8 @@ export function App() {
     if (!id) return;
     let cancelled = false;
     let opened: OpenProject | null = null;
-    loadProject(id).then(
+    // Without the AI settings a cartoon from before still opens. It takes over its models the next time.
+    loadProject(id).then(async (project) => (project.ownModels ? project : loadAi().then((ai) => withOwnModels(project, ai), () => project))).then(
       (project) => {
         if (cancelled) return;
         opened = new OpenProject(project);

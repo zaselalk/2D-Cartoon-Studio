@@ -2,6 +2,7 @@
 import type { AiKind, ModelInfo, VoiceInfo } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
 import { callJson } from './http.ts';
+import { knownGoogle } from './knownModels.ts';
 import { asAudio, asImage } from './media.ts';
 import type { Connection, ProviderAdapter } from './types.ts';
 
@@ -92,7 +93,7 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
       const wanted: ModelInfo[] = models
         .map((m: any) => ({ id: String(m.name).replace(/^models\//, ''), name: m.displayName }))
         .filter((m: any) => kindOf(m.id) === kind)
-        .map((m: any) => ({ id: m.id, name: m.name || m.id, ...(kind === 'text' && m.id.startsWith('gemini-') ? { structured: true } : {}), ...(kind === 'image' ? { references: 1 } : {}) }));
+        .map((m: any) => ({ id: m.id, name: m.name || m.id, ...(kind === 'text' && m.id.startsWith('gemini-') ? { structured: true } : {}), ...(kind === 'image' ? { references: 1 } : {}), ...knownGoogle(m.id) }));
       if (kind !== 'speech' || wanted.length === 0) return wanted;
       // The studio voices always work, so the library is a bonus rather than a must.
       const library = wanted.some((m) => hasLibrary(m.id)) ? await voiceLibrary(connection, signal).catch(() => STUDIO_VOICES) : STUDIO_VOICES;
@@ -122,11 +123,11 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
       return { ...asAudio(SERVICE, Buffer.from(sound.data ?? '', 'base64'), sound.mime_type ?? ''), usd: null };
     },
 
-    async generateImage(connection, { model, prompt, aspectRatio, references = [] }, signal) {
+    async generateImage(connection, { model, prompt, aspectRatio, references = [], transparent }, signal) {
       const data = await interact(connection, {
         model,
         input: [{ type: 'text', text: prompt }, ...references.map((r) => ({ type: 'image', mime_type: r.type, data: r.data.toString('base64') }))],
-        response_format: { type: 'image', aspect_ratio: aspectRatio },
+        response_format: { type: 'image', aspect_ratio: aspectRatio, ...(transparent ? { background: 'transparent' } : {}) },
       }, 300_000, signal);
       return { ...asImage(SERVICE, Buffer.from(outputs(data, 'image').at(-1).data ?? '', 'base64')), usd: null };
     },

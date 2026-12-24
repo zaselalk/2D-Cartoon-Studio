@@ -167,7 +167,7 @@ function LineSettings({ open, project, player, start, sceneId, clip, fresh }: {
       {ai && (
         <Asking open={open} task={MAKE} busy="Making the voice…">
           <div className="buttons">
-            <button disabled={making || !version?.text.trim()} onClick={() => void make(open, ai, [{ kind: 'voice', sceneId, clipId: clip.id }])} title="One request to the voice service">
+            <button disabled={making || !version?.text.trim()} onClick={() => void make(open, [{ kind: 'voice', sceneId, clipId: clip.id }])} title="One request to the voice service">
               <Icon name="ai" />{version?.take ? 'Make the voice again' : 'Make the voice'}
             </button>
           </div>
@@ -385,7 +385,7 @@ function AskAi({ open, project, sceneId }: { open: OpenProject; project: Project
   const [wish, setWish] = useState('');
   if (!ai) return null;
   return (
-    <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); void changeScene(open, ai, sceneId, wish).then((ok) => { if (ok) setWish(''); }); }}>
+    <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); void changeScene(open, sceneId, wish).then((ok) => { if (ok) setWish(''); }); }}>
       <Asking open={open} task={sceneTask(sceneId)} busy="Changing the scene…">
         <Field label="Ask AI to change this scene">
           <textarea

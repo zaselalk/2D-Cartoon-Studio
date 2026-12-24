@@ -2,7 +2,7 @@
 import { askStory, assetUrl, runAi } from '../api';
 import { addSpending, findScene } from '../document/edit';
 import { findElement, isSpeaker, nameOf, speakersOf } from '../elements';
-import type { AiChoice, AiJob, Asset, Project, Speaker } from '../document/schema';
+import type { AiChoice, Asset, Project } from '../document/schema';
 import { applyScene, applyScript, applyStoryboard, describeScene, plainScript } from '../document/storyboard';
 import {
   applyTranslation, backgroundPrompt, linesToTranslate, linesToVoice, originalLanguage, placesOf, referencePicture, setPainting, setTake, wordsToTranslate,
@@ -10,13 +10,10 @@ import {
 import { newId } from '../document/templates';
 import { SHAPES } from '../project';
 import type { OpenProject } from '../projectStore';
+import { choiceFor, voiceFor } from './choices';
 import { languageName } from './languages';
 import { readSpeech } from './speech';
 import { tasksOf } from './tasks';
-import type { AiState } from './types';
-
-export const choiceFor = (p: Project, ai: AiState, job: AiJob): AiChoice => p.ai?.[job] ?? ai.jobs[job];
-export const voiceFor = (p: Project, ai: AiState, speaker: Speaker | undefined): AiChoice => speaker?.voice ?? choiceFor(p, ai, 'voice');
 
 const now = (open: OpenProject) => open.getState().project;
 
@@ -26,10 +23,10 @@ const apply = (open: OpenProject, signal: AbortSignal, change: (p: Project) => P
   open.update(change, merge);
 };
 
-export const writeScript = (open: OpenProject, ai: AiState, language: string, note: string | null) => tasksOf(open).run('script', async (signal) => {
+export const writeScript = (open: OpenProject, language: string, note: string | null) => tasksOf(open).run('script', async (signal) => {
   const p = now(open);
   const story = p.story!;
-  const choice = choiceFor(p, ai, 'writer');
+  const choice = choiceFor(p, 'writer');
   const { value, usd } = await askStory('script', choice, {
     topic: p.brief, tone: story.tone, seconds: story.seconds, shape: p.shape, language: languageName(language),
     current: note !== null && story.script ? plainScript(story.script) : null, note: note ?? '',
@@ -37,9 +34,9 @@ export const writeScript = (open: OpenProject, ai: AiState, language: string, no
   apply(open, signal, (x) => addSpending(applyScript(x, value, language), 'writer', choice.model, usd));
 });
 
-export const makeStoryboard = (open: OpenProject, ai: AiState, note = '') => tasksOf(open).run('storyboard', async (signal) => {
+export const makeStoryboard = (open: OpenProject, note = '') => tasksOf(open).run('storyboard', async (signal) => {
   const p = now(open);
-  const choice = choiceFor(p, ai, 'director');
+  const choice = choiceFor(p, 'director');
   const asked = p.story!.script!;
   const { value, usd } = await askStory('storyboard', choice, { ...plainScript(asked), shape: p.shape, note }, signal);
   // The directions go by line number, so they belong to the script as it was when asked.
@@ -47,11 +44,11 @@ export const makeStoryboard = (open: OpenProject, ai: AiState, note = '') => tas
 });
 
 export const sceneTask = (sceneId: string) => `scene/${sceneId}`;
-export const changeScene = (open: OpenProject, ai: AiState, sceneId: string, instruction: string) => tasksOf(open).run(sceneTask(sceneId), async (signal) => {
+export const changeScene = (open: OpenProject, sceneId: string, instruction: string) => tasksOf(open).run(sceneTask(sceneId), async (signal) => {
   const p = now(open);
   const scene = findScene(p, sceneId);
   if (!scene) return;
-  const choice = choiceFor(p, ai, 'director');
+  const choice = choiceFor(p, 'director');
   const { value, usd } = await askStory('scene', choice, {
     shape: p.shape, language: languageName(p.activeLanguage), instruction, characters: speakersOf(p).map((c) => c.name), scene: describeScene(p, scene),
   }, signal);
@@ -60,7 +57,7 @@ export const changeScene = (open: OpenProject, ai: AiState, sceneId: string, ins
 });
 
 export const translateTask = (language: string) => `translate/${language}`;
-export const translate = (open: OpenProject, ai: AiState, to: string) => tasksOf(open).run(translateTask(to), async (signal) => {
+export const translate = (open: OpenProject, to: string) => tasksOf(open).run(translateTask(to), async (signal) => {
   const p = now(open);
   const from = originalLanguage(p);
   const lines = [
@@ -68,7 +65,7 @@ export const translate = (open: OpenProject, ai: AiState, to: string) => tasksOf
     ...wordsToTranslate(p, to).map((e) => ({ id: e.id, character: 'Text on screen', text: e.versions[from].text })),
   ];
   if (lines.length === 0) return;
-  const choice = choiceFor(p, ai, 'translator');
+  const choice = choiceFor(p, 'translator');
   const { value, usd } = await askStory('translation', choice, { from: languageName(from), to: languageName(to), lines }, signal);
   const done = value.lines.flatMap(({ id, text }) => {
     const source = lines.find((l) => l.id === id)?.text;
@@ -90,11 +87,11 @@ export const missingItems = (p: Project): Item[] => [
 const voiceKey = (sceneId: string, clipId: string) => `${sceneId}/${clipId}`;
 export const itemKey = (item: Item) => (item.kind === 'voice' ? voiceKey(item.sceneId, item.clipId) : `place/${item.placeId}`);
 
-export function choiceForItem(p: Project, ai: AiState, item: Item): AiChoice {
-  if (item.kind === 'picture') return choiceFor(p, ai, 'background');
+export function choiceForItem(p: Project, item: Item): AiChoice {
+  if (item.kind === 'picture') return choiceFor(p, 'background');
   const clip = findScene(p, item.sceneId)?.clips.find((c) => c.id === item.clipId);
   const speaker = clip?.type === 'dialogue' ? findElement(p, clip.elementId) : undefined;
-  return voiceFor(p, ai, speaker && isSpeaker(speaker) ? speaker : undefined);
+  return voiceFor(p, speaker && isSpeaker(speaker) ? speaker : undefined);
 }
 
 const fetchAsset = async (p: Project, file: string, signal: AbortSignal) => {
@@ -103,12 +100,12 @@ const fetchAsset = async (p: Project, file: string, signal: AbortSignal) => {
   return response;
 };
 
-async function makeVoice(open: OpenProject, ai: AiState, item: Extract<Item, { kind: 'voice' }>, language: string, merge: string, signal: AbortSignal) {
+async function makeVoice(open: OpenProject, item: Extract<Item, { kind: 'voice' }>, language: string, merge: string, signal: AbortSignal) {
   const p = now(open);
   const clip = findScene(p, item.sceneId)?.clips.find((c) => c.id === item.clipId);
   const text = clip?.type === 'dialogue' ? clip.versions[language]?.text ?? '' : '';
   if (!text.trim()) return;
-  const choice = choiceForItem(p, ai, item);
+  const choice = choiceForItem(p, item);
   const result = await runAi(p.id, { job: 'voice', choice, input: text }, signal);
   if (result.kind !== 'speech' || !result.file) throw new Error('The voice service did not send a sound.');
   const { duration, fileDuration, mouth } = await readSpeech(await (await fetchAsset(p, result.file, signal)).arrayBuffer(), text, language, signal);
@@ -117,11 +114,11 @@ async function makeVoice(open: OpenProject, ai: AiState, item: Extract<Item, { k
     setTake(x, item.sceneId, item.clipId, language, asset, { assetId: asset.id, text, duration, mouth }), 'voice', choice.model, result.usd), merge);
 }
 
-async function makePicture(open: OpenProject, ai: AiState, { placeId }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
+async function makePicture(open: OpenProject, { placeId }: Extract<Item, { kind: 'picture' }>, merge: string, signal: AbortSignal) {
   const p = now(open);
   const place = findElement(p, placeId)?.about?.trim();
   if (!place) return;
-  const choice = choiceFor(p, ai, 'background');
+  const choice = choiceFor(p, 'background');
   const result = await runAi(p.id, {
     job: 'background', choice, input: backgroundPrompt(p, place), aspectRatio: SHAPES[p.shape].ratio.join(':'), reference: referencePicture(p, placeId)?.file,
   }, signal);
@@ -138,15 +135,15 @@ const VOICES_AT_ONCE = 3;
 export const MAKE = 'make';
 
 /** Makes voices and paintings. After a failure nothing new is started, but what is under way is kept. */
-export const make = (open: OpenProject, ai: AiState, items: Item[]) => tasksOf(open).run(MAKE, async (signal, step) => {
+export const make = (open: OpenProject, items: Item[]) => tasksOf(open).run(MAKE, async (signal, step) => {
   const language = now(open).activeLanguage;
   const merge = `drag:make-${newId()}`;
   const failures: unknown[] = [];
   const work = async (queue: Item[]) => {
     for (let item = queue.shift(); item && !signal.aborted && failures.length === 0; item = queue.shift()) {
       try {
-        if (item.kind === 'voice') await makeVoice(open, ai, item, language, merge, signal);
-        else await makePicture(open, ai, item, merge, signal);
+        if (item.kind === 'voice') await makeVoice(open, item, language, merge, signal);
+        else await makePicture(open, item, merge, signal);
         step();
       } catch (error) {
         failures.push(error);
