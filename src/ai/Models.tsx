@@ -22,7 +22,7 @@ const JOBS: Record<AiJob, { title: string; about: string; later?: string }> = {
   translator: { title: 'Translator', about: 'Puts the lines into other languages', later: 'Needed once you add a language' },
   voice: { title: 'Voice', about: 'Speaks the lines' },
   background: { title: 'Background artist', about: 'Paints the places' },
-  drawer: { title: 'Shape artist', about: 'Draws things as SVG: simple, sharp at any size, easy to change', later: 'Needed once a thing is to be drawn' },
+  drawer: { title: 'Shape artist', about: 'Draws things with simple shapes: sharp at any size, easy to change', later: 'Needed once a thing is to be drawn' },
   illustrator: { title: 'Illustrator', about: 'Paints detailed things and full-screen pictures', later: 'Needed once a thing or picture is to be painted' },
 };
 
@@ -135,7 +135,7 @@ function JobCard({ job, project, ai, offers, needs, needed, suggestion, onChoose
   const own = job === 'voice' ? speakersOf(project).filter((s) => s.voice) : [];
   const [thing] = thingsToMake(project).filter((t) => artOf(t) === (job === 'drawer' ? 'drawn' : 'painted'));
   const sample = (job === 'drawer' || job === 'illustrator') && thing
-    ? `${[thing.name, thing.about].filter((x) => x?.trim()).join(': ')}. Style: ${project.style}. Only this, with nothing around it and no text.` : undefined;
+    ? `${[thing.name, thing.about].filter((x) => x?.trim()).join(': ')}.${job === 'drawer' ? '' : ` Style: ${project.style}. Only this, with nothing around it and no text.`}` : undefined;
   return (
     <li>
       <header>
@@ -175,7 +175,7 @@ function JobCard({ job, project, ai, offers, needs, needed, suggestion, onChoose
   );
 }
 
-const ARTS: Record<Art, string> = { drawn: 'Draw as SVG', painted: 'Paint' };
+const ARTS: Record<Art, string> = { drawn: 'Draw', painted: 'Paint' };
 
 /** For each thing without a picture, whether AI should draw it with shapes or paint it. */
 function Things({ open, project }: { open: OpenProject; project: Project }) {
@@ -189,14 +189,14 @@ function Things({ open, project }: { open: OpenProject; project: Project }) {
     <section className="things">
       <h2>How things are made</h2>
       {things.length === 0
-        ? <p className="note">No things waiting for a picture. When you add a car, an animal or a throne, you choose here whether it is drawn as SVG or painted.</p>
+        ? <p className="note">No things waiting for a picture. When you add a car, an animal or a throne, you choose here whether it is drawn with simple shapes or painted.</p>
         : (
           <ul>
             {things.map((thing) => {
               const { art: usual, why } = suggestedArt(thing);
               return (
                 <li key={thing.id}>
-                  <span className="about"><b>{thing.name || 'No name'}</b><small>Suggested: {ARTS[usual].toLowerCase().replace('svg', 'SVG')}, because {why}.</small></span>
+                  <span className="about"><b>{thing.name || 'No name'}</b><small>Suggested: {ARTS[usual].toLowerCase()}, because {why}.</small></span>
                   <span className="buttons" role="group" aria-label={`How ${thing.name || 'this'} is made`}>
                     {(Object.keys(ARTS) as Art[]).map((art) => (
                       <button key={art} className={artOf(thing) === art ? 'chosen' : ''} aria-pressed={artOf(thing) === art} onClick={() => set(thing, art)}>{ARTS[art]}</button>
@@ -207,7 +207,7 @@ function Things({ open, project }: { open: OpenProject; project: Project }) {
             })}
           </ul>
         )}
-      <p className="note">The studio remembers this, but cannot make things with AI yet. Until then, add your own pictures to them in the timeline.</p>
+      <p className="note">To draw a thing, select it in the timeline and choose Create with AI. Painting them is not possible yet; until then, use a drawing or your own picture.</p>
     </section>
   );
 }

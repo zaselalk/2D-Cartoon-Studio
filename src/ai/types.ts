@@ -1,4 +1,5 @@
 /** What the page and the local server tell each other about AI. Keys never appear here. */
+import type { Drawing } from '../document/drawing';
 import type { AiChoice, AiJob } from '../document/schema';
 
 export type AiKind = 'text' | 'speech' | 'image';
@@ -96,6 +97,7 @@ export interface WordTime { text: string; start: number; end: number }
 /** The outcome of one request. `usd` is null when the provider does not say. */
 export type AiResult = { usd: number | null } & (
   | { kind: 'text'; text: string }
+  | { kind: 'drawing'; drawing: Drawing }
   | { kind: 'speech'; type: string; words?: WordTime[]; data?: string; file?: string }
   | { kind: 'image'; type: string; data?: string; file?: string }
 );

@@ -13,6 +13,7 @@ import { newId } from '../document/templates';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS, nameOf } from '../elements';
 import type { OpenProject } from '../projectStore';
 import { Choice, Color, Field, FileButton, Panel, Slider, Toggle } from './fields';
+import { DrawingSettings } from './DrawingSettings';
 import { BACKGROUND_LABELS, BUILD_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
 import type { Selection } from './selection';
 import { IMAGE_TYPES, importImage } from './uploads';
@@ -142,17 +143,18 @@ function PictureChoice({ open, project, element, onError, hint }: Props & { elem
   const use = (p: Project, assetId: string | undefined) =>
     updateElement(p, element.id, element.kind, ({ assetId: _, ...e }) => (assetId ? { ...e, assetId } : e) as typeof element);
   const source = assetSource(project, element.assetId);
+  const drawn = element.kind === 'thing' && !!element.drawing;
   return (
     <>
       {source && <span className="own-picture"><img src={source} alt="" /></span>}
       {pictures.length > 0 && (
         <Choice
-          label="Picture" value={element.assetId ?? ''} options={[['', 'None yet'], ...pictures.map((a): [string, string] => [a.id, a.name])]}
+          label="Picture" value={element.assetId ?? ''} options={[['', drawn ? 'None, show the drawing' : 'None yet'], ...pictures.map((a): [string, string] => [a.id, a.name])]}
           onChange={(id) => open.update((p) => use(p, id || undefined))}
         />
       )}
       <OwnPicture project={project} onError={onError} onPicture={(asset) => open.update((p) => use(addAsset(p, asset), asset.id))}>Use my own picture</OwnPicture>
-      <p className="note">{source ? hint : `A labelled box stands in until there is a picture. ${hint}`}</p>
+      <p className="note">{source ? hint : drawn ? `If you add one, it is shown instead of the drawing. ${hint}` : `A labelled box stands in until there is a drawing or picture. ${hint}`}</p>
     </>
   );
 }
@@ -204,14 +206,16 @@ function NarratorSettings({ open, project, element }: For<'narrator'>) {
 
 function ThingSettings(props: For<'thing'>) {
   const { open, element } = props;
-  const { id, height, ratio, assetId } = element;
+  const { id, height, ratio, assetId, drawing } = element;
   const patch = (change: Partial<ElementOf<'thing'>>, merge: string) => open.update((p) => updateElement(p, id, 'thing', (e) => ({ ...e, ...change })), `${id}-${merge}`);
   return (
     <>
       <About open={open} element={element} label="What it looks like" placeholder="A shiny red sports car, seen from the side" />
+      <DrawingSettings key={id} open={open} project={props.project} element={element} />
+      <h3>Picture</h3>
       <PictureChoice {...props} hint="PNG or WebP pictures with a see-through background work best." />
       <Slider label={`Height: ${height.toFixed(2)} × a person`} value={height} min={0.05} max={6} step={0.05} onChange={(v) => patch({ height: v }, 'height')} />
-      {!assetId && <Slider label="Shape of the box: tall to wide" value={ratio} min={0.2} max={4} step={0.1} onChange={(v) => patch({ ratio: v }, 'ratio')} />}
+      {!assetId && !drawing && <Slider label="Shape of the box: tall to wide" value={ratio} min={0.2} max={4} step={0.1} onChange={(v) => patch({ ratio: v }, 'ratio')} />}
     </>
   );
 }

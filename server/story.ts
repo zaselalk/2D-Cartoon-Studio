@@ -1,14 +1,13 @@
-/** What the Writer, Director and Translator are asked, and how their answers are checked. */
+/** What the Writer, Director, Translator and Shape artist are asked, and how their answers are checked. */
 import { z } from 'zod';
 import {
-  sceneReply, scriptReply, storyboardReply, storyInputs, translationReply, type StoryInput, type StoryReply, type StoryTask,
+  sceneReply, scriptReply, STORY_TASKS, storyboardReply, storyInputs, translationReply, type StoryInput, type StoryReply, type StoryTask,
 } from '../src/ai/replies.ts';
 import { aiChoiceSchema } from '../src/document/schema.ts';
 import type { Ai } from './ai.ts';
+import { type Ask, INPUT_MARK } from './ask.ts';
+import { askDrawing, askRedrawing } from './drawings.ts';
 import { HttpError } from './errors.ts';
-
-/** Separates instructions from the material to work on, which is always JSON. */
-export const INPUT_MARK = '\n\nINPUT\n';
 
 const STAGE = `The cartoon is made with simple 2D puppets seen from the side, standing on flat ground.
 All they can do: walk, turn round, wave, point, nod, shake their head, jump, cheer, and think with a hand on the chin.
@@ -20,9 +19,10 @@ const WORDS_PER_SECOND = 2.2;
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-interface Ask<T extends StoryTask> { system: string; prompt: string; schema: z.ZodType<StoryReply[T]> }
+const asks: { [T in StoryTask]: (input: StoryInput[T]) => Ask<StoryReply[T]> } = {
+  drawing: askDrawing,
+  redrawing: askRedrawing,
 
-const asks: { [T in StoryTask]: (input: StoryInput[T]) => Ask<T> } = {
   script: ({ topic, tone, seconds, language, shape, current, note }) => ({
     system: `You write scripts for very short cartoons that people watch on their phones.
 
@@ -107,7 +107,7 @@ Answer with every id you were given, once each, and only the translated words.`,
   }),
 };
 
-const bodySchema = z.object({ task: z.enum(['script', 'storyboard', 'scene', 'translation']), choice: aiChoiceSchema, input: z.unknown() });
+const bodySchema = z.object({ task: z.enum(STORY_TASKS), choice: aiChoiceSchema, input: z.unknown() });
 
 export async function runStory(ai: Ai, body: unknown, signal: AbortSignal): Promise<{ value: unknown; usd: number | null }> {
   const parsed = bodySchema.safeParse(body);
@@ -115,6 +115,6 @@ export async function runStory(ai: Ai, body: unknown, signal: AbortSignal): Prom
   const { task, choice } = parsed.data;
   const input = storyInputs[task].safeParse(parsed.data.input);
   if (!input.success) throw new HttpError(400, input.error.issues[0].message);
-  const ask = asks[task] as (input: unknown) => Ask<StoryTask>;
+  const ask = asks[task] as (input: unknown) => Ask<unknown>;
   return ai.structured(choice, { name: task, ...ask(input.data) }, signal);
 }

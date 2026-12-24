@@ -1,3 +1,5 @@
+import { INPUT_MARK } from '../server/ask';
+import { newDrawing } from '../src/document/drawing';
 import { describe, expect, it } from 'vitest';
 import { demo } from '../server/providers/demo';
 import { knownGoogle } from '../server/providers/knownModels';
@@ -150,6 +152,6 @@ describe('what Google says about its models', () => {
 });
 
 it('the demo can be tried for drawing', async () => {
-  const { text } = await demo.generateText!({} as never, { model: 'demo', schema: { name: 'drawing', schema: {} }, messages: [] } as never, AbortSignal.timeout(1000));
-  expect(JSON.parse(text).svg).toMatch(/^<svg.*<\/svg>$/);
+  const { text } = await demo.generateText!({} as never, { model: 'demo', schema: { name: 'drawing', schema: {} }, messages: [{ role: 'user', content: `Draw this.${INPUT_MARK}{"name":"Car"}` }] } as never, AbortSignal.timeout(1000));
+  expect(newDrawing(JSON.parse(text))).toHaveProperty('drawing');
 });

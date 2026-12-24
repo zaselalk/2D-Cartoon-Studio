@@ -265,15 +265,20 @@ describe('OpenRouter', () => {
   });
 
   it('takes a drawing only as shapes that cannot act or fetch anything', async () => {
-    const good = '<svg viewBox="0 0 10 10"><circle r="4" fill="red"/></svg>';
-    const replies: unknown[] = [{ svg: good.replace('<circle', '<script>x()</script><circle') }, { svg: good }];
+    const good = { id: 'ball', type: 'circle', d: null, numbers: [5, 5, 4], fill: 'red', stroke: null, strokeWidth: null };
+    const reply = (shape: object) => ({ colors: [{ name: 'red', hex: '#ff0000' }], shapes: [{ ...good, ...shape }] });
+    const replies = [reply({ fill: 'url(https://example.com/a)' }), reply({})];
     answer = withModels(() => chat(replies.shift(), 0.01));
     const { body } = await run('drawer');
-    expect(body).toMatchObject({ kind: 'image', type: 'image/svg+xml', usd: 0.02 });
-    expect(Buffer.from(body.data, 'base64').toString()).toBe(good.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'));
-    for (const bad of ['<image href="x"/>', '<g onload="x()"/>', '<rect fill="url(https://example.com/a)"/>', '<foreignObject/>']) {
-      answer = withModels(() => chat({ svg: good.replace('<circle', `${bad}<circle`) }));
-      expect((await run('drawer')).status, bad).toBe(502);
+    expect(body).toEqual({
+      kind: 'drawing', usd: 0.02,
+      drawing: { view: { x: 1, y: 1, width: 8, height: 8 }, colors: { red: '#ff0000' }, shapes: [{ id: 'ball', type: 'circle', cx: 5, cy: 5, r: 4, fill: 'red', stroke: null, strokeWidth: 0 }] },
+    });
+    // The second try is told what was wrong with the first.
+    expect(JSON.stringify(seen.at(-1)!.body)).toContain('must be the name of a colour');
+    for (const bad of [{ type: 'image' }, { type: 'path', d: 'M0 0<script>' }, { numbers: [5, 5, 1e9] }, { numbers: [] }]) {
+      answer = withModels(() => chat(reply(bad)));
+      expect((await run('drawer')).status, JSON.stringify(bad)).toBe(502);
     }
   });
 

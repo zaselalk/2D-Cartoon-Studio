@@ -1,5 +1,6 @@
 /** Asks AI for each kind of work and puts the answer in the cartoon as one undoable change. */
 import { askStory, assetUrl, runAi } from '../api';
+import { changedDrawing, type Checked, type Drawing, newDrawing } from '../document/drawing';
 import { addSpending, findScene } from '../document/edit';
 import { findElement, isSpeaker, nameOf, speakersOf } from '../elements';
 import type { AiChoice, Asset, Project } from '../document/schema';
@@ -12,6 +13,7 @@ import { SHAPES } from '../project';
 import type { OpenProject } from '../projectStore';
 import { choiceFor, voiceFor } from './choices';
 import { languageName } from './languages';
+import { proposalsOf } from './proposals';
 import { readSpeech } from './speech';
 import { tasksOf } from './tasks';
 
@@ -55,6 +57,46 @@ export const changeScene = (open: OpenProject, sceneId: string, instruction: str
   if (!findScene(now(open), sceneId)) throw new Error('That scene was deleted while AI was working on it.');
   apply(open, signal, (x) => addSpending(applyScene(x, sceneId, value), 'director', choice.model, usd));
 });
+
+// --- Drawings ----------------------------------------------------------------
+
+export const drawTask = (elementId: string) => `draw/${elementId}`;
+
+const askedFor = (p: Project, elementId: string) => {
+  const e = findElement(p, elementId);
+  return e?.kind === 'thing' ? { thing: e, material: { name: e.name.trim() || 'Thing', about: e.about?.trim() ?? '', style: p.style } } : null;
+};
+
+/** The drawing is put forward rather than used: what a thing looks like only changes when the user keeps it. */
+function propose(open: OpenProject, elementId: string, model: string, usd: number | null, made: Checked, from: Drawing | null, wish: string, signal: AbortSignal) {
+  // Paid for whatever happens to it next.
+  open.record((p) => addSpending(p, 'drawer', model, usd));
+  if (signal.aborted) return;
+  if ('problems' in made) throw new Error('The drawing that came back could not be used. Try again.');
+  if (!askedFor(now(open), elementId)) throw new Error('That thing was deleted while AI was drawing it.');
+  proposalsOf(open).set(elementId, { drawing: made.drawing, from, wish });
+}
+
+export const drawThing = (open: OpenProject, elementId: string) => tasksOf(open).run(drawTask(elementId), async (signal) => {
+  const p = now(open);
+  const asked = askedFor(p, elementId);
+  if (!asked) return;
+  const choice = choiceFor(p, 'drawer');
+  const { value, usd } = await askStory('drawing', choice, asked.material, signal);
+  propose(open, elementId, choice.model, usd, newDrawing(value), null, '', signal);
+});
+
+export const changeDrawing = (open: OpenProject, elementId: string, change: string) => tasksOf(open).run(drawTask(elementId), async (signal) => {
+  const p = now(open);
+  const asked = askedFor(p, elementId);
+  const drawing = asked?.thing.drawing;
+  if (!asked || !drawing || !change) return;
+  const choice = choiceFor(p, 'drawer');
+  const { value, usd } = await askStory('redrawing', choice, { ...asked.material, change, drawing }, signal);
+  propose(open, elementId, choice.model, usd, changedDrawing(drawing, value), drawing, change, signal);
+});
+
+// --- Translation -------------------------------------------------------------
 
 export const translateTask = (language: string) => `translate/${language}`;
 export const translate = (open: OpenProject, to: string) => tasksOf(open).run(translateTask(to), async (signal) => {

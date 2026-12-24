@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { tryAi } from '../api';
 import { type AiChoice, type AiJob, JOB_KINDS } from '../document/schema';
+import { DrawingView } from '../DrawingView';
 import { Combobox } from './Combobox';
 import { useModels } from './store';
 import type { AiResult, AiState } from './types';
@@ -103,6 +104,7 @@ export function TryIt({ ai, job, choice, input }: { ai: AiState; job: AiJob; cho
       {result && (
         <div className="result" role="status">
           {result.kind === 'text' && <p>“{result.text}”</p>}
+          {result.kind === 'drawing' && <span className="sample-drawing"><DrawingView drawing={result.drawing} label="Sample drawing" /></span>}
           {result.kind === 'speech' && <audio controls autoPlay src={`data:${result.type};base64,${result.data}`} />}
           {result.kind === 'image' && <img className={job === 'background' ? '' : 'see-through'} src={`data:${result.type};base64,${result.data}`} alt="Sample picture" />}
           <small>{cost(result.usd)}</small>

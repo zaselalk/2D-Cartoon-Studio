@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { AiKind, AiResult, ModelInfo } from '../src/ai/types.ts';
 import { AI_JOBS, aiChoiceSchema, JOB_KINDS, type AiChoice } from '../src/document/schema.ts';
+import { newDrawing } from '../src/document/drawing.ts';
+import { askDrawing } from './drawings.ts';
 import { HttpError, ProviderError } from './errors.ts';
 import type { ProjectStore } from './projects.ts';
 import type { TextRequest } from './providers/types.ts';
@@ -18,23 +20,16 @@ const runSchema = z.object({
   reference: z.string().max(100).optional(),
 });
 
+const STYLE = 'Flat, colourful 2D cartoon with bold dark outlines and simple shapes';
 const SAMPLES = {
   writer: 'Write one short, funny line for a cartoon character who has just built a robot.',
   director: 'In one short sentence, describe how a cartoon character should act when a robot surprises them.',
   translator: 'Translate into French: "Good morning, robot! Did you sleep well?"',
   voice: 'Hello! This is how I sound.',
   drawer: 'A small red car seen from the side.',
-  illustrator: 'A small red car seen from the side. Flat, colourful 2D cartoon with bold dark outlines and simple shapes. Only the car, with nothing around it and no text.',
-  background: 'An empty sunny park with a wide path in front. Flat, colourful 2D cartoon with bold dark outlines and simple shapes. No people, no text.',
+  illustrator: `A small red car seen from the side. ${STYLE}. Only the car, with nothing around it and no text.`,
+  background: `An empty sunny park with a wide path in front. ${STYLE}. No people, no text.`,
 };
-
-/** A finished drawing, and nothing in it that could act or fetch something. It is only ever shown as a picture, which cannot do either. */
-const isDrawing = (svg: string) => /^\s*<svg[\s>][\s\S]*<\/svg>\s*$/.test(svg) && !/<(script|foreignObject|iframe|image)\b|\son\w+\s*=|https?:(?!\/\/www\.w3\.org\/)/i.test(svg);
-const drawingReply = z.object({ svg: z.string().max(200_000).refine(isDrawing, 'Must be one complete <svg> element with only shapes in it') });
-const DRAWING = `You draw things for a flat, colourful 2D cartoon with bold dark outlines, as SVG.
-Answer with one <svg> element that has xmlns="http://www.w3.org/2000/svg" and a viewBox that fits the drawing closely. Leave the background see-through.
-Use only shapes, paths, groups and gradients. No text, scripts, style sheets, links or embedded pictures. Outlines are about 1.5% of the drawing's height.
-Draw it from the side, complete, and recognisable at a small size.`;
 
 const add = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
 
@@ -143,7 +138,8 @@ export class Ai {
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0].message);
     const { job, choice, aspectRatio = job === 'illustrator' ? '1:1' : '9:16' } = parsed.data;
     const input = parsed.data.input ?? SAMPLES[job];
-    if (job === 'drawer' && projectId !== undefined) throw new HttpError(400, 'Drawings can only be tried out for now.');
+    // Drawings are part of the project file itself; the page asks for those as story work.
+    if (job === 'drawer' && projectId !== undefined) throw new HttpError(400, 'Drawings are not kept as files.');
     if (projectId !== undefined) await this.projects.load(projectId);
     const store = async (type: string, data: Buffer) => (projectId === undefined
       ? { type, data: data.toString('base64') }
@@ -151,10 +147,10 @@ export class Ai {
 
     const kind = JOB_KINDS[job];
     if (job === 'drawer') {
-      const { value, usd } = await this.structured(choice, { name: 'drawing', system: DRAWING, prompt: input, schema: drawingReply }, signal);
-      // Without this a browser does not take it for a picture.
-      const svg = /<svg[^>]*\sxmlns=/.test(value.svg) ? value.svg : value.svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-      return { kind: 'image', type: 'image/svg+xml', data: Buffer.from(svg).toString('base64'), usd };
+      const { value, usd } = await this.structured(choice, { name: 'drawing', ...askDrawing({ name: 'Sample', about: input, style: STYLE }) }, signal);
+      const made = newDrawing(value);
+      if ('problems' in made) throw new Error('A drawing passed its checks and then failed them.');
+      return { kind: 'drawing', drawing: made.drawing, usd };
     }
     if (kind === 'text') {
       const { value, usd } = await this.structured(choice, {

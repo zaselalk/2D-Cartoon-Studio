@@ -1,4 +1,5 @@
 /** Cars, trees, animals, a throne: a picture that can be placed, moved and resized. */
+import { ratioOf } from '../document/drawing';
 import type { PlacedClip } from '../document/layout';
 import type { ClipOf, ElementOf, Project } from '../document/schema';
 import { shownAt } from './shown';
@@ -35,7 +36,7 @@ interface Spot { id: string; piece: boolean; layer: Layer; depth: number; x: num
 export function thingAt(project: Project, element: ElementOf<'thing'>, { lift, scale, ...spot }: Spot): ThingPose {
   const asset = project.assets.find((a) => a.id === element.assetId);
   const height = element.height * PERSON * scale;
-  const ratio = asset?.width && asset.height ? asset.width / asset.height : element.ratio;
+  const ratio = asset?.width && asset.height ? asset.width / asset.height : !asset && element.drawing ? ratioOf(element.drawing) : element.ratio;
   return {
     kind: 'thing', elementId: element.id, assetId: asset?.id, name: element.name, ...spot,
     y: GROUND - lift, width: height * ratio, height, alpha: 1, pop: 1, slide: 0, shadow: !spot.piece && Math.abs(lift) < 3,

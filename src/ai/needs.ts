@@ -37,7 +37,7 @@ export function suggestedArt(thing: Pick<ElementOf<'thing'>, 'name' | 'about'>):
 export const artOf = (thing: ElementOf<'thing'>): Art => thing.art ?? suggestedArt(thing).art;
 
 /** Things and pictures that already have a picture need nothing more. */
-export const thingsToMake = (p: Project): ElementOf<'thing'>[] => elementsOf(p, 'thing').filter((e) => !e.assetId);
+export const thingsToMake = (p: Project): ElementOf<'thing'>[] => elementsOf(p, 'thing').filter((e) => !e.assetId && !e.drawing);
 
 export function needsOf(p: Project): Needs {
   const script = p.story && ['idea', 'script', 'models'].includes(p.story.step) ? p.story.script : null;

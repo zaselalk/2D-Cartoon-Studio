@@ -5,6 +5,7 @@ import { layoutProject } from '../document/layout';
 import { type Element, ELEMENT_KINDS, type ElementKind, type Project, type Scene } from '../document/schema';
 import { newId } from '../document/templates';
 import { elementsOf, KINDS } from '../elements';
+import { DrawingView } from '../DrawingView';
 import { Icon } from '../Icon';
 import { smallStage, snapshot } from '../pictures';
 import { formatOf } from '../project';
@@ -27,6 +28,7 @@ function Badge({ element, project }: { element: Element; project: Project }) {
     const { hairStyle, skin, hair, top } = element.look;
     return <i className="face" style={{ background: `linear-gradient(${hairStyle === 'bald' ? skin : hair} 34%, ${skin} 0 70%, ${top} 0)` }} />;
   }
+  if (element.kind === 'thing' && element.drawing && !element.assetId) return <i className="badge"><DrawingView drawing={element.drawing} /></i>;
   const assetId = element.kind === 'place' ? (element.base.kind === 'image' ? element.base.assetId : undefined) : 'assetId' in element ? element.assetId : undefined;
   const source = assetSource(project, assetId);
   return source ? <img className="badge" src={source} alt="" draggable={false} /> : <i className="badge"><Icon name={KINDS[element.kind].icon} /></i>;

@@ -2,6 +2,7 @@
  * Every change the editor can make, as functions from one project to the next.
  * A project is never modified in place: undo, caching and rendering rely on it.
  */
+import type { Drawing } from './drawing';
 import { layoutScene, lineVersion, type PlacedClip } from './layout';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS } from '../elements';
 import type {
@@ -273,6 +274,16 @@ export const describeElement = (p: Project, id: string, change: { name?: string;
   const element = findElement(p, id);
   return element ? updateElement(p, id, element.kind, (e) => ({ ...e, ...change })) : p;
 };
+
+/**
+ * Shows a drawing in place of whatever the thing had. A changed drawing keeps its
+ * scale, so a car that gets a roof rack grows taller instead of shrinking to fit.
+ */
+export const keepDrawing = (p: Project, id: string, drawing: Drawing, changed: boolean): Project =>
+  updateElement(p, id, 'thing', ({ assetId: _, ...e }) => {
+    const grow = changed && e.drawing ? drawing.view.height / e.drawing.view.height : 1;
+    return { ...e, drawing, height: +Math.min(20, Math.max(0.02, e.height * grow)).toFixed(4) };
+  });
 
 export function setVoice(p: Project, id: string, voice: AiChoice | undefined): Project {
   const element = findElement(p, id);

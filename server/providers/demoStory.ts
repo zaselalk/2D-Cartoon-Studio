@@ -1,4 +1,5 @@
 /** The demo's side of making a story: one sample script, and simple rules in place of a director. */
+import { type Drawing, type DrawingReply, newDrawing, type RedrawingReply } from '../../src/document/drawing.ts';
 import type { SceneReply, ScriptReply, StoryboardReply, StoryInput, StoryTask, TranslationReply } from '../../src/ai/replies.ts';
 
 const SCRIPT: ScriptReply = {
@@ -85,10 +86,47 @@ function scene({ scene: before }: StoryInput['scene']): SceneReply {
 const translation = ({ to, lines }: StoryInput['translation']): TranslationReply =>
   ({ lines: lines.map(({ id, text }) => ({ id, text: `(${to}) ${text}` })) });
 
+type Written = DrawingReply['shapes'][number];
+const part = (id: string, type: Written['type'], shape: string | number[], fill: string, strokeWidth = 12): Written => ({
+  id, type, d: typeof shape === 'string' ? shape : null, numbers: typeof shape === 'string' ? null : shape, fill, stroke: 'outline', strokeWidth,
+});
+/** The one thing the demo can draw. */
+const CAR: DrawingReply = {
+  colors: [
+    { name: 'body', hex: '#d64545' }, { name: 'glass', hex: '#cfe9f5' }, { name: 'tyre', hex: '#3b3444' }, { name: 'hub', hex: '#d9d9de' },
+    { name: 'light', hex: '#ffd866' }, { name: 'outline', hex: '#2b2233' },
+  ],
+  shapes: [
+    part('body', 'path', 'M60 380V280Q60 235 110 228L250 205 345 105Q365 80 405 80H590Q625 80 650 105L745 205 890 228Q940 238 940 285V380Q940 395 925 395H75Q60 395 60 380Z', 'body'),
+    part('window-back', 'path', 'M325 205 390 135Q396 128 408 128H480V205Z', 'glass'),
+    part('window-front', 'path', 'M520 128H590Q602 128 610 136L672 205H520Z', 'glass'),
+    part('door-handle', 'rect', [525, 245, 62, 16, 8], 'hub', 6),
+    part('headlight', 'ellipse', [905, 285, 22, 30], 'light', 8),
+    part('wheel-back', 'circle', [255, 395, 78], 'tyre'), part('hub-back', 'circle', [255, 395, 32], 'hub', 8),
+    part('wheel-front', 'circle', [745, 395, 78], 'tyre'), part('hub-front', 'circle', [745, 395, 32], 'hub', 8),
+  ],
+};
+const REPAINTS = ['#3f7fbf', '#4f8a6b', '#f2b632', '#8d5fd3', '#d64545'];
+
+/** Repaints the first colour that is not the outline, and puts a lamp on top. */
+function redrawing({ drawing }: { drawing: DrawingReply }): RedrawingReply {
+  const main = drawing.colors.find((c) => c.name !== 'outline');
+  const last = drawing.shapes.at(-1)!;
+  const { view } = (newDrawing(drawing) as { drawing: Drawing }).drawing;
+  const size = view.height * 0.09;
+  const lamp = drawing.shapes.some((s) => s.id === 'lamp');
+  return {
+    colors: [...(main ? [{ name: main.name, hex: REPAINTS[(REPAINTS.indexOf(main.hex) + 1) % REPAINTS.length] }] : []), { name: 'lamp', hex: '#ffd866' }, { name: 'outline', hex: '#2b2233' }],
+    set: lamp ? [] : [{ ...part('lamp', 'circle', [view.x + view.width / 2, view.y, size], 'lamp', size / 4), above: last.id }],
+    remove: [],
+  };
+}
+
 /** The demo's answer to a piece of story work, or undefined for anything else. */
 export function demoStory(name: string, input: any): unknown {
   const answers: Record<StoryTask, () => unknown> = {
     script: () => SCRIPT, storyboard: () => storyboard(input), scene: () => scene(input), translation: () => translation(input),
+    drawing: () => CAR, redrawing: () => redrawing(input),
   };
   return Object.hasOwn(answers, name) ? answers[name as StoryTask]() : undefined;
 }

@@ -4,6 +4,7 @@
  * turns whatever fits these into a valid project.
  */
 import { z } from 'zod';
+import { drawingSchema, type DrawingReply, type RedrawingReply } from '../document/drawing.ts';
 import { ACTIONS, BACKGROUNDS, BUILDS, EXPRESSIONS, HAIR_STYLES, SHOTS } from '../document/schema.ts';
 
 export const PLACES = ['off left', 'far left', 'left', 'center', 'right', 'far right', 'off right'] as const;
@@ -104,6 +105,8 @@ const plainScript = z.object({
 });
 
 /** What the page sends for each kind of story work. */
+const drawn = z.object({ name: short, about: z.string().max(4000), style: short });
+
 export const storyInputs = {
   script: z.object({
     topic: z.string().trim().min(1, 'Describe your idea first.').max(5000), tone: short, seconds: z.number().min(5).max(300), language: short, shape,
@@ -113,12 +116,17 @@ export const storyInputs = {
   storyboard: plainScript.extend({ shape, note: short }),
   scene: z.object({ shape, language: short, instruction: z.string().trim().min(1, 'Say what to change.').max(2000), characters: z.array(short), scene: sceneReply }),
   translation: z.object({ from: short, to: short, lines: z.array(z.object({ id: short, character: short, text: short })).min(1) }),
+  drawing: drawn,
+  redrawing: drawn.extend({ change: z.string().trim().min(1, 'Say what to change.').max(2000), drawing: drawingSchema }),
 };
 export type StoryTask = keyof typeof storyInputs;
+export const STORY_TASKS = Object.keys(storyInputs) as [StoryTask, ...StoryTask[]];
 export type StoryInput = { [T in StoryTask]: z.infer<(typeof storyInputs)[T]> };
 export interface StoryReply {
   script: ScriptReply;
   storyboard: StoryboardReply;
   scene: SceneReply;
   translation: TranslationReply;
+  drawing: DrawingReply;
+  redrawing: RedrawingReply;
 }

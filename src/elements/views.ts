@@ -1,8 +1,10 @@
 /** How each kind of element is drawn. A view is built once for a look, then given a pose for every frame. */
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
+import type { Drawing as Shapes } from '../document/drawing';
 import type { Project } from '../document/schema';
 import type { Format } from '../project';
 import type { CharacterPose } from './character';
+import { buildDrawing } from './drawing';
 import { findElement } from './index';
 import type { PicturePose } from './picture';
 import { Puppet } from './puppet';
@@ -62,18 +64,39 @@ function standIn(width: number, height: number, name: string): Container {
 
 // --- Things ------------------------------------------------------------------
 
+const shapesOf = ({ elementId }: ThingPose, { project }: Context) => {
+  const element = findElement(project, elementId);
+  return element?.kind === 'thing' ? element.drawing : undefined;
+};
+/** Drawings are never changed in place, so each one can be told apart by a number instead of being compared in full every frame. */
+const numbers = new WeakMap<Shapes, number>();
+let lastNumber = 0;
+const numberOf = (drawing: Shapes) => {
+  let number = numbers.get(drawing);
+  if (number === undefined) numbers.set(drawing, number = lastNumber += 1);
+  return number;
+};
+
 const thing: Drawing<ThingPose> = {
-  lookOf: ({ assetId, name, width, height }) => (assetId ?? `${name}@${(width / height).toFixed(3)}`),
-  make({ assetId, name, width, height }, { picture }) {
+  lookOf: (pose, context) => {
+    if (pose.assetId) return pose.assetId;
+    const shapes = shapesOf(pose, context);
+    return shapes ? `drawing ${numberOf(shapes)}` : `${pose.name}@${(pose.width / pose.height).toFixed(3)}`;
+  },
+  make(pose, context) {
+    const { assetId, name, width, height } = pose;
     const root = new Container();
     const shadow = new Graphics().ellipse(0, 0, 0.46, 1).fill({ color: 0x1d2030, alpha: 0.22 });
     const holder = new Container();
-    const texture = picture(assetId);
-    // Drawn one unit high standing on its lower edge, so that a pose only has to scale it.
-    const size = texture ? texture.height : 300;
-    const body = texture ? new Sprite(texture) : standIn((size * width) / height, size, name);
-    body.pivot.set((texture ? texture.width : (size * width) / height) / 2, size);
-    holder.addChild(body);
+    const texture = context.picture(assetId);
+    const shapes = texture ? undefined : shapesOf(pose, context);
+    const made = texture ? { body: new Sprite(texture), width: texture.width, height: texture.height }
+      : shapes ? buildDrawing(shapes) : { body: standIn((300 * width) / height, 300, name), width: (300 * width) / height, height: 300 };
+    const finished = !!(texture || shapes);
+    // Stands on the middle of its lower edge, so that a pose only has to place and scale it.
+    const size = made.height;
+    made.body.pivot.set(made.width / 2, size);
+    holder.addChild(made.body);
     root.addChild(shadow, holder);
     return {
       root,
@@ -82,8 +105,8 @@ const thing: Drawing<ThingPose> = {
         root.alpha = pose.alpha;
         const scale = (pose.height * pose.pop) / size;
         // Words on a stand-in would be hard to read in a mirror.
-        holder.scale.set(scale * (texture ? pose.facing : 1), scale);
-        shadow.visible = pose.shadow && !!texture;
+        holder.scale.set(scale * (finished ? pose.facing : 1), scale);
+        shadow.visible = pose.shadow && finished;
         shadow.scale.set(pose.width * pose.pop, Math.min(22, 6 + pose.width * 0.03));
       },
     };

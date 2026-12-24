@@ -57,6 +57,12 @@ export class OpenProject {
     this.replace(project);
   }
 
+  /** Notes something that happened and cannot be undone, such as money spent. It adds no undo step. */
+  record(change: (project: Project) => Project): void {
+    this.lastMerge = null;
+    this.replace(change(this.state.project));
+  }
+
   undo(): void {
     const project = this.past.pop();
     if (!project) return;

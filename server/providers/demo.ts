@@ -1,7 +1,7 @@
 /** Works offline and costs nothing: stand-in answers for trying the studio and for tests. */
 import { crc32, deflateSync } from 'node:zlib';
 import type { WordTime } from '../../src/ai/types.ts';
-import { INPUT_MARK } from '../story.ts';
+import { INPUT_MARK } from '../ask.ts';
 import { demoStory } from './demoStory.ts';
 import { wavFromPcm } from './media.ts';
 import type { ProviderAdapter } from './types.ts';
@@ -84,9 +84,6 @@ function png(width: number, height: number, colorAt: (x: number, y: number) => [
   ]);
 }
 
-/** The one thing the demo can draw. */
-const CAR = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 110"><g stroke="#2b2233" stroke-width="5" stroke-linejoin="round"><path d="M12 82V58q0-10 12-12l34-6 22-24q5-6 14-6h42q9 0 15 7l20 24 30 5q9 2 9 12v24z" fill="#d64545"/><path d="M72 42 90 22h20v20zM120 22h18l16 20h-34z" fill="#cfe9f5"/><circle cx="58" cy="84" r="18" fill="#3b3444"/><circle cx="162" cy="84" r="18" fill="#3b3444"/></g></svg>`;
-
 /** Hills under a sky, tinted by the prompt so that different scenes look different. */
 function hills(prompt: string, aspectRatio: string): Buffer {
   const seed = [...prompt].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 9973, 7);
@@ -110,7 +107,6 @@ export const demo: ProviderAdapter = {
     ...(kind === 'speech' ? { voices: Object.keys(PITCHES).map((v) => ({ id: v })), wordTimes: true } : {}),
   }],
   generateText: async (_connection, { schema, messages }) => {
-    if (schema?.name === 'drawing') return { text: JSON.stringify({ svg: CAR }), usd: 0 };
     if (!schema) return { text: 'This text comes from the demo, not from AI.', usd: 0 };
     const material = messages.find((m) => m.role === 'user')?.content.split(INPUT_MARK)[1];
     return { text: JSON.stringify((material && demoStory(schema.name, JSON.parse(material))) ?? sampleOf(schema.schema)), usd: 0 };

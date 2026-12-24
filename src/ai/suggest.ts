@@ -30,7 +30,7 @@ const picture: Measure = { key: 'picture', what: 'for pictures', by: 'Design Are
 const MEASURES: Record<AiJob, Measure> = {
   writer: thinking, director: thinking, translator: thinking, background: picture, illustrator: picture,
   voice: { key: 'voice', what: 'for voices', by: 'Design Arena', ...elo },
-  drawer: { key: 'svg', what: 'for drawing in SVG', by: 'Design Arena', ...elo },
+  drawer: { key: 'svg', what: 'for drawing with shapes', by: 'Design Arena', ...elo },
 };
 
 export const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;

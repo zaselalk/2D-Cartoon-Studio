@@ -3,6 +3,7 @@
  * document; the editor and the AI stages both work by changing it.
  */
 import { z } from 'zod';
+import { drawingSchema } from './drawing.ts';
 
 /** Older versions are upgraded by migrate.ts when they are read. */
 export const SCHEMA_VERSION = 2;
@@ -59,7 +60,7 @@ const lookSchema = z.object({
 export const AI_JOBS = ['writer', 'director', 'translator', 'voice', 'background', 'drawer', 'illustrator'] as const;
 export const JOB_KINDS = {
   writer: 'text', director: 'text', translator: 'text', voice: 'speech', background: 'image',
-  /** Things made of shapes, written as SVG by a text model, and things and pictures painted by an image model. */
+  /** Things made of shapes, described by a text model, and things and pictures painted by an image model. */
   drawer: 'text', illustrator: 'image',
 } as const;
 
@@ -108,8 +109,10 @@ const elementSchema = z.discriminatedUnion('kind', [
   z.object({
     ...elementBase,
     kind: z.literal('thing'),
-    /** Its picture, usually with a see-through background. Until there is one, a labelled stand-in is shown. */
+    /** Its picture, usually with a see-through background. Without it the drawing is shown, or else a labelled stand-in. */
     assetId: id.optional(),
+    /** Made of shapes, by AI. Shown when there is no picture. */
+    drawing: drawingSchema.optional(),
     /** Compared with an adult, who is 1. */
     height: z.number().min(0.02).max(20),
     /** Width compared with height, for the stand-in. */

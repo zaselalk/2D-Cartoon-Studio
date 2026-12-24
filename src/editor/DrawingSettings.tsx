@@ -1,0 +1,124 @@
+/** Making and changing a thing's drawing with AI. Nothing replaces what is there until it is kept. */
+import { useState } from 'react';
+import { Asking, isDemo, Who } from '../ai/Asking';
+import { choiceFor } from '../ai/choices';
+import { artOf } from '../ai/needs';
+import { type Proposal, proposalsOf, useProposal } from '../ai/proposals';
+import { useAi } from '../ai/store';
+import { assetSource, changeDrawing, drawTask, drawThing } from '../ai/work';
+import { compareDrawings, type Drawing } from '../document/drawing';
+import { keepDrawing, updateElement } from '../document/edit';
+import type { ElementOf, Project } from '../document/schema';
+import { DrawingView } from '../DrawingView';
+import { Icon } from '../Icon';
+import type { OpenProject } from '../projectStore';
+import { Color, Field } from './fields';
+
+interface Props { open: OpenProject; project: Project; element: ElementOf<'thing'> }
+
+export function DrawingSettings({ open, project, element }: Props) {
+  const { value: ai, error } = useAi();
+  const [wish, setWish] = useState('');
+  const proposal = useProposal(open, element.id);
+  const { id, drawing, assetId, name, about } = element;
+  if (proposal) return <Compare open={open} project={project} element={element} proposal={proposal} onDiscard={() => setWish(proposal.wish)} onKeep={() => setWish('')} />;
+  const demo = !!ai && isDemo(ai, choiceFor(project, 'drawer').connection);
+  return (
+    <>
+      <h3>Drawing</h3>
+      {drawing && !assetId && <span className="own-picture"><DrawingView drawing={drawing} label={name || 'Drawing'} /></span>}
+      {drawing && assetId && <p className="note">It has a drawing too. Take away the picture below to show it.</p>}
+      {drawing && !assetId && <Colors open={open} id={id} drawing={drawing} />}
+      {error && <p className="bad">{error}</p>}
+      {ai && (
+        <Asking open={open} task={drawTask(id)} busy={drawing ? 'Changing the drawing…' : 'Drawing it…'}>
+          {drawing ? (
+            <form className="ask-ai" onSubmit={(e) => { e.preventDefault(); void changeDrawing(open, id, wish.trim()); }}>
+              <Field label="Ask AI to change the drawing">
+                <textarea
+                  rows={2} maxLength={2000} dir="auto" value={wish} placeholder={demo ? 'The demo repaints it and adds a lamp' : 'Make the roof lower and add a spare wheel at the back'}
+                  onChange={(e) => setWish(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
+                />
+              </Field>
+              <div className="buttons">
+                <button disabled={!wish.trim()}><Icon name="ai" />Change with AI</button>
+                <button type="button" onClick={() => void drawThing(open, id)} title="Starts again from the name and description. You choose whether to keep it.">Draw a new one</button>
+              </div>
+            </form>
+          ) : (
+            <div className="buttons">
+              <button disabled={!name.trim() && !about?.trim()} onClick={() => void drawThing(open, id)}><Icon name="ai" />Create with AI</button>
+            </div>
+          )}
+          {demo ? <DemoNote /> : null}
+          <Who ai={ai} project={project} job="drawer" />
+        </Asking>
+      )}
+      {!drawing && <p className="note">Uses the name and the description above. {assetId ? 'Your picture stays until you choose to keep the drawing.' : 'You see it before it is used.'}</p>}
+      {!drawing && artOf(element) === 'painted' && <p className="note">This sounds better painted, which the studio cannot do yet. A drawing can stand in until then.</p>}
+    </>
+  );
+}
+
+const DemoNote = () => <p className="note">The demo always draws the same car, whatever you ask for.</p>;
+
+function Colors({ open, id, drawing }: { open: OpenProject; id: string; drawing: Drawing }) {
+  const names = Object.keys(drawing.colors);
+  if (names.length === 0) return null;
+  return (
+    <div className="colors">
+      {names.map((name) => (
+        <Color
+          key={name} label={name.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase())} value={drawing.colors[name]}
+          onChange={(value) => open.update((p) => updateElement(p, id, 'thing', (e) => (
+            e.drawing ? { ...e, drawing: { ...e.drawing, colors: { ...e.drawing.colors, [name]: value } } } : e)), `${id}-color-${name}`)}
+        />
+      ))}
+    </div>
+  );
+}
+
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** What is different, in numbers the studio counted itself. */
+function describe(from: Drawing, to: Drawing): string {
+  const { added, changed, removed, recolored, same } = compareDrawings(from, to);
+  const parts = [
+    changed && `${plural(changed, 'shape')} changed`, added && `${plural(added, 'shape')} added`, removed && `${plural(removed, 'shape')} removed`, recolored && `${plural(recolored, 'colour')} changed`,
+  ].filter(Boolean);
+  return `${parts.join(', ') || 'Only the order changed'}. ${same === 0 ? '' : `${plural(same, 'shape')} ${same === 1 ? 'is' : 'are'} exactly as before.`}`;
+}
+
+function Compare({ open, project, element, proposal, onKeep, onDiscard }: Props & { proposal: Proposal; onKeep: () => void; onDiscard: () => void }) {
+  const { drawing, from } = proposal;
+  const picture = assetSource(project, element.assetId);
+  const now = element.drawing;
+  const moved = !!from && JSON.stringify(from) !== JSON.stringify(now ?? null);
+  const done = () => proposalsOf(open).set(element.id, null);
+  return (
+    <>
+      <h3>Keep this drawing?</h3>
+      <div className="compare">
+        <figure>
+          <span className="own-picture">
+            {picture ? <img src={picture} alt="As it is now" /> : now ? <DrawingView drawing={now} label="As it is now" /> : <small>Only a stand-in</small>}
+          </span>
+          <figcaption>Before</figcaption>
+        </figure>
+        <figure>
+          <span className="own-picture"><DrawingView drawing={drawing} label="The new drawing" /></span>
+          <figcaption>After</figcaption>
+        </figure>
+      </div>
+      {proposal.wish && <p className="note">You asked: “{proposal.wish}”</p>}
+      {from && <p className="note">{describe(from, drawing)}</p>}
+      {moved && <p className="note">You changed the drawing after asking. Keeping this one replaces those changes.</p>}
+      {picture && <p className="note">Keeping it takes your picture off this thing. The picture stays in the cartoon, and Undo puts it back.</p>}
+      <div className="buttons">
+        <button className="primary" onClick={() => { open.update((p) => keepDrawing(p, element.id, drawing, !!from)); done(); onKeep(); }}>Keep</button>
+        <button onClick={() => { done(); onDiscard(); }}>Discard</button>
+      </div>
+    </>
+  );
+}
