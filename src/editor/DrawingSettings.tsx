@@ -25,7 +25,7 @@ export function DrawingSettings({ open, project, element }: Props) {
   if (proposal) return <Compare open={open} project={project} element={element} proposal={proposal} onDiscard={() => setWish(proposal.wish)} onKeep={() => setWish('')} />;
   const demo = !!ai && isDemo(ai, choiceFor(project, 'drawer').connection);
   return (
-    <>
+    <section className="drawing-settings">
       <h3>Drawing</h3>
       {drawing && !assetId && <span className="own-picture"><DrawingView drawing={drawing} label={name || 'Drawing'} /></span>}
       {drawing && assetId && <p className="note">It has a drawing too. Take away the picture below to show it.</p>}
@@ -60,7 +60,7 @@ export function DrawingSettings({ open, project, element }: Props) {
       )}
       {!drawing && <p className="note">Uses the name and the description above. {assetId ? 'Your picture stays until you choose to keep the drawing.' : 'You see it before it is used.'}</p>}
       {!drawing && artOf(element) === 'painted' && <p className="note">This sounds better painted, which the studio cannot do yet. A drawing can stand in until then.</p>}
-    </>
+    </section>
   );
 }
 
@@ -100,7 +100,7 @@ function Compare({ open, project, element, proposal, onKeep, onDiscard }: Props 
   const moved = !!from && JSON.stringify(from) !== JSON.stringify(now ?? null);
   const done = () => proposalsOf(open).set(element.id, null);
   return (
-    <>
+    <section className="drawing-settings">
       <h3>Keep this drawing?</h3>
       <div className="compare">
         <figure>
@@ -122,6 +122,6 @@ function Compare({ open, project, element, proposal, onKeep, onDiscard }: Props 
         <button className="primary" onClick={() => { open.update((p) => keepDrawing(p, element.id, drawing, !!from)); done(); onKeep(); }}>Keep</button>
         <button onClick={() => { done(); onDiscard(); }}>Discard</button>
       </div>
-    </>
+    </section>
   );
 }

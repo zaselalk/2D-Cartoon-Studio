@@ -33,13 +33,18 @@ export interface ThingPose {
 
 interface Spot { id: string; piece: boolean; layer: Layer; depth: number; x: number; lift: number; scale: number; facing: 1 | -1 }
 
+/** Width compared with height: of its picture, or else its drawing, or else its stand-in. */
+export function shapeOf(project: Project, element: ElementOf<'thing'>): number {
+  const asset = project.assets.find((a) => a.id === element.assetId);
+  return asset?.width && asset.height ? asset.width / asset.height : !asset && element.drawing ? ratioOf(element.drawing) : element.ratio;
+}
+
 export function thingAt(project: Project, element: ElementOf<'thing'>, { lift, scale, ...spot }: Spot): ThingPose {
   const asset = project.assets.find((a) => a.id === element.assetId);
   const height = element.height * PERSON * scale;
-  const ratio = asset?.width && asset.height ? asset.width / asset.height : !asset && element.drawing ? ratioOf(element.drawing) : element.ratio;
   return {
     kind: 'thing', elementId: element.id, assetId: asset?.id, name: element.name, ...spot,
-    y: GROUND - lift, width: height * ratio, height, alpha: 1, pop: 1, slide: 0, shadow: !spot.piece && Math.abs(lift) < 3,
+    y: GROUND - lift, width: height * shapeOf(project, element), height, alpha: 1, pop: 1, slide: 0, shadow: !spot.piece && Math.abs(lift) < 3,
   };
 }
 

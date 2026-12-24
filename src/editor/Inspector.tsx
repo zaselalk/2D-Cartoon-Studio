@@ -18,6 +18,7 @@ import { type Player, usePlayer } from '../player';
 import type { OpenProject } from '../projectStore';
 import { ElementSettings, PlacedSettings } from './ElementSettings';
 import { Choice, Field, FileButton, NumberField, Panel, Slider, Toggle } from './fields';
+import type { Commands } from './commands';
 import { ACTION_LABELS, clipLabel, EFFECT_LABELS, EXPRESSION_LABELS, MOUTH_LABELS, SHOT_LABELS, TYPE_LABELS } from './labels';
 import { withAction } from './newClips';
 import type { Selection } from './selection';
@@ -31,6 +32,7 @@ interface Props {
   selection: Selection;
   /** The scene at the playhead. */
   sceneId: string;
+  commands: Commands;
   onSelect: (selection: Selection) => void;
   onError: (error: unknown) => void;
   /** A line just added, whose text is ready to be typed. */

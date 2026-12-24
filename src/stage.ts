@@ -6,7 +6,7 @@ import { findElement } from './elements';
 import { placeOf } from './elements/place';
 import { LAYERS, type Layer, type Pose } from './elements/types';
 import { stackWords, type View, VIEWS } from './elements/views';
-import type { CameraPose } from './elements/world';
+import { type CameraPose, depthShift, type Rect } from './elements/world';
 import { backgroundRect, evaluate } from './evaluate';
 import { formatOf, type Format } from './project';
 
@@ -43,6 +43,8 @@ export class Stage {
   private readonly backdrops = new Map<string, Backdrop>();
   private readonly pictures = new Map<string, Texture>();
   private project: Project | null = null;
+  /** What was drawn last, and from where. */
+  private seen: { elements: Pose[]; camera: CameraPose } = { elements: [], camera: { x: 0, y: 0, zoom: 1 } };
   private destroyed = false;
 
   private constructor(private readonly renderer: Renderer, readonly format: Format) {
@@ -101,6 +103,7 @@ export class Stage {
     if (!this.project || this.destroyed) return;
     const pose = evaluate(this.project, t);
     const camera = heldCamera ?? pose.camera;
+    this.seen = { elements: pose.elements, camera };
     const { viewWidth, viewHeight } = this.format;
     for (const layer of [this.backdropLayer, ...LAYERS.filter((name) => !FIXED.has(name)).map((name) => this.layers[name])]) {
       layer.scale.set(camera.zoom);
@@ -148,6 +151,24 @@ export class Stage {
     const root = this.views.get(id)?.view.root;
     const { scale } = this.format;
     return !!root?.parent && root.getBounds().containsPoint(x * scale, y * scale);
+  }
+
+  /** Where something was just drawn, in design units of the frame. Null if it was not in view then. */
+  boxOf(is: (pose: Pose) => boolean): Rect | null {
+    const { elements, camera } = this.seen;
+    const pose = elements.find((e) => is(e) && !('alpha' in e && e.alpha <= 0));
+    if (!pose || this.destroyed) return null;
+    const { viewWidth, viewHeight, scale } = this.format;
+    if (pose.kind === 'picture') return { x: 0, y: 0, width: viewWidth, height: viewHeight };
+    if (pose.kind === 'thing') {
+      const { zoom } = camera;
+      const x = pose.x + depthShift(pose.depth, camera) - pose.width / 2;
+      return { x: viewWidth / 2 + (x - camera.x) * zoom, y: viewHeight / 2 + (pose.y - pose.height - camera.y) * zoom, width: pose.width * zoom, height: pose.height * zoom };
+    }
+    const view = this.views.get(pose.id)?.view;
+    if (!view?.root.parent) return null;
+    const { x, y, width, height } = (view.body ?? view.root).getBounds();
+    return { x: x / scale, y: y / scale, width: width / scale, height: height / scale };
   }
 
   private viewFor(project: Project, pose: Pose): View {

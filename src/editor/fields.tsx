@@ -80,14 +80,15 @@ export function Color({ label, value, onChange }: { label: string; value: string
 }
 
 /** A button that opens the file picker. */
-export function FileButton({ accept, disabled, onFile, children, className }: {
-  accept: string; disabled?: boolean; onFile: (file: File) => void; children: ReactNode; className?: string;
+export function FileButton({ accept, disabled, onFile, children, className, title }: {
+  accept: string; disabled?: boolean; onFile: (file: File) => void; children: ReactNode; className?: string; /** Says what it does when it only shows an icon. */ title?: string;
 }) {
   return (
-    <label className={`file ${className ?? ''}`} aria-disabled={disabled}>
+    <label className={`file ${className ?? ''}`} aria-disabled={disabled} title={title}>
       {children}
       <input
         type="file"
+        aria-label={title}
         accept={accept}
         disabled={disabled}
         onChange={(e) => {

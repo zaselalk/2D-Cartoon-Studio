@@ -8,6 +8,8 @@ import { elementsOf, findElement, isSpeaker, isStaged, KINDS } from '../elements
 import type {
   AiChoice, Asset, Character, Clip, ClipOf, Element, ElementKind, ElementOf, Piece, Placed, Project, Scene,
 } from './schema';
+import { shapeOf } from '../elements/thing';
+import { PERSON } from '../elements/world';
 import { makeElement, newId } from './templates';
 
 export const MIN_CLIP = 0.1;
@@ -231,6 +233,23 @@ function freeSpot(p: Project, scene: Scene): number {
   return people.length === 0 ? (min + max) / 2 : spots.reduce((best, x) => (room(x) > room(best) ? x : best));
 }
 
+/** Half the width of something standing in a scene. */
+const halfWidth = (p: Project, element: Element | undefined, scale = 1): number =>
+  element?.kind === 'thing' ? (element.height * PERSON * scale * shapeOf(p, element)) / 2 : element?.kind === 'character' ? 75 * element.look.height : 0;
+
+/** The spot nearest the middle where a thing covers nobody and nothing, or else the one where it covers least. */
+function clearSpot(p: Project, scene: Scene, thing: ElementOf<'thing'>): number {
+  const [min, max] = STAGE_RANGE[p.shape];
+  const middle = (min + max) / 2;
+  const taken = scene.placed.flatMap((c) => {
+    const half = halfWidth(p, findElement(p, c.elementId), c.scale);
+    return half > 0 ? [{ x: c.x, half }] : [];
+  });
+  const gap = (x: number) => Math.min(0, ...taken.map((c) => Math.abs(c.x - x) - c.half - halfWidth(p, thing)));
+  const spots = [0, 1, -1, 2, -2, 3, -3, 4, -4].map((step) => middle + (step * (max - min)) / 8);
+  return spots.reduce((best, x) => (gap(x) > gap(best) + 1e-6 ? x : best));
+}
+
 /** Brings an element into a scene. Those that are only heard, or are a background, are never placed. */
 export function addToScene(p: Project, sceneId: string, elementId: string): Project {
   const element = findElement(p, elementId);
@@ -239,7 +258,7 @@ export function addToScene(p: Project, sceneId: string, elementId: string): Proj
     if (scene.placed.some((c) => c.elementId === elementId)) return scene;
     const [min, max] = STAGE_RANGE[p.shape];
     const middle = (min + max) / 2;
-    if (element.kind !== 'character') return { ...scene, placed: [...scene.placed, { elementId, x: middle, facing: 'right' }] };
+    if (element.kind !== 'character') return { ...scene, placed: [...scene.placed, { elementId, x: element.kind === 'thing' ? clearSpot(p, scene, element) : middle, facing: 'right' }] };
     const x = freeSpot(p, scene);
     return { ...scene, placed: [...scene.placed, { elementId, x, facing: x > middle ? 'left' : 'right' }] };
   });
@@ -285,6 +304,10 @@ export const keepDrawing = (p: Project, id: string, drawing: Drawing, changed: b
     return { ...e, drawing, height: +Math.min(20, Math.max(0.02, e.height * grow)).toFixed(4) };
   });
 
+/** Changes the words of a text in one language. */
+export const setWords = (p: Project, id: string, language: string, words: string): Project =>
+  updateElement(p, id, 'text', (e) => ({ ...e, versions: { ...e.versions, [language]: { ...e.versions[language], text: words } } }));
+
 export function setVoice(p: Project, id: string, voice: AiChoice | undefined): Project {
   const element = findElement(p, id);
   if (!element || !isSpeaker(element)) return p;
@@ -306,12 +329,35 @@ export function removeFromScene(p: Project, sceneId: string, elementId: string):
   return updateScene(p, sceneId, (scene) => withoutElement(p, scene, elementId));
 }
 
+/** Whether an element is seen or heard in a scene, as its background or as part of it too. */
+const isIn = (p: Project, s: Scene, id: string): boolean => s.placeId === id || s.placed.some((c) => c.elementId === id)
+  || s.clips.some((c) => 'elementId' in c && c.elementId === id)
+  || elementsOf(p, 'place').some((e) => e.id === s.placeId && e.pieces.some((x) => x.elementId === id));
+
+/**
+ * Makes a second thing just like one in a scene and puts it beside where that one is
+ * at a moment. It comes and goes with the original, but it stays where it is put.
+ */
+export function duplicateThing(p: Project, sceneId: string, elementId: string, time: number, id = newId()): Project {
+  const scene = findScene(p, sceneId);
+  const thing = findElement(p, elementId);
+  const entry = scene?.placed.find((c) => c.elementId === elementId);
+  const from = positionAt(p, sceneId, elementId, time);
+  if (!scene || thing?.kind !== 'thing' || !entry || !from) return p;
+  const scale = scaleAt(p, sceneId, elementId, time);
+  const [min, max] = STAGE_RANGE[p.shape];
+  const step = Math.min(halfWidth(p, thing, scale) * 2.1, (max - min) / 2) * (from.x > (min + max) / 2 ? -1 : 1);
+  const at = p.elements.indexOf(thing) + 1;
+  const copy: Element = { ...thing, id, name: `${thing.name} copy`.trim().slice(0, 80) };
+  return updateScene({ ...p, elements: p.elements.toSpliced(at, 0, copy) }, sceneId, (s) => ({
+    ...s,
+    placed: [...s.placed, { ...entry, elementId: id, x: within(from.x + step, WORLD.x), y: from.y, scale }],
+    clips: [...s.clips, ...s.clips.flatMap((c): Clip[] => (c.type === 'show' && c.elementId === elementId ? [{ ...c, id: newId(), elementId: id }] : []))],
+  }));
+}
+
 /** Scenes an element is seen or heard in, or is the background of. */
-export const scenesWith = (p: Project, id: string): Scene[] => {
-  const isPiece = new Set(elementsOf(p, 'place').filter((e) => e.pieces.some((x) => x.elementId === id)).map((e) => e.id));
-  return p.scenes.filter((s) => s.placeId === id || isPiece.has(s.placeId) || s.placed.some((c) => c.elementId === id)
-    || s.clips.some((c) => 'elementId' in c && c.elementId === id));
-};
+export const scenesWith = (p: Project, id: string): Scene[] => p.scenes.filter((s) => isIn(p, s, id));
 
 /** Deletes an element everywhere. A place that is still some scene's background stays, since every scene needs one. */
 export function removeElement(p: Project, id: string): Project {
@@ -328,12 +374,13 @@ export function removeElement(p: Project, id: string): Project {
 
 export interface Position { x: number; /** Height above the ground. */ y: number }
 
-/** The clip that has brought an element to where it is along one direction, if any. */
-const latestMove = (p: Project, scene: Scene, elementId: string, time: number, axis: 'x' | 'y') =>
+/** The clip that has brought an element to where it is along one direction, or to its size, if any. */
+const latestMove = (p: Project, scene: Scene, elementId: string, time: number, what: 'x' | 'y' | 'scale') =>
   placedIn(p, scene).findLast(({ clip, start }) => {
-    if (start > time || !('elementId' in clip) || clip.elementId !== elementId) return false;
-    if (clip.type === 'move') return (axis === 'x' ? clip.toX : clip.toY) !== undefined;
-    return axis === 'x' && clip.type === 'action' && clip.action === 'walkTo' && clip.toX !== undefined;
+    // At the very start of a move nothing has moved yet.
+    if (start > time - 1e-6 || !('elementId' in clip) || clip.elementId !== elementId) return false;
+    if (clip.type === 'move') return clip[({ x: 'toX', y: 'toY', scale: 'toScale' } as const)[what]] !== undefined;
+    return what === 'x' && clip.type === 'action' && clip.action === 'walkTo' && clip.toX !== undefined;
   })?.clip as ClipOf<'action'> | ClipOf<'move'> | undefined;
 
 /** Where an element is, or is on its way to, at a moment in the scene. */
@@ -360,6 +407,35 @@ export function setPosition(p: Project, sceneId: string, elementId: string, time
     if (by) return updateClipIn(next, by.id, (clip) => ({ ...clip, [axis === 'x' ? 'toX' : 'toY']: value }) as Clip);
     return { ...next, placed: next.placed.map((c) => (c.elementId === elementId ? { ...c, [axis]: value } : c)) };
   }, scene));
+}
+
+/** How large an element is compared with its own size, or is on its way to being. */
+export function scaleAt(p: Project, sceneId: string, elementId: string, time: number): number {
+  const scene = findScene(p, sceneId);
+  const by = scene && latestMove(p, scene, elementId, time, 'scale');
+  return (by?.type === 'move' ? by.toScale : undefined) ?? scene?.placed.find((c) => c.elementId === elementId)?.scale ?? 1;
+}
+
+export const clampScale = (scale: number) => +Math.min(20, Math.max(0.05, scale)).toFixed(3);
+
+/** Changes the size `scaleAt` reports, the way `setPosition` does with places. */
+export function setScale(p: Project, sceneId: string, elementId: string, time: number, scale: number): Project {
+  const scene = findScene(p, sceneId);
+  const by = scene && latestMove(p, scene, elementId, time, 'scale');
+  return by ? patchClip(p, sceneId, by.id, 'move', { toScale: clampScale(scale) }) : updatePlaced(p, sceneId, elementId, { scale: clampScale(scale) });
+}
+
+/** Turns someone round at a moment: from the start of the scene, or with a turn of their own once they have walked or turned. */
+export function turnRound(p: Project, sceneId: string, elementId: string, time: number, now: 'left' | 'right', id = newId()): Project {
+  const scene = findScene(p, sceneId);
+  if (!scene) return p;
+  const facing = now === 'left' ? 'right' : 'left';
+  const last = placedIn(p, scene).findLast(({ clip, start }) =>
+    start <= time && clip.type === 'action' && clip.elementId === elementId && (clip.action === 'walkTo' || clip.action === 'turn'));
+  if (last?.clip.type !== 'action') return updatePlaced(p, sceneId, elementId, { facing });
+  if (last.clip.action === 'turn') return patchClip(p, sceneId, last.clip.id, 'action', { facing });
+  // Turning halfway would end the walk there, so it waits.
+  return addClip(p, sceneId, { id, type: 'action', elementId, action: 'turn', facing, start: { at: round(Math.max(time, last.end)) }, duration: 0.5 });
 }
 
 export const updatePlaced = (p: Project, sceneId: string, elementId: string, change: Partial<Placed>): Project =>

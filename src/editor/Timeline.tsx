@@ -81,6 +81,8 @@ interface Props {
   project: Project;
   player: Player;
   selection: Selection;
+  /** The scene at the playhead. */
+  sceneId: string;
   onSelect: (selection: Selection) => void;
   /** Adds a clip at a time in a scene. */
   onAdd: (type: AddableType, elementId: string | undefined, sceneId: string, at: number) => void;
@@ -88,7 +90,7 @@ interface Props {
   tools: ReactNode;
 }
 
-export const Timeline = memo(function Timeline({ open, project, player, selection, onSelect, onAdd, tools }: Props) {
+export const Timeline = memo(function Timeline({ open, project, player, selection, sceneId, onSelect, onAdd, tools }: Props) {
   const layout = layoutProject(project);
   const rows = useMemo(() => rowsOf(project), [project]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -151,6 +153,18 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
     const width = el.clientWidth - LABELS;
     if (x < el.scrollLeft || x > el.scrollLeft + width - 30) el.scrollLeft = x - 30;
   }), [player, zoom]);
+
+  const chosen = selection.kind === 'element' ? selection.elementId : undefined;
+  // Bring the rows of a newly selected element into view, up or down only.
+  useEffect(() => {
+    const el = scroller.current;
+    const rows = el?.querySelectorAll<HTMLElement>('.content .row.chosen');
+    if (!el || !rows?.length) return;
+    const view = el.getBoundingClientRect();
+    const top = rows[0].getBoundingClientRect().top - view.top - 24;
+    const bottom = rows[rows.length - 1].getBoundingClientRect().bottom - view.top - el.clientHeight;
+    if (top < 0 || bottom > 0) el.scrollTop += top < 0 ? top : Math.min(top, bottom);
+  }, [chosen]);
 
   const timeAt = (clientX: number) => (clientX - content.current!.getBoundingClientRect().left) / zoom;
 
@@ -238,7 +252,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
 
   const step = [0.5, 1, 2, 5, 10, 30, 60].find((s) => s * zoom >= 48) ?? 60;
   const width = layout.duration * zoom;
-  const rowClass = (row: Row) => `row${row.name === undefined ? '' : ' first'}`;
+  const rowClass = (row: Row) => `row${row.name === undefined ? '' : ' first'}${chosen !== undefined && row.elementId === chosen ? ' chosen' : ''}`;
   const empty = project.scenes.every((x) => x.clips.length === 0);
   return (
     <section className="timeline panel" aria-label="Timeline">
@@ -280,7 +294,7 @@ export const Timeline = memo(function Timeline({ open, project, player, selectio
             {layout.scenes.map(({ scene, start, duration }) => (
               <button
                 key={scene.id}
-                className={selection.kind === 'scene' && selection.sceneId === scene.id ? 'selected' : ''}
+                className={selection.kind === 'scene' && selection.sceneId === scene.id ? 'selected' : scene.id === sceneId ? 'current' : ''}
                 style={{ left: start * zoom, width: duration * zoom - 2 }}
                 title={scene.title}
                 onClick={() => onSelect({ kind: 'scene', sceneId: scene.id })}

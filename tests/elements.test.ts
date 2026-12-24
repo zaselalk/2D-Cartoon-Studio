@@ -86,7 +86,7 @@ describe('things, pictures and words', () => {
   it('can be looked at by the camera without leaving the background', () => {
     for (const shape of SHAPE_KEYS) {
       let p = addElement({ ...base, shape }, s0, 'thing', 'car');
-      p = updateElement(p, 'car', 'thing', (e) => ({ ...e, height: 3 }));
+      p = setPosition(updateElement(p, 'car', 'thing', (e) => ({ ...e, height: 3 })), s0, 'car', 0, { x: 960 });
       p = clip(p, { type: 'camera', shot: 'close', target: 'car', ease: 0 });
       const { camera } = evaluate(p, 1.5);
       expect(camera.x).toBeCloseTo(960, 0);

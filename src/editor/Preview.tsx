@@ -1,8 +1,9 @@
-import { type CSSProperties, memo, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { changePieceHere, movePiece, positionAt, setPosition } from '../document/edit';
+import { type CSSProperties, memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { changePieceHere, clampScale, findClip, movePiece, positionAt, scaleAt, setPosition, setScale, updatePiece } from '../document/edit';
 import { layoutProject, sceneAt } from '../document/layout';
 import type { Project } from '../document/schema';
 import { newId } from '../document/templates';
+import { findElement } from '../elements';
 import { LAYERS, type Pose } from '../elements/types';
 import { type CameraPose, depthShift, GROUND, groundRise } from '../elements/world';
 import { evaluate } from '../evaluate';
@@ -11,7 +12,11 @@ import { type Player, playingOf, timeOf, usePlayer } from '../player';
 import { formatOf } from '../project';
 import type { OpenProject } from '../projectStore';
 import { Stage } from '../stage';
+import type { Commands } from './commands';
+import { allActions } from './elementActions';
 import { silenceNote } from './labels';
+import { Menu, type OpenMenu } from './Menu';
+import { Drawn, Overlay, type Target } from './Overlay';
 import type { Selection } from './selection';
 
 interface Props {
@@ -19,8 +24,12 @@ interface Props {
   project: Project;
   player: Player;
   onSelect: (selection: Selection) => void;
-  /** A place whose pieces are being arranged. */
-  arrangedPlace?: string;
+  /** With these, what is selected is outlined and can be changed in the picture. */
+  selection?: Selection;
+  commands?: Commands;
+  /** The text whose words are being typed in the picture. */
+  editing?: string | null;
+  onEditingEnd?: () => void;
   /** An empty string clears the last problem. */
   onProblem: (message: string) => void;
   /** Opens the screen where missing voices are made. */
@@ -31,12 +40,28 @@ interface Props {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export const Preview = memo(function Preview({ open, project, player, onSelect, arrangedPlace, onProblem, onVoices, quiet }: Props) {
+/** The element that is selected, or that the selected clip is about. */
+function targetOf(project: Project, selection: Selection | undefined): Target | undefined {
+  if (selection?.kind === 'element') return selection;
+  const clip = selection?.kind === 'clip' ? findClip(project, selection.sceneId, selection.clipId) : undefined;
+  return clip && 'elementId' in clip ? { elementId: clip.elementId } : undefined;
+}
+
+export const Preview = memo(function Preview({ open, project, player, onSelect, selection, commands, editing = null, onEditingEnd, onProblem, onVoices, quiet }: Props) {
   const { shape, resolution } = project;
   const format = useMemo(() => formatOf({ shape, resolution }), [shape, resolution]);
   const [safeArea, setSafeArea] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage | null>(null);
+  const [drawn] = useState(() => new Drawn());
+  const [hovered, setHovered] = useState<string>();
+  const [dragging, setDragging] = useState(false);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const sceneId = usePlayer(player, () => sceneAt(layoutProject(open.getState().project), player.getTime()).scene.id);
+  const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
+  const target: Target | undefined = targetOf(project, selection);
+  /** The pieces of a background can be reached while it is selected. */
+  const arrangedPlace = target?.elementId === sceneHere.placeId ? sceneHere.placeId : undefined;
   /** The view as it was when a drag began, so the picture does not slide under the pointer. */
   const heldCamera = useRef<CameraPose | undefined>(undefined);
 
@@ -62,8 +87,11 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
 
   useEffect(() => {
     if (!stage) return;
-    return player.subscribe(() => stage.render(player.getTime(), heldCamera.current));
-  }, [stage, player]);
+    return player.subscribe(() => {
+      stage.render(player.getTime(), heldCamera.current);
+      if (!player.isPlaying()) drawn.tell();
+    });
+  }, [stage, player, drawn]);
 
   useEffect(() => {
     if (!stage) return;
@@ -73,14 +101,18 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
         if (cancelled) return;
         onProblem('');
         stage.render(player.getTime(), heldCamera.current);
+        drawn.tell();
       },
       (error) => { if (!cancelled) onProblem(message(error)); },
     );
     return () => { cancelled = true; };
-  }, [stage, project, player, onProblem]);
+  }, [stage, project, player, onProblem, drawn]);
+
+  // What was under the pointer may be gone or somewhere else after a change.
+  useEffect(() => setHovered(undefined), [project]);
 
   /** What is under the pointer, front-most first. Pieces of a background only count while it is being arranged. */
-  const hit = (e: ReactPointerEvent) => {
+  const hit = (e: { clientX: number; clientY: number }) => {
     const box = holder.current!.getBoundingClientRect();
     const perPixel = format.viewWidth / box.width;
     const view = { x: (e.clientX - box.left) * perPixel, y: (e.clientY - box.top) * perPixel };
@@ -108,8 +140,54 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     return { pose, camera, scene, worldPerPixel: perPixel / camera.zoom };
   };
 
+  /** Follows the pointer until it is let go, with the view held still, as one undo step. */
+  const drag = (e: ReactPointerEvent<HTMLElement>, camera: CameraPose, change: (move: PointerEvent, key: string) => void) => {
+    const element = e.currentTarget;
+    const { clientX, clientY } = e;
+    const key = `drag:${newId()}`;
+    element.setPointerCapture(e.pointerId);
+    const onMove = (move: PointerEvent) => {
+      if (!heldCamera.current && Math.hypot(move.clientX - clientX, move.clientY - clientY) < 4) return;
+      if (!heldCamera.current) setDragging(true);
+      heldCamera.current = camera;
+      change(move, key);
+    };
+    const stop = () => {
+      element.removeEventListener('pointermove', onMove);
+      element.removeEventListener('pointerup', stop);
+      element.removeEventListener('pointercancel', stop);
+      if (!heldCamera.current) return;
+      heldCamera.current = undefined;
+      setDragging(false);
+      stage?.render(player.getTime());
+      drawn.tell();
+    };
+    element.addEventListener('pointermove', onMove);
+    element.addEventListener('pointerup', stop);
+    element.addEventListener('pointercancel', stop);
+  };
+
+  const resize = (e: ReactPointerEvent<HTMLElement>, foot: { x: number; y: number }) => {
+    e.stopPropagation();
+    if (e.button !== 0 || !target) return;
+    const before = open.getState().project;
+    const { scene, start } = sceneAt(layoutProject(before), player.getTime());
+    const time = player.getTime() - start;
+    const { elementId, pieceId } = target;
+    const place = findElement(before, elementId);
+    const piece = place?.kind === 'place' ? place.pieces.find((x) => x.id === pieceId) : undefined;
+    const from = piece?.scale ?? scaleAt(before, scene.id, elementId, time);
+    const reach = (at: { clientX: number; clientY: number }) => Math.hypot(at.clientX - foot.x, at.clientY - foot.y);
+    const first = Math.max(12, reach(e));
+    drag(e, evaluate(before, player.getTime()).camera, (move, key) => {
+      const scale = clampScale((from * reach(move)) / first);
+      open.update(() => (piece ? updatePiece(before, elementId, piece.id, { scale }) : setScale(before, scene.id, elementId, time, scale)), key);
+    });
+  };
+
   const grab = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || !stage) return;
+    setHovered(undefined);
     player.pause();
     const before = open.getState().project;
     const { scene, start } = sceneAt(layoutProject(before), player.getTime());
@@ -123,14 +201,9 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
     const from = piece !== undefined && pose.kind === 'thing' ? { x: pose.x, y: GROUND - pose.y - groundRise(pose.depth) }
       : positionAt(before, scene.id, pose.id, time) ?? { x: pose.x, y: 0 };
     const movedHere = piece !== undefined && scene.pieces?.[piece]?.x !== undefined;
-    const element = e.currentTarget;
     const { clientX, clientY } = e;
-    const key = `drag:${newId()}`;
-    element.setPointerCapture(e.pointerId);
-    const onMove = (move: PointerEvent) => {
+    drag(e, camera, (move, key) => {
       const [dx, dy] = [move.clientX - clientX, move.clientY - clientY];
-      if (!heldCamera.current && Math.hypot(dx, dy) < 4) return;
-      heldCamera.current = camera;
       const x = Math.round(from.x + dx * worldPerPixel);
       const lifted = Math.round(from.y - dy * worldPerPixel);
       // Close to the ground means on the ground.
@@ -140,22 +213,28 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
         if (piece === undefined) return setPosition(before, scene.id, pose.id, time, { x, y });
         return movedHere ? changePieceHere(before, scene.id, piece, { x, y }) : movePiece(before, scene.placeId, piece, { x, y });
       }, key);
-    };
-    const stop = () => {
-      element.removeEventListener('pointermove', onMove);
-      element.removeEventListener('pointerup', stop);
-      element.removeEventListener('pointercancel', stop);
-      if (!heldCamera.current) return;
-      heldCamera.current = undefined;
-      stage.render(player.getTime());
-    };
-    element.addEventListener('pointermove', onMove);
-    element.addEventListener('pointerup', stop);
-    element.addEventListener('pointercancel', stop);
+    });
   };
-  const canDrag = (e: ReactPointerEvent) => {
-    const kind = hit(e).pose?.kind;
-    return kind === 'character' || kind === 'thing';
+
+  /** Shows what a click would select. */
+  const point = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.buttons) return;
+    const pose = player.isPlaying() ? undefined : hit(e).pose;
+    e.currentTarget.style.cursor = pose?.kind === 'character' || pose?.kind === 'thing' ? 'grab' : '';
+    setHovered(e.pointerType === 'mouse' && pose?.kind !== 'picture' ? pose?.id : undefined);
+  };
+
+  const openMenu = (e: ReactMouseEvent) => {
+    const { pose, scene } = hit(e);
+    if (!pose || !commands) return;
+    e.preventDefault();
+    player.pause();
+    const pieceId = pose.kind === 'thing' && pose.piece ? pose.id : undefined;
+    const elementId = pieceId === undefined ? pose.id : scene.placeId;
+    const element = findElement(project, elementId);
+    if (!element) return;
+    onSelect({ kind: 'element', elementId, pieceId });
+    setMenu({ label: element.name || 'This element', actions: allActions({ open, project, scene, element, pieceId, commands }), x: e.clientX, y: e.clientY });
   };
 
   const silence = silenceNote(project);
@@ -166,10 +245,20 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
         ref={holder}
         style={{ '--ratio': format.width / format.height } as CSSProperties}
         onPointerDown={grab}
-        onPointerMove={(e) => {
-          if (!e.buttons) e.currentTarget.style.cursor = !player.isPlaying() && canDrag(e) ? 'grab' : '';
+        onPointerMove={point}
+        onPointerLeave={() => setHovered(undefined)}
+        onContextMenu={openMenu}
+        onDoubleClick={(e) => {
+          const { pose } = hit(e);
+          if (pose?.kind === 'text') commands?.editWords(pose.id);
         }}
       >
+        {commands && stage && holder.current && (
+          <Overlay
+            open={open} project={project} scene={sceneHere} player={player} stage={stage} drawn={drawn} format={format} holder={holder.current}
+            target={target} hovered={hovered} dragging={dragging} editing={editing} onEditingEnd={() => onEditingEnd?.()} commands={commands} onMenu={setMenu} onResize={resize}
+          />
+        )}
         {safeArea && shape === 'vertical' && <div className="safe-area" />}
       </div></div>
       <div className="transport">
@@ -189,6 +278,7 @@ export const Preview = memo(function Preview({ open, project, player, onSelect, 
           )}
         </span>
       </div>
+      {menu && <Menu menu={menu} onClose={() => setMenu(null)} />}
       {silence && !quiet && <p className="note silence">{silence}{onVoices && <> <button className="link" onClick={onVoices}>Make voices</button></>}</p>}
     </section>
   );

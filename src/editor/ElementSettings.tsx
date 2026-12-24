@@ -4,14 +4,16 @@ import { useAi } from '../ai/store';
 import { VoiceChoice } from '../ai/VoiceChoice';
 import { assetSource } from '../ai/work';
 import {
-  addAsset, addNewPiece, addPiece, addToScene, describeElement, removeElement, removeFromScene, removePiece, scenesWith, setPlace,
+  addAsset, addNewPiece, addPiece, addToScene, describeElement, removeFromScene, removePiece, scenesWith, setPlace, setWords,
   STAGE_RANGE, updateElement, updatePiece, updatePlaced,
 } from '../document/edit';
 import type { Asset, Element, ElementKind, ElementOf, Look, Placed, PlaceElement, Project, Scene, Speaker } from '../document/schema';
 import { usualGround } from '../document/takes';
 import { newId } from '../document/templates';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS, nameOf } from '../elements';
+import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
+import type { Commands } from './commands';
 import { Choice, Color, Field, FileButton, Panel, Slider, Toggle } from './fields';
 import { DrawingSettings } from './DrawingSettings';
 import { BACKGROUND_LABELS, BUILD_LABELS, HAIR_LABELS, MOTION_LABELS, TEXT_POSITION_LABELS, TEXT_STYLE_LABELS } from './labels';
@@ -23,6 +25,7 @@ interface Props {
   project: Project;
   /** The scene at the playhead. */
   scene: Scene;
+  commands: Commands;
   onSelect: (selection: Selection) => void;
   onError: (error: unknown) => void;
 }
@@ -39,7 +42,7 @@ const PANELS: { [K in ElementKind]: (props: For<K> & { pieceId?: string }) => Re
 };
 
 export function ElementSettings(props: Props & { element: Element; pieceId?: string }) {
-  const { open, project, element, scene, onSelect } = props;
+  const { open, project, element, scene, commands } = props;
   const { id, kind, name } = element;
   const Settings = PANELS[kind] as (p: Props & { element: Element; pieceId?: string }) => React.ReactNode;
   const entry = scene.placed.find((c) => c.elementId === id);
@@ -66,9 +69,9 @@ export function ElementSettings(props: Props & { element: Element; pieceId?: str
       <div className="buttons">
         <button
           className="danger" disabled={inUse}
-          onClick={() => { open.update((p) => removeElement(p, id)); onSelect({ kind: 'scene', sceneId: scene.id }); }}
+          onClick={() => commands.deleteEverywhere(id)}
         >
-          {kind === 'place' ? 'Delete' : 'Delete it and all its clips'}
+          <Icon name="trash" />Delete everywhere
         </button>
       </div>
     </Panel>
@@ -241,7 +244,7 @@ function TextSettings({ open, project, element }: For<'text'>) {
           rows={2} maxLength={300} dir="auto" value={versions[language]?.text ?? ''} placeholder={Object.values(versions).find((v) => v.text)?.text}
           onChange={(e) => {
             const words = e.target.value;
-            open.update((p) => updateElement(p, id, 'text', (x) => ({ ...x, versions: { ...x.versions, [language]: { ...x.versions[language], text: words } } })), `${id}-words`);
+            open.update((p) => setWords(p, id, language, words), `${id}-words`);
           }}
         />
       </Field>

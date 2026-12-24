@@ -173,3 +173,81 @@ describe('silent lines', () => {
     expect(edit.countLines({ ...p, activeLanguage: 'fr' })).toEqual({ lines: 0, silent: 0 });
   });
 });
+
+describe('elements in a scene', () => {
+  const withCar = edit.addElement(base, s0, 'thing', 'car');
+  const entry = (p: Project, id = 'car') => p.scenes[0].placed.find((c) => c.elementId === id);
+
+  it('puts a new thing where it covers least', () => {
+    const second = edit.addElement(withCar, s0, 'thing', 'cart');
+    expect(entry(second, 'cart')!.x).not.toBe(entry(second)!.x);
+    const alone = { ...base, scenes: [{ ...base.scenes[0], placed: [], clips: [] }, ...base.scenes.slice(1)] };
+    expect(entry(edit.addElement(alone, s0, 'thing', 'car'))!.x).toBe(960);
+  });
+
+  it('duplicates a thing beside itself, with its size and the times it is shown', () => {
+    let p = edit.addClip(withCar, s0, { id: 'seen', type: 'show', elementId: 'car', start: { at: 1 }, duration: 2, enter: 'pop', exit: 'fade' });
+    p = edit.setScale(p, s0, 'car', 0, 1.4);
+    p = edit.duplicateThing(p, s0, 'car', 0, 'twin');
+    valid(p);
+    expect(edit.findClip(p, s0, 'seen')).toMatchObject({ elementId: 'car' });
+    expect(entry(p, 'twin')).toMatchObject({ scale: 1.4, facing: entry(p)!.facing });
+    expect(entry(p, 'twin')!.x).not.toBe(entry(p)!.x);
+    expect(p.scenes[0].clips.filter((c) => c.type === 'show').map((c) => c.type === 'show' && c.elementId)).toEqual(['car', 'twin']);
+    expect(p.elements.map((e) => e.id).indexOf('twin')).toBe(p.elements.map((e) => e.id).indexOf('car') + 1);
+    expect(edit.duplicateThing(p, s0, max, 0)).toBe(p);
+  });
+
+  it('resizes the start before a move and the destination after it', () => {
+    const p = edit.addClip(withCar, s0, { id: 'grow', type: 'move', elementId: 'car', start: { at: 2 }, duration: 1, toScale: 2 });
+    expect([edit.scaleAt(p, s0, 'car', 1), edit.scaleAt(p, s0, 'car', 4)]).toEqual([1, 2]);
+    expect(entry(edit.setScale(p, s0, 'car', 1, 0.5))).toMatchObject({ scale: 0.5 });
+    const later = edit.setScale(p, s0, 'car', 4, 3);
+    expect(entry(later)!.scale).toBeUndefined();
+    expect(edit.findClip(later, s0, 'grow')).toMatchObject({ toScale: 3 });
+    expect(entry(edit.setScale(p, s0, 'car', 1, 900))).toMatchObject({ scale: 20 });
+    valid(later);
+  });
+
+  it('turns someone round from the start, or after they have walked', () => {
+    const start = base.scenes[1].placed.find((c) => c.elementId === max)!.facing;
+    const turned = edit.turnRound(base, s1, max, 0, start);
+    expect(turned.scenes[1].placed.find((c) => c.elementId === max)!.facing).not.toBe(start);
+    const walk = placed(base, 'walk-in');
+    const after = edit.turnRound(base, s0, max, walk.start + 0.1, 'right', 'round');
+    expect(placed(after, 'round').start).toBeCloseTo(walk.end, 2);
+    expect(edit.findClip(after, s0, 'round')).toMatchObject({ action: 'turn', facing: 'left' });
+    // Doing it again turns them back instead of adding another turn.
+    const back = edit.turnRound(after, s0, max, walk.end + 0.1, 'left');
+    expect(back.scenes[0].clips).toHaveLength(after.scenes[0].clips.length);
+    expect(edit.findClip(back, s0, 'round')).toMatchObject({ facing: 'right' });
+    valid(back);
+  });
+
+  it('moves the starting spot at the very start of a walk, and where it ends after that', () => {
+    const walk = placed(base, 'walk-in');
+    const atStart = edit.setPosition(base, s0, max, walk.start, { x: 700 });
+    expect(entry(atStart, max)!.x).toBe(700);
+    expect(edit.findClip(atStart, s0, 'walk-in')).toEqual(edit.findClip(base, s0, 'walk-in'));
+    const during = edit.setPosition(base, s0, max, walk.start + 0.2, { x: 700 });
+    expect(entry(during, max)!.x).toBe(entry(base, max)!.x);
+    expect(edit.findClip(during, s0, 'walk-in')).toMatchObject({ toX: 700 });
+  });
+
+  it('takes an element out of one scene, and brings it back with undo', () => {
+    const open = new OpenProject(withCar, false);
+    open.update((p) => edit.removeFromScene(p, s0, 'car'));
+    expect(entry(open.getState().project)).toBeUndefined();
+    expect(open.getState().project.elements.some((e) => e.id === 'car')).toBe(true);
+    open.undo();
+    expect(open.getState().project).toBe(withCar);
+  });
+
+  it('knows which scenes an element is in, also as part of a background', () => {
+    const place = base.scenes[0].placeId;
+    const p = edit.addNewPiece(base, place, { name: 'Rock' });
+    const rock = p.elements.at(-1)!.id;
+    expect(edit.scenesWith(p, rock).map((s) => s.id)).toEqual(p.scenes.filter((s) => s.placeId === place).map((s) => s.id));
+    expect(edit.scenesWith(withCar, 'car').map((s) => s.id)).toEqual([s0]);
+  });
+});

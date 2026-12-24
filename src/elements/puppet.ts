@@ -104,6 +104,8 @@ function drawMouth(g: Graphics, shape: MouthShape, smile: number): void {
 /** A jointed character built from a Look. */
 export class Puppet {
   readonly root = new Container({ y: GROUND });
+  /** Everything but the shadow. */
+  get body() { return this.hips; }
   private readonly shadow = new Graphics().ellipse(0, 6, 105, 15).fill({ color: 0x1d2030, alpha: 0.25 });
   private readonly hips = new Container();
   private readonly torso = new Container();

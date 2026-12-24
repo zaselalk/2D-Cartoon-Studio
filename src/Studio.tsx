@@ -7,16 +7,16 @@ import { useTask } from './ai/tasks';
 import { MAKE } from './ai/work';
 import { saveExport } from './api';
 import { checkExport, type CheckItem } from './checkExport';
-import { addAsset, addClip, addElement, addToScene, duplicateClip, findClip, findScene, freeTime, removeClip, setPlace } from './document/edit';
+import { addAsset, addClip, duplicateClip, findClip, removeClip } from './document/edit';
 import { showLanguage } from './document/takes';
-import { FPS, layoutProject, layoutScene, sceneAt } from './document/layout';
-import type { AiJob, Clip, ElementKind } from './document/schema';
+import { FPS, layoutProject, sceneAt } from './document/layout';
+import type { AiJob } from './document/schema';
 import { Dialog } from './Dialog';
 import { newId } from './document/templates';
+import { type AddableType, makeCommands, type Notice } from './editor/commands';
 import { FileButton } from './editor/fields';
 import { Inspector } from './editor/Inspector';
 import { silenceNote } from './editor/labels';
-import { makeClip } from './editor/newClips';
 import { Preview } from './editor/Preview';
 import { SceneList } from './editor/SceneList';
 import { type Selection, validSelection } from './editor/selection';
@@ -48,10 +48,12 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl + Z', 'Undo'],
   ['Ctrl + Shift + Z, Ctrl + Y', 'Redo'],
   ['Ctrl + D', 'Duplicate the selected clip'],
-  ['Delete', 'Delete the selected clip'],
+  ['Delete', 'Delete the selected clip, or take the selected element out of the scene'],
   ['Ctrl + wheel', 'Zoom the timeline'],
   ['Alt while dragging', 'Move freely, without snapping'],
-  ['Esc', 'Leave a text box, so these keys work again'],
+  ['Esc', 'Leave a text box, or let go of what is selected'],
+  ['Right-click an element', 'See what you can do with it'],
+  ['Double-click words in the picture', 'Change them there'],
   ['Double-click a track', 'Add a clip there'],
 ];
 
@@ -61,8 +63,6 @@ const ADD_BUTTONS = [
 
 /** Where in a scene to put the playhead so that the scene can be seen: a fade starts out black. */
 const FADE_IN = 0.4;
-/** Seconds after which something that comes into view can be seen. */
-const ARRIVED = 0.4;
 
 const currentScene = (open: OpenProject, player: Player) => sceneAt(layoutProject(open.getState().project), player.getTime());
 
@@ -75,6 +75,10 @@ export function Studio({ open, onClose, onStory }: {
   const [failure, setFailure] = useState('');
   const [previewProblem, setPreviewProblem] = useState('');
   const [freshLine, setFreshLine] = useState<string | null>(null);
+  /** What was just taken away. It is no longer offered back after any other change. */
+  const [notice, setNotice] = useState<Notice | null>(null);
+  /** The text whose words are being typed in the picture. */
+  const [editing, setEditing] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
   /** Whether the models are open, and for which job if only one. */
   const [showModels, setShowModels] = useState<AiJob | boolean>(false);
@@ -82,6 +86,7 @@ export function Studio({ open, onClose, onStory }: {
   const { value: ai } = useAi();
   const making = useTask(open, MAKE);
   const onError = useCallback((error: unknown) => setFailure(message(error)), []);
+  const endEditing = useCallback(() => setEditing(null), []);
   const [player] = useState(() => new Player(project, onError));
   const [wanted, setWanted] = useState<Selection>(() => ({ kind: 'scene', sceneId: project.scenes[0].id }));
   const wantedRef = useRef(wanted);
@@ -96,14 +101,9 @@ export function Studio({ open, onClose, onStory }: {
   /** Selects something and makes sure the preview shows the scene it is in. */
   const select = useCallback((next: Selection) => {
     setSelection(next);
-    const { scenes } = layoutProject(open.getState().project);
-    if (next.kind === 'element') {
-      // A background can only be arranged where it is seen.
-      const seenIn = scenes.find((s) => s.scene.placeId === next.elementId);
-      if (seenIn && currentScene(open, player).scene.placeId !== next.elementId) player.seek(seenIn.start + Math.min(FADE_IN, seenIn.duration / 2));
-      return;
-    }
+    // An element can be in many scenes or in none, so choosing one leaves the preview where it is.
     if (!('sceneId' in next)) return;
+    const { scenes } = layoutProject(open.getState().project);
     const placed = scenes.find((s) => s.scene.id === next.sceneId);
     if (!placed) return;
     const visibleFrom = placed.start + (placed.start > 0 && placed.scene.transition === 'fade' ? Math.min(FADE_IN, placed.duration / 2) : 0);
@@ -143,70 +143,37 @@ export function Studio({ open, onClose, onStory }: {
 
   const selectedClip = selection.kind === 'clip' ? findClip(project, selection.sceneId, selection.clipId) : undefined;
 
-  /** The playhead as a time in its scene. */
-  const here = () => {
-    const placed = currentScene(open, player);
-    return { targetScene: placed.scene.id, at: player.getTime() - placed.start };
-  };
-  /** Adds a clip at a time, or at the first moment after it when its track is free. */
-  const insert = (type: Exclude<Clip['type'], 'sound'>, elementId: string | undefined, targetScene: string, at: number) => {
-    const before = open.getState().project;
-    const scene = findScene(before, targetScene);
-    if (!scene) return;
-    const free = freeTime(before, targetScene, { type, elementId: type === 'camera' ? undefined : elementId }, at);
-    // In a scene of fixed length there may be no free time left that would be seen.
-    const limit = scene.duration === null ? Infinity : Math.max(0, scene.duration - 0.5);
-    const clip = makeClip(type, before, scene, elementId ?? '', free <= limit ? free : Math.min(at, limit));
-    open.update((p) => addClip(type !== 'camera' && elementId ? addToScene(p, targetScene, elementId) : p, targetScene, clip));
-    showClip(targetScene, clip.id);
-    setFreshLine(type === 'dialogue' ? clip.id : null);
-  };
-  /** Selects a new clip and moves the playhead to it, so that what is added next lines up with it. */
-  const showClip = (targetScene: string, clipId: string) => {
-    select({ kind: 'clip', sceneId: targetScene, clipId });
-    const { project: now } = open.getState();
-    const placed = layoutProject(now).scenes.find((s) => s.scene.id === targetScene);
-    const clip = placed && layoutScene(placed.scene, now.activeLanguage).clips.find((c) => c.clip.id === clipId);
-    if (!clip) return;
-    const time = player.getTime() - placed.start;
-    const from = clip.start + (clip.clip.type === 'show' ? Math.min(ARRIVED, clip.duration / 2) : 0);
-    if (time < from - 1e-6 || time >= clip.end) player.seek(placed.start + from);
+  const [commands] = useState(() => makeCommands({
+    open, player, select, setSelection, onError, onFreshLine: setFreshLine, onNotice: setNotice, onEditWords: setEditing,
+  }));
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 9000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const undoNotice = () => {
+    if (!notice) return;
+    open.undo();
+    setNotice(null);
+    setSelection(notice.selection);
   };
 
   const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
   const chosen = selection.kind === 'element' ? selection.elementId
     : selectedClip && 'elementId' in selectedClip ? selectedClip.elementId : undefined;
-  const actorOf = (type: Exclude<Clip['type'], 'sound'>) => (
+  const actorOf = (type: AddableType) => (
     type === 'camera' ? findElement(project, chosen ?? sceneHere.placed[0]?.elementId) : actorFor(project, sceneHere, type, chosen));
-  const add = (type: Exclude<Clip['type'], 'sound'>) => {
-    const { targetScene, at } = here();
-    insert(type, actorOf(type)?.id, targetScene, at);
-  };
-  /** Adds an element where the playhead is. Pictures and words are for a moment, so they get a clip to say when. */
-  const addNew = (kind: ElementKind) => {
-    const { targetScene, at } = here();
-    const id = newId();
-    open.update((p) => {
-      const next = addElement(p, targetScene, kind, id);
-      if (kind === 'place') return setPlace(next, targetScene, id);
-      const scene = findScene(next, targetScene);
-      if (!scene || (kind !== 'picture' && kind !== 'text')) return next;
-      const from = scene.duration === null ? at : Math.min(at, Math.max(0, scene.duration - 1));
-      return addClip(next, targetScene, { ...makeClip('show', next, scene, id, from), id: `${id}-shown` });
-    });
-    if (kind === 'picture' || kind === 'text') showClip(targetScene, `${id}-shown`);
-    setSelection({ kind: 'element', elementId: id });
-  };
   const addSound = async (file: File) => {
     setFailure('');
-    const { targetScene, at } = here();
+    const { sceneId: targetScene, at } = commands.here();
     try {
       const asset = await importAudio(project.id, file);
       const id = newId();
       open.update((p) => addClip(addAsset(p, asset), targetScene, {
         id, type: 'sound', assetId: asset.id, volume: 1, start: { at }, duration: Math.max(0.1, asset.duration),
       }));
-      if (findClip(open.getState().project, targetScene, id)) showClip(targetScene, id);
+      if (findClip(open.getState().project, targetScene, id)) commands.showClip(targetScene, id);
     } catch (error) {
       onError(error);
     }
@@ -215,6 +182,16 @@ export function Studio({ open, onClose, onStory }: {
   const deleteClip = () => {
     if (selection.kind !== 'clip') return;
     open.update((p) => removeClip(p, selection.sceneId, selection.clipId));
+  };
+  /** An element is only taken out of this scene: deleting it everywhere is asked for by name. */
+  const deleteSelected = () => {
+    if (selection.kind === 'clip') return deleteClip();
+    if (selection.kind !== 'element') return;
+    const { elementId, pieceId } = selection;
+    const place = findElement(project, elementId);
+    const piece = place?.kind === 'place' ? place.pieces.find((x) => x.id === pieceId) : undefined;
+    if (piece) commands.removePiece(elementId, piece.id, findElement(project, piece.elementId)?.name ?? '');
+    else if (sceneHere.placed.some((c) => c.elementId === elementId)) commands.removeHere(elementId);
   };
   const copyClip = () => {
     if (selection.kind !== 'clip') return;
@@ -240,11 +217,14 @@ export function Studio({ open, onClose, onStory }: {
       else return;
       return e.preventDefault();
     }
-    if (isBox && key === 'escape') target.blur();
-    if (isBox || e.altKey) return;
+    if (isBox && key === 'escape') return target.blur();
+    if (isBox || e.altKey || document.querySelector(':popover-open')) return;
+    // Buttons in the picture and in menus are pressed with the space bar, as anywhere else.
+    if (key === ' ' && target.closest('.element-bar, .board, .menu')) return;
     if (key === ' ' && !target.matches('input')) {
       if (!e.repeat) player.toggle();
-    } else if (key === 'delete' || key === 'backspace') deleteClip();
+    } else if (key === 'delete' || key === 'backspace') deleteSelected();
+    else if (key === 'escape') setSelection({ kind: 'scene', sceneId });
     else if (target.matches('input')) return;
     else if (key === 'arrowleft') player.step(e.shiftKey ? -FPS : -1);
     else if (key === 'arrowright') player.step(e.shiftKey ? FPS : 1);
@@ -358,18 +338,18 @@ export function Studio({ open, onClose, onStory }: {
         </button>
       </header>
 
-      <SceneList open={open} project={project} selection={selection} onSelect={select} onAdd={addNew} />
+      <SceneList open={open} project={project} selection={selection} sceneId={sceneHere.id} commands={commands} />
       <Preview open={open} project={project} player={player} onSelect={select} onProblem={setPreviewProblem}
-        arrangedPlace={selection.kind === 'element' && selection.elementId === sceneHere.placeId ? sceneHere.placeId : undefined}
+        selection={selection} commands={commands} editing={editing} onEditingEnd={endEditing}
         onVoices={() => setShowVoices(true)} />
       <Inspector
-        open={open} project={project} player={player} selection={selection} sceneId={sceneHere.id} onSelect={select} onError={onError}
+        open={open} project={project} player={player} selection={selection} sceneId={sceneHere.id} commands={commands} onSelect={select} onError={onError}
         freshLine={freshLine} onDeleteClip={deleteClip} onDuplicateClip={copyClip}
       />
       <Splitter edge="left" label="Settings width" size={() => fitSide(sideWidth)} onResize={resizeSide} />
       <Splitter edge="top" label="Timeline height" size={() => timelineHeight} onResize={resizeTimeline} />
       <Timeline
-        open={open} project={project} player={player} selection={selection} onSelect={select} onAdd={insert}
+        open={open} project={project} player={player} selection={selection} sceneId={sceneHere.id} onSelect={select} onAdd={commands.insert}
         tools={(
           <span className="tools" role="group" aria-label="Add at the playhead">
             {ADD_BUTTONS.map(([type, label]) => {
@@ -378,7 +358,7 @@ export function Studio({ open, onClose, onStory }: {
               if (!actor && (type === 'show' || type === 'move')) return null;
               return (
                 <button
-                  key={type} className={type} onClick={() => add(type)} disabled={type !== 'camera' && !actor}
+                  key={type} className={type} onClick={() => commands.add(type, actor?.id)} disabled={type !== 'camera' && !actor}
                   title={type === 'camera' ? 'Add a camera shot at the playhead' : `Add for ${actor?.name || 'a character'} at the playhead`}
                 >
                   <Icon name={type} />{label}
@@ -392,6 +372,12 @@ export function Studio({ open, onClose, onStory }: {
 
       <div className="toasts">
         {save.kind === 'error' && <p className="bad" role="alert">{save.message}</p>}
+        {notice?.project === project && (
+          <p role="status">
+            {notice.text}<button className="link" onClick={undoNotice}>Undo</button>
+            <button className="quiet" onClick={() => setNotice(null)} aria-label="Dismiss"><Icon name="close" /></button>
+          </p>
+        )}
         {previewProblem && <p className="bad" role="alert">{previewProblem}</p>}
         {failure && (
           <p className="bad" role="alert">

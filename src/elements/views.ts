@@ -15,6 +15,8 @@ import { type CameraPose, depthShift } from './world';
 
 export interface View {
   root: Container;
+  /** The part that shows how large it is, when that is not all of it. */
+  body?: Container;
   apply(pose: Pose, camera: CameraPose): void;
 }
 interface Context {
@@ -25,7 +27,7 @@ interface Context {
 interface Drawing<P extends Pose> {
   /** Changes when the view has to be built again. */
   lookOf: (pose: P, context: Context) => string;
-  make: (pose: P, context: Context) => { root: Container; apply(pose: P, camera: CameraPose): void };
+  make: (pose: P, context: Context) => { root: Container; body?: Container; apply(pose: P, camera: CameraPose): void };
 }
 
 const FONT = ['Segoe UI', 'Nirmala UI', 'Iskoola Pota', 'Noto Sans', 'Arial', 'sans-serif'];

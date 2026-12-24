@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { assetSource } from '../ai/work';
-import { addScene, moveScene } from '../document/edit';
+import { addScene, moveScene, scenesWith } from '../document/edit';
 import { layoutProject } from '../document/layout';
 import { type Element, ELEMENT_KINDS, type ElementKind, type Project, type Scene } from '../document/schema';
 import { newId } from '../document/templates';
@@ -11,6 +11,9 @@ import { smallStage, snapshot } from '../pictures';
 import { formatOf } from '../project';
 import type { OpenProject } from '../projectStore';
 import type { Stage } from '../stage';
+import type { Commands } from './commands';
+import { allActions, isHere } from './elementActions';
+import { type Action, Menu, type OpenMenu, under } from './Menu';
 import type { Selection } from './selection';
 
 const ADD_HINTS: Record<ElementKind, string> = {
@@ -81,16 +84,19 @@ function useThumbnails(project: Project): Record<string, string> {
   return pictures;
 }
 
-export const SceneList = memo(function SceneList({ open, project, selection, onSelect, onAdd }: {
-  open: OpenProject; project: Project; selection: Selection; onSelect: (selection: Selection) => void;
-  /** Adds a new element of a kind to the scene at the playhead. */
-  onAdd: (kind: ElementKind) => void;
+export const SceneList = memo(function SceneList({ open, project, selection, sceneId, commands }: {
+  open: OpenProject; project: Project; selection: Selection; /** The scene at the playhead. */ sceneId: string; commands: Commands;
 }) {
   const pictures = useThumbnails(project);
   const { scenes } = layoutProject(project);
-  const currentScene = 'sceneId' in selection ? selection.sceneId : scenes[0].scene.id;
+  const onSelect = commands.select;
+  const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
   const { width, height } = formatOf(project);
   const elements = ELEMENT_KINDS.flatMap((kind): Element[] => elementsOf(project, kind));
+  const inScene = new Set(elements.filter((e) => scenesWith(project, e.id).includes(sceneHere)));
+  const here = elements.filter((e) => inScene.has(e));
+  const elsewhere = elements.filter((e) => !inScene.has(e));
   const [dropAt, setDropAt] = useState<number | null>(null);
   const dragged = useRef<string | null>(null);
   const endDrag = () => { dragged.current = null; setDropAt(null); };
@@ -116,7 +122,7 @@ export const SceneList = memo(function SceneList({ open, project, selection, onS
             onDragEnd={endDrag}
           >
             <button
-              className={'sceneId' in selection && selection.sceneId === scene.id ? 'selected' : ''}
+              className={selection.kind === 'scene' && selection.sceneId === scene.id ? 'selected' : scene.id === sceneId ? 'current' : ''} aria-current={scene.id === sceneId}
               title={`${scene.title}. Drag to reorder.`}
               onClick={() => onSelect({ kind: 'scene', sceneId: scene.id })}
             >
@@ -132,7 +138,7 @@ export const SceneList = memo(function SceneList({ open, project, selection, onS
             className="add"
             onClick={() => {
               const id = newId();
-              open.update((p) => addScene(p, currentScene, id));
+              open.update((p) => addScene(p, sceneHere.id, id));
               onSelect({ kind: 'scene', sceneId: id });
             }}
           >
@@ -140,26 +146,54 @@ export const SceneList = memo(function SceneList({ open, project, selection, onS
           </button>
         </li>
       </ol>
-      <h2>Elements</h2>
-      <ul className="people">
-        {elements.map((e) => (
-          <li key={e.id}>
-            <button
-              className={selection.kind === 'element' && selection.elementId === e.id ? 'selected' : ''} title={KINDS[e.kind].label}
-              onClick={() => onSelect({ kind: 'element', elementId: e.id })}
-            >
-              <Badge element={e} project={project} />
-              <b>{e.name || 'No name'}</b>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="add-elements" role="group" aria-label="Add to the cartoon">
-        <small>Add</small>
-        {ELEMENT_KINDS.map((kind) => (
-          <button key={kind} onClick={() => onAdd(kind)} title={ADD_HINTS[kind]}><Icon name={KINDS[kind].icon} />{KINDS[kind].label}</button>
-        ))}
-      </div>
+      <header>
+        <h2>In this scene</h2>
+        <button
+          aria-haspopup="menu" title="Add something to this scene"
+          onClick={(e) => setMenu({ label: 'Add to this scene', ...under(e.currentTarget), actions: ELEMENT_KINDS.map((kind): Action => ({ label: KINDS[kind].label, icon: KINDS[kind].icon, hint: ADD_HINTS[kind], run: () => commands.addNew(kind) })) })}
+        >
+          <Icon name="plus" />Add
+        </button>
+      </header>
+      <Elements list={here} {...{ open, project, sceneHere, selection, commands, setMenu }} />
+      {elsewhere.length > 0 && (
+        <>
+          <h2 className="elsewhere">Not in this scene</h2>
+          <Elements list={elsewhere} away {...{ open, project, sceneHere, selection, commands, setMenu }} />
+        </>
+      )}
+      {menu && <Menu menu={menu} onClose={() => setMenu(null)} />}
     </nav>
   );
 });
+
+function Elements({ list, away, open, project, sceneHere, selection, commands, setMenu }: {
+  list: Element[]; /** Whether these are the ones the scene does without. */ away?: boolean; open: OpenProject; project: Project; sceneHere: Scene;
+  selection: Selection; commands: Commands; setMenu: (menu: OpenMenu) => void;
+}) {
+  return (
+    <ul className={`people${away ? ' away' : ''}`}>
+      {list.map((element) => {
+        const { id, kind } = element;
+        const name = element.name || 'No name';
+        const chosen = selection.kind === 'element' && selection.elementId === id;
+        const what = kind === 'place' && !away ? 'Background' : !away && kind === 'thing' && !isHere(sceneHere, element) ? 'In the background' : KINDS[kind].label;
+        const openMenu = (at: Pick<OpenMenu, 'x' | 'y'>) => setMenu({ label: name, actions: allActions({ open, project, scene: sceneHere, element, commands }), ...at });
+        return (
+          <li key={id} className={chosen ? 'selected' : ''} onContextMenu={(e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); }}>
+            <button className="element" aria-pressed={chosen} onClick={() => commands.select({ kind: 'element', elementId: id })}>
+              <Badge element={element} project={project} />
+              <span className="about"><b>{name}</b><small>{what}</small></span>
+            </button>
+            {away && kind !== 'narrator' && (
+              <button className="quiet bring" aria-label={`${kind === 'place' ? 'Use' : 'Bring in'} ${name}`} onClick={() => commands.bringIn(id)} title={kind === 'place' ? 'Make it the background of this scene' : 'Put it in this scene'}>
+                <Icon name="plus" /><span>{kind === 'place' ? 'Use here' : 'Bring in'}</span>
+              </button>
+            )}
+            <button className="quiet" aria-haspopup="menu" aria-label={`More for ${name}`} title="More" onClick={(e) => openMenu(under(e.currentTarget))}><Icon name="more" /></button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
