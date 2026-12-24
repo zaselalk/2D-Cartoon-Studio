@@ -17,6 +17,7 @@ import { newId } from '../document/templates';
 import { elementsOf, findElement, isSpeaker, isStaged, KINDS, nameOf } from '../elements';
 import { PEOPLE_DEPTH } from '../elements/world';
 import { Icon } from '../Icon';
+import { InLibrary } from '../library/InLibrary';
 import type { OpenProject } from '../projectStore';
 import type { Commands } from './commands';
 import { DrawingSettings } from './DrawingSettings';
@@ -36,6 +37,8 @@ interface Props {
   commands: Commands;
   onSelect: (selection: Selection) => void;
   onError: (error: unknown) => void;
+  /** In the library, an item is by itself: there are no other scenes to be in. */
+  alone?: boolean;
 }
 type For<K extends ElementKind> = Props & { element: ElementOf<K> };
 
@@ -50,7 +53,7 @@ const PANELS: { [K in ElementKind]: (props: For<K>) => React.ReactNode } = {
 };
 
 export function ElementSettings(props: Props & { element: Element; pieceId?: string }) {
-  const { open, project, element, scene, commands, pieceId } = props;
+  const { open, project, element, scene, commands, pieceId, alone } = props;
   const { id, kind, name } = element;
   const piece = kind === 'place' ? element.pieces.find((x) => x.id === pieceId) : undefined;
   const thing = piece && findElement(project, piece.elementId);
@@ -61,32 +64,33 @@ export function ElementSettings(props: Props & { element: Element; pieceId?: str
   const inUse = project.scenes.some((s) => s.placeId === id);
   const title = scene.title || 'this scene';
   return (
-    <Panel title={KINDS[kind].label} icon={KINDS[kind].icon} actions={quickActions({ open, project, scene, element, commands })}>
+    <Panel title={KINDS[kind].label} icon={KINDS[kind].icon} actions={alone ? [] : quickActions({ open, project, scene, element, commands })}>
       <Field label="Name">
         <input type="text" value={name} maxLength={80} onChange={(e) => { const next = e.target.value; open.update((p) => describeElement(p, id, { name: next }), `${id}-name`); }} />
       </Field>
+      {!alone && <InLibrary open={open} project={project} element={element} />}
       {(isStaged(element) ? !entry : kind === 'place' && scene.placeId !== id) && (
         <div className="buttons">
           <button onClick={() => commands.bringIn(id)}><Icon name="plus" />{kind === 'place' ? `Use it in “${title}”` : `Bring it into “${title}”`}</button>
         </div>
       )}
-      {entry && (kind === 'character' || kind === 'thing') && (
+      {!alone && entry && (kind === 'character' || kind === 'thing') && (
         <Section id="here" title={`In “${title}”`}><PlacedSettings open={open} project={project} scene={scene} entry={entry} kind={kind} /></Section>
       )}
       <Settings {...props} />
-      <footer>
+      {!alone && <footer>
         <p className="note">In {used} of {project.scenes.length} {project.scenes.length === 1 ? 'scene' : 'scenes'}.{inUse && ' To delete it, first give its scenes another background.'}</p>
         <div className="buttons">
           <button className="danger" disabled={inUse} onClick={() => commands.deleteEverywhere(id)}><Icon name="trash" />Delete everywhere</button>
         </div>
-      </footer>
+      </footer>}
     </Panel>
   );
 }
 
 /** A thing as part of a background: first where it is, then what it looks like. */
 function PieceSettings(props: For<'thing'> & { place: PlaceElement; piece: Piece }) {
-  const { open, project, element, scene, commands, onSelect, place, piece } = props;
+  const { open, project, element, scene, commands, onSelect, place, piece, alone } = props;
   const isHere = scene.placeId === place.id;
   const { own, ...spot } = isHere ? pieceIn(scene, piece) : { ...piece, own: false };
   const shared = project.scenes.filter((s) => s.placeId === place.id).length > 1;
@@ -97,6 +101,7 @@ function PieceSettings(props: For<'thing'> & { place: PlaceElement; piece: Piece
       <Field label="Name">
         <input type="text" value={element.name} maxLength={80} onChange={(e) => { const next = e.target.value; open.update((p) => describeElement(p, element.id, { name: next }), `${element.id}-name`); }} />
       </Field>
+      {!alone && <InLibrary open={open} project={project} element={element} />}
       <Section id="here" title="Where it is">
         <p className="note">Part of <button className="link" onClick={() => onSelect({ kind: 'element', elementId: place.id })}>{place.name || 'No name'}</button>. {piece.locked ? 'Locked, so it stays put in the picture.' : 'Drag it in the picture, or by a corner to resize it.'}</p>
         {shared && isHere && (

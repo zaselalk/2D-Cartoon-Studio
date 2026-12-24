@@ -504,7 +504,7 @@ describe('structured replies', () => {
   const good = { title: 'T', scenes: [1] };
   const ask = { name: 'plan', system: 'Plan.', prompt: 'Go', schema };
   const make = async () => {
-    const ai = new Ai(new SettingsStore(settingsFolder, [openRouter(serviceUrl)]), new ProjectStore(join(root, 'projects')), new UsageLog(settingsFolder));
+    const ai = new Ai(new SettingsStore(settingsFolder, [openRouter(serviceUrl)]), () => new ProjectStore(join(root, 'projects')), new UsageLog(settingsFolder));
     return ai.structured({ connection: await connect(), model: 'm' }, ask, { job: 'writer' }, new AbortController().signal);
   };
 

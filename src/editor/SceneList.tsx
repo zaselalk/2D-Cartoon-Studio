@@ -6,6 +6,8 @@ import { type Element, ELEMENT_KINDS, type ElementKind, type Project, type Scene
 import { newId } from '../document/templates';
 import { elementsOf, KINDS } from '../elements';
 import { DrawingView } from '../DrawingView';
+import { ChooseItem } from '../library/ChooseItem';
+import { linkOf, useLibrary } from '../library/store';
 import { Icon } from '../Icon';
 import { smallStage, snapshot } from '../pictures';
 import { formatOf } from '../project';
@@ -92,6 +94,7 @@ export const SceneList = memo(function SceneList({ open, project, selection, sce
   const onSelect = commands.select;
   const sceneHere = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0];
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const { width, height } = formatOf(project);
   const elements = ELEMENT_KINDS.flatMap((kind): Element[] => elementsOf(project, kind));
   const inScene = new Set(elements.filter((e) => scenesWith(project, e.id).includes(sceneHere)));
@@ -150,7 +153,10 @@ export const SceneList = memo(function SceneList({ open, project, selection, sce
         <h2>In this scene</h2>
         <button
           aria-haspopup="menu" title="Add something to this scene"
-          onClick={(e) => setMenu({ label: 'Add to this scene', ...under(e.currentTarget), actions: ELEMENT_KINDS.map((kind): Action => ({ label: KINDS[kind].label, icon: KINDS[kind].icon, hint: ADD_HINTS[kind], run: () => commands.addNew(kind) })) })}
+          onClick={(e) => setMenu({ label: 'Add to this scene', ...under(e.currentTarget), actions: [
+            ...ELEMENT_KINDS.map((kind): Action => ({ label: KINDS[kind].label, icon: KINDS[kind].icon, hint: ADD_HINTS[kind], run: () => commands.addNew(kind) })),
+            { label: 'From the library', icon: 'library', hint: 'Something you saved from this or another cartoon', run: () => setChoosing(true) },
+          ] })}
         >
           <Icon name="plus" />Add
         </button>
@@ -163,6 +169,7 @@ export const SceneList = memo(function SceneList({ open, project, selection, sce
         </>
       )}
       {menu && <Menu menu={menu} onClose={() => setMenu(null)} />}
+      {choosing && <ChooseItem style={project.style} kinds={['character', 'thing', 'place', 'picture']} onClose={() => setChoosing(false)} onChoose={(entry) => commands.fromLibrary(entry.id)} />}
     </nav>
   );
 });
@@ -171,6 +178,7 @@ function Elements({ list, away, open, project, sceneHere, selection, commands, s
   list: Element[]; /** Whether these are the ones the scene does without. */ away?: boolean; open: OpenProject; project: Project; sceneHere: Scene;
   selection: Selection; commands: Commands; setMenu: (menu: OpenMenu) => void;
 }) {
+  const { value: library } = useLibrary();
   return (
     <ul className={`people${away ? ' away' : ''}`}>
       {list.map((element) => {
@@ -188,7 +196,7 @@ function Elements({ list, away, open, project, sceneHere, selection, commands, s
           <li key={id} className={chosen ? 'selected' : ''} onContextMenu={(e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); }}>
             <button className="element" aria-pressed={chosen} onClick={() => { if (!selectedPiece || !chosen) commands.select(target); }}>
               <Badge element={element} project={project} />
-              <span className="about"><b>{name}</b><small>{what}</small></span>
+              <span className="about"><b>{name}</b><small>{linkOf(element.from, library)?.newer ? <span className="newer" title="It has changed in the library">Newer version</span> : what}</small></span>
             </button>
             {away && kind !== 'narrator' && (
               <button className="quiet bring" aria-label={`${kind === 'place' ? 'Use' : 'Bring in'} ${name}`} onClick={() => commands.bringIn(id)} title={kind === 'place' ? 'Make it the background of this scene' : 'Put it in this scene'}>

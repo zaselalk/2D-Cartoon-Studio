@@ -9,6 +9,7 @@ import { newId } from '../document/templates';
 import { findElement, nameOf } from '../elements';
 import { evaluate } from '../evaluate';
 import type { Player } from '../player';
+import { takeItem } from '../library/store';
 import type { OpenProject } from '../projectStore';
 import { makeClip, withAction } from './newClips';
 import { selectIn, type Selection } from './selection';
@@ -130,6 +131,12 @@ export function makeCommands({ open, player, select, setSelection, onFreshLine, 
       const { sceneId } = here();
       open.update((p) => (findElement(p, id)?.kind === 'place' ? setPlace(p, sceneId, id) : addToScene(p, sceneId, id)));
       setSelection({ kind: 'element', elementId: id });
+    },
+    /** Copies something from the library into the scene, or makes it the background. */
+    async fromLibrary(itemId: string) {
+      const { sceneId } = here();
+      const id = await takeItem(open, itemId, undefined, (p, made) => (findElement(p, made)?.kind === 'place' ? setPlace(p, sceneId, made) : addToScene(p, sceneId, made)));
+      if (findElement(project(), id)) setSelection({ kind: 'element', elementId: id });
     },
     duplicate(id: string) {
       const { sceneId, at } = here();

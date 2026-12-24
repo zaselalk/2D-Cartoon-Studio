@@ -56,12 +56,12 @@ function jsonIn(text: string): unknown {
 export class Ai {
   private readonly models = new Map<string, { at: number; list: Promise<ModelInfo[]> }>();
   private readonly settings: SettingsStore;
-  private readonly projects: ProjectStore;
+  private readonly storeOf: (projectId: string) => ProjectStore;
   private readonly usage: UsageLog;
 
-  constructor(settings: SettingsStore, projects: ProjectStore, usage: UsageLog) {
+  constructor(settings: SettingsStore, storeOf: (projectId: string) => ProjectStore, usage: UsageLog) {
     this.settings = settings;
-    this.projects = projects;
+    this.storeOf = storeOf;
     this.usage = usage;
   }
 
@@ -186,10 +186,10 @@ export class Ai {
     const input = parsed.data.input ?? SAMPLES[job];
     // Drawings are part of the project file itself; the page asks for those as story work.
     if (job === 'drawer' && projectId !== undefined) throw new HttpError(400, 'Drawings are not kept as files.');
-    const purpose: Purpose = { job, project: projectId === undefined ? undefined : { id: projectId, name: (await this.projects.load(projectId)).name } };
+    const purpose: Purpose = { job, project: projectId === undefined ? undefined : { id: projectId, name: (await this.storeOf(projectId).load(projectId)).name } };
     const store = async (type: string, data: Buffer) => (projectId === undefined
       ? { type, data: data.toString('base64') }
-      : { type, file: (await this.projects.addAsset(projectId, type, data)).file });
+      : { type, file: (await this.storeOf(projectId).addAsset(projectId, type, data)).file });
 
     const kind = JOB_KINDS[job];
     if (job === 'drawer') {
@@ -216,7 +216,7 @@ export class Ai {
     const plain = cutout && !transparent
       ? `\n\nThe whole background is one flat, even colour, exactly ${cutout}: no ground, shadow, glow, gradient or frame. That colour appears nowhere in the thing itself. The thing is complete, with some of the background on every side.` : '';
     const wanted = `${input}${plain}`;
-    const earlier = reference && projectId !== undefined && info?.references ? await this.projects.asset(projectId, reference) : null;
+    const earlier = reference && projectId !== undefined && info?.references ? await this.storeOf(projectId).asset(projectId, reference) : null;
     const request: ImageRequest = {
       model: choice.model,
       aspectRatio,

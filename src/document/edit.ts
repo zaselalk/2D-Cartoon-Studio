@@ -301,7 +301,9 @@ export function updateElement<K extends ElementKind>(p: Project, id: string, kin
 export const describeElement = (p: Project, id: string, change: { name?: string; about?: string }): Project => {
   const element = findElement(p, id);
   if (!element) return p;
-  const next = updateElement(p, id, element.kind, (e) => ({ ...e, ...change }));
+  const changed = updateElement(p, id, element.kind, (e) => ({ ...e, ...change }));
+  // In the library, an item is called what its element is called.
+  const next = p.item?.elementId === id && change.name?.trim() ? { ...changed, name: change.name.trim() } : changed;
   const script = next.story?.script;
   // Characters are kept in step by updateElement. The words of a text are its versions, not its name.
   if (!script || element.kind === 'character' || element.kind === 'text') return next;

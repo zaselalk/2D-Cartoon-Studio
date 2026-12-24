@@ -111,6 +111,10 @@ const thingView = z.enum(THING_VIEWS).optional();
 const why = z.string().max(300).optional();
 /** Clothes that say who someone is, in words, for AI to draw. */
 const wears = z.object({ hat: z.string().max(300), top: z.string().max(300) }).partial().optional();
+/** The library item something is a copy of, and what that was like when it was copied. */
+const from = z.object({ item: z.string().min(1).max(100), mark: z.string().max(40) }).optional();
+/** What has to be different from how it looks now. It counts as not made until that is done. */
+const change = z.string().max(500).optional();
 /** What something looked like before it was made again, the latest first. */
 const earlier = z.array(z.object({ assetId: id.optional(), drawing: drawingSchema.optional(), height: z.number().min(0.02).max(20).optional() })).max(MOST_EARLIER).optional();
 
@@ -133,6 +137,7 @@ const elementBase = {
   about: z.string().max(1000).optional(),
   /** Came from the script, so it goes again when a new script no longer has it. */
   scripted: z.literal(true).optional(),
+  from,
 };
 
 /** How a speaker should sound. */
@@ -176,9 +181,9 @@ const elementSchema = z.discriminatedUnion('kind', [
     art: z.enum(['drawn', 'painted']).optional(),
     /** Why its cut-out may look wrong, until someone has looked at it. */
     rough: z.string().max(300).optional(),
-    view: thingView, why, earlier,
+    view: thingView, why, earlier, change,
   }),
-  z.object({ ...elementBase, kind: z.literal('picture'), assetId: id.optional(), motion: z.enum(PICTURE_MOTIONS), why, earlier }),
+  z.object({ ...elementBase, kind: z.literal('picture'), assetId: id.optional(), motion: z.enum(PICTURE_MOTIONS), why, earlier, change }),
   z.object({
     ...elementBase,
     kind: z.literal('text'),
@@ -196,7 +201,7 @@ const elementSchema = z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('color'), sky: color, ground: color }),
     ]),
     pieces: z.array(pieceSchema),
-    ...sight, earlier,
+    ...sight, earlier, change,
     /** Why its painting may not do, until someone has looked at it. */
     rough: z.string().max(300).optional(),
   }),
@@ -409,6 +414,8 @@ const storySchema = z.object({
   script: scriptSchema.nullable(),
 });
 
+export const LIBRARY_KINDS = ['character', 'thing', 'place', 'picture', 'guide'] as const;
+
 export const projectSchema = z.object({
   version: z.literal(SCHEMA_VERSION),
   id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(80),
@@ -423,6 +430,10 @@ export const projectSchema = z.object({
   /** Shared description of the art style, used when pictures are generated. */
   style: z.string().max(2000),
   guide: guideSchema.optional(),
+  /** Where in the library the guide and the style are from. */
+  guideFrom: from,
+  /** Only for what is in the library: the element it is about, unless that is an art guide, and what it was made from. */
+  item: z.object({ kind: z.enum(LIBRARY_KINDS), elementId: id.optional(), origin: z.object({ id: z.string().max(100), name: z.string().max(80) }).optional() }).optional(),
   elements: z.array(elementSchema),
   scenes: z.array(sceneSchema).min(1),
   assets: z.array(assetSchema),

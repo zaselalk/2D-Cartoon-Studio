@@ -5,7 +5,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { z } from 'zod';
 import type { UsageEntry } from '../src/ai/types.ts';
+import { isItemId } from '../src/library/items.ts';
 import { Ai } from './ai.ts';
 import { HttpError, ProviderError, refusalOf } from './errors.ts';
 import { lipSync, rhubarbPath } from './lipsync.ts';
@@ -39,6 +41,8 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+const takeSchema = z.object({ from: z.string().max(100), files: z.array(z.string().max(100)).max(200) });
+
 /** Only the studio's own page may use the API, not other sites open in the same browser. */
 function assertOwnPage(req: IncomingMessage): void {
   const host = req.headers.host ?? '';
@@ -53,9 +57,12 @@ function assertOwnPage(req: IncomingMessage): void {
 
 export function createApi(root: string, { settingsFolder = join(homedir(), '.cartoon-studio'), providers = defaultProviders() } = {}) {
   const projects = new ProjectStore(join(root, 'projects'));
+  const library = new ProjectStore(join(root, 'library'));
+  /** Library items have the same addresses as cartoons, and only live in another folder. */
+  const storeOf = (id: string) => (isItemId(id) ? library : projects);
   const settings = new SettingsStore(settingsFolder, providers);
   const usage = new UsageLog(settingsFolder);
-  const ai = new Ai(settings, projects, usage);
+  const ai = new Ai(settings, storeOf, usage);
   const samples = new SampleStore(settingsFolder, ai, settings);
 
   /** The studio's record, along with what cartoons noted themselves before there was one. */
@@ -98,7 +105,7 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
       case 'POST story': {
         const id = query.get('project');
         // Throwaway cartoons are not on disk. They may use AI too, but have no name to note.
-        const project = id === null ? undefined : await projects.load(id).then(({ name }) => ({ id, name }), () => undefined);
+        const project = id === null ? undefined : await storeOf(id).load(id).then(({ name }) => ({ id, name }), () => undefined);
         return runStory(ai, await readJson(req), project, signal);
       }
       case 'POST lipsync':
@@ -127,24 +134,33 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
     switch (parts.length > 4 ? '' : route) {
       case 'GET projects':
         return projects.list();
-      case 'POST projects':
-        return projects.create(await readJson(req));
+      case 'GET library':
+        return library.listItems();
+      case 'POST projects': {
+        const made = await readJson(req);
+        return storeOf(String((made as { id?: unknown } | null)?.id)).create(made);
+      }
       case 'GET projects/:id':
-        return projects.load(id);
+        return storeOf(id).load(id);
       case 'PUT projects/:id':
-        return projects.save(id, await readJson(req));
+        return storeOf(id).save(id, await readJson(req));
       case 'DELETE projects/:id':
-        return projects.remove(id);
+        return storeOf(id).remove(id);
       case 'POST projects/:id/restore':
-        return projects.restore(id);
+        return storeOf(id).restore(id);
       case 'POST projects/:id/duplicate':
-        return projects.duplicate(id);
+        return storeOf(id).duplicate(id);
+      case 'POST projects/:id/take': {
+        const asked = takeSchema.safeParse(await readJson(req));
+        if (!asked.success) throw new HttpError(400, 'Say which files to copy, and from where.');
+        return storeOf(id).takeAssets(id, storeOf(asked.data.from), asked.data.from, asked.data.files);
+      }
       case 'POST projects/:id/ai':
         return ai.run(await readJson(req), gone.signal, id);
       case 'POST projects/:id/assets':
-        return projects.addAsset(id, req.headers['content-type'] ?? '', await readBody(req, ASSET_LIMIT));
+        return storeOf(id).addAsset(id, req.headers['content-type'] ?? '', await readBody(req, ASSET_LIMIT));
       case 'GET projects/:id/assets/:file': {
-        const { path, type, size } = await projects.asset(id, file);
+        const { path, type, size } = await storeOf(id).asset(id, file);
         // Asset names are never reused, so the browser can keep them.
         res.writeHead(200, {
           'content-type': type, 'content-length': size,

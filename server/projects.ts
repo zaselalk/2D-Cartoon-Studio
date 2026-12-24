@@ -2,10 +2,11 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isOutdated, migrate } from '../src/document/migrate.ts';
 import { projectSchema, type Project } from '../src/document/schema.ts';
+import { entryOf, isItemId, type LibraryEntry } from '../src/library/items.ts';
 import { HttpError } from './errors.ts';
 
 const KEEP_BACKUPS = 10;
@@ -25,7 +26,10 @@ const isMissing = (error: unknown) => (error as NodeJS.ErrnoException)?.code ===
 
 function parse(input: unknown): Project {
   const result = projectSchema.safeParse(migrate(input));
-  if (result.success) return result.data;
+  if (result.success) {
+    if (isItemId(result.data.id) !== !!result.data.item) throw new HttpError(400, 'Cartoons and library items are kept apart, and this is a mix of them.');
+    return result.data;
+  }
   const issue = result.error.issues[0];
   throw new HttpError(400, `The project file is not valid at ${issue.path.join('.') || 'the top level'}: ${issue.message}`);
 }
@@ -67,16 +71,26 @@ export class ProjectStore {
     return result;
   }
 
-  async list() {
+  list() {
+    return this.each(({ id, name, shape, resolution }, updatedAt) => ({ id, name, shape, resolution, updatedAt }));
+  }
+
+  /** The library, as it is shown. */
+  listItems(): Promise<LibraryEntry[]> {
+    return this.each(entryOf);
+  }
+
+  /** Something about each project, the latest first. Those that say nothing are left out. */
+  private async each<T extends { updatedAt: string }>(describe: (project: Project, updatedAt: string) => T | null): Promise<T[]> {
     const names = await readdir(this.root).catch((error) => {
       if (isMissing(error)) return [];
       throw error;
     });
     const found = await Promise.all(names.map(async (id) => {
       try {
-        const { name, shape, resolution } = await this.load(id);
+        const project = await this.load(id);
         const { mtime } = await stat(join(this.folder(id), 'project.json'));
-        return [{ id, name, shape, resolution, updatedAt: mtime.toISOString() }];
+        return [describe(project, mtime.toISOString()) ?? []].flat() as T[];
       } catch {
         // One damaged or unrelated folder should not hide the others.
         return [];
@@ -104,7 +118,7 @@ export class ProjectStore {
     try {
       data = JSON.parse(text);
     } catch {
-      throw new HttpError(500, `This project file is damaged. Earlier copies are in projects/${id}/backups.`);
+      throw new HttpError(500, `This project file is damaged. Earlier copies are in ${basename(this.root)}/${id}/backups.`);
     }
     return parse(data);
   }
@@ -139,7 +153,7 @@ export class ProjectStore {
   duplicate(id: string): Promise<{ id: string }> {
     return this.inTurn(id, async () => {
       const project = await this.read(id);
-      const copy = `${id.replace(/-[a-z0-9]{8}$/, '')}-${randomUUID().slice(0, 8)}`;
+      const copy = `${id.replace(/(-[a-z0-9]{8})?(-item)?$/, '')}-${randomUUID().slice(0, 8)}${isItemId(id) ? '-item' : ''}`;
       await mkdir(this.folder(copy));
       await cp(join(this.folder(id), 'assets'), join(this.folder(copy), 'assets'), { recursive: true }).catch((error) => {
         if (!isMissing(error)) throw error;
@@ -212,6 +226,18 @@ export class ProjectStore {
     const file = `${randomUUID()}.${ext}`;
     await writeFile(join(folder, file), data);
     return { file };
+  }
+
+  /** Copies pictures and sounds from another project. A file keeps its name, which no other file ever has. */
+  async takeAssets(id: string, from: ProjectStore, fromId: string, files: string[]): Promise<{ files: string[] }> {
+    await this.load(id);
+    const folder = join(this.folder(id), 'assets');
+    await mkdir(folder, { recursive: true });
+    for (const file of files) {
+      const { path } = await from.asset(fromId, file);
+      await copyFile(path, join(folder, file), constants.COPYFILE_EXCL).catch((error) => { if (error.code !== 'EEXIST') throw error; });
+    }
+    return { files };
   }
 
   async asset(id: string, file: string): Promise<{ path: string; type: string; size: number }> {

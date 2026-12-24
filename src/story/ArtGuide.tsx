@@ -7,6 +7,9 @@ import { hasGuide, NO_GUIDE, type Sight, viewOfPlace, viewOfThing } from '../doc
 import type { Guide, PlaceView, Project, ThingView } from '../document/schema';
 import { Choice, Color, Field } from '../editor/fields';
 import { Icon } from '../Icon';
+import { ChooseItem } from '../library/ChooseItem';
+import { InLibrary } from '../library/InLibrary';
+import { takeItem } from '../library/store';
 import type { OpenProject } from '../projectStore';
 import { Lines } from './parts';
 
@@ -22,6 +25,7 @@ const FIELDS: [Exclude<keyof Guide, 'colors'>, string, number, string][] = [
 export function ArtGuide({ open, project, ai }: { open: OpenProject; project: Project; ai: AiState }) {
   const has = hasGuide(project);
   const [editing, setEditing] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const guide = project.guide ?? NO_GUIDE;
   const change = (to: Partial<Guide>, merge?: string) => open.update((p) => ({ ...p, guide: { ...p.guide ?? NO_GUIDE, ...to } }), merge && `guide-${merge}`);
   const setColor = (i: number, to: Partial<Guide['colors'][number]>) => change({ colors: guide.colors.map((c, n) => (n === i ? { ...c, ...to } : c)) }, `color-${i}`);
@@ -67,7 +71,12 @@ export function ArtGuide({ open, project, ai }: { open: OpenProject; project: Pr
           </div>
         </>
       )}
-      {(has || editing) && <div className="buttons"><button onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Change the guide'}</button></div>}
+      <div className="buttons">
+        {(has || editing) && <button onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Change the guide'}</button>}
+        {!project.item && <button onClick={() => setChoosing(true)}><Icon name="library" />Use one from the library</button>}
+      </div>
+      {!project.item && has && <InLibrary open={open} project={project} element={null} />}
+      {choosing && <ChooseItem kinds={['guide']} onClose={() => setChoosing(false)} onChoose={async (entry) => { await takeItem(open, entry.id); setEditing(false); }} />}
     </section>
   );
 }

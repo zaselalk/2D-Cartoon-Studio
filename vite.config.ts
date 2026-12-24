@@ -18,6 +18,6 @@ export default defineConfig({
     strictPort: true,
     host: 'localhost',
     // Saving a project or export must not reload the page.
-    watch: { ignored: ['**/projects/**', '**/exports/**'] },
+    watch: { ignored: ['**/projects/**', '**/exports/**', '**/library/*-item/**', '**/library/.trash/**'] },
   },
 });

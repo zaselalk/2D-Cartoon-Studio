@@ -2,6 +2,7 @@ import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
 import type { SampleOf } from './ai/samples';
 import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, Refusal, TypicalUse, UsageEntry } from './ai/types';
 import type { AiChoice, Asset, MouthShape, Project } from './document/schema';
+import type { LibraryEntry } from './library/items';
 
 export interface ProjectSummary {
   id: string;
@@ -40,6 +41,9 @@ export const saveProject = (project: Project) => call<{ revision: number }>(`/ap
 export const removeProject = (id: string) => call<{ id: string }>(`/api/projects/${id}`, { method: 'DELETE' });
 export const restoreProject = (id: string) => call<{ id: string }>(`/api/projects/${id}/restore`, { method: 'POST' });
 export const duplicateProject = (id: string) => call<{ id: string }>(`/api/projects/${id}/duplicate`, { method: 'POST' });
+/** Copies pictures of one cartoon or library item to another. */
+export const takeAssets = (to: string, from: string, files: string[]) => call<object>(`/api/projects/${to}/take`, json('POST', { from, files }));
+export const listLibrary = () => call<LibraryEntry[]>('/api/library');
 export const saveExport = (blob: Blob, name: string) =>
   call<{ path: string }>(`/api/save-export?name=${encodeURIComponent(name)}`, {
     method: 'POST', headers: { 'content-type': 'video/mp4' }, body: blob,
