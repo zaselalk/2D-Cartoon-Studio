@@ -16,10 +16,13 @@ export class ProviderError extends HttpError {
   readonly providerStatus: number;
   /** How long the service asked to be left alone. */
   readonly waitMs?: number;
-  constructor(providerStatus: number, message: string, waitMs?: number) {
+  /** The connection whose limit the studio kept to by not sending this at all. */
+  readonly held?: string;
+  constructor(providerStatus: number, message: string, waitMs?: number, held?: string) {
     super(502, message);
     this.providerStatus = providerStatus;
     this.waitMs = waitMs;
+    this.held = held;
   }
 }
 

@@ -1,4 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { z } from 'zod';
+import { isLimited } from '../../src/ai/progress.ts';
 import type { ModelInfo, Scores } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
 import { chatBody, chatUsed, readChat, streamChat } from './chat.ts';
@@ -12,6 +14,7 @@ import type { Connection, ProviderAdapter } from './types.ts';
 import { charged, count } from './used.ts';
 
 const SERVICE = 'OpenRouter';
+const freeSchema = z.object({ used: z.number(), limit: z.number(), remaining: z.number() });
 
 /** Dollars per million tokens, from a price per token. */
 const perMillion = (price: unknown) => `$${+(Number(price) * 1e6).toFixed(2)}`;
@@ -84,10 +87,22 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
       label: 'OpenRouter',
       about: 'One key for hundreds of models from many companies: writing, voices and pictures.',
       searches: true,
+      limitsFree: true,
       fields: [{
         key: 'apiKey', label: 'API key', kind: 'secret', required: true, placeholder: 'sk-or-…',
         help: 'Create one at openrouter.ai/keys. Setting a credit limit on it is a good idea.',
       }],
+    },
+
+    freeLimit: {
+      isFree: isLimited,
+      perMinute: 20,
+      async left(connection, signal) {
+        const { data } = await callJson({ ...to(connection, '/key', signal), timeoutMs: 10_000 });
+        const counts = freeSchema.safeParse(data?.free_model_daily_requests);
+        if (!counts.success) throw new ProviderError(200, `${SERVICE} did not say how many free requests are left.`);
+        return counts.data;
+      },
     },
 
     async test(connection, signal) {

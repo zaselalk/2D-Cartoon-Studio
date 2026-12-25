@@ -1,6 +1,6 @@
 import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
 import type { SampleOf } from './ai/samples';
-import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, Progress, Refusal, TypicalUse, TypicalWait, UsageEntry } from './ai/types';
+import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, FreeLeft, ModelInfo, Price, Progress, Refusal, TypicalUse, TypicalWait, UsageEntry } from './ai/types';
 import type { AiChoice, Asset, MouthShape, Project } from './document/schema';
 import type { LibraryEntry } from './library/items';
 
@@ -13,8 +13,11 @@ export interface ProjectSummary {
 }
 
 export class ApiError extends Error {
-  /** `reason` is set when other requests to the same service would fail too, and `waitMs` when it said how long to wait. */
-  constructor(message: string, readonly status: number, readonly reason?: Refusal, readonly waitMs?: number) {
+  /**
+   * `reason` is set when other requests to the same service would fail too, and `waitMs` when it said how long to wait.
+   * `held` is the connection whose limit on free requests the studio kept to by not sending it.
+   */
+  constructor(message: string, readonly status: number, readonly reason?: Refusal, readonly waitMs?: number, readonly held?: string) {
     super(message);
   }
 }
@@ -33,7 +36,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function answerIn<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(body?.error ?? `The studio server answered ${response.status}.`, response.status, body?.reason, body?.waitMs);
+  if (!response.ok) throw new ApiError(body?.error ?? `The studio server answered ${response.status}.`, response.status, body?.reason, body?.waitMs, body?.held);
   return body as T;
 }
 
@@ -61,7 +64,7 @@ async function callLive<T>(path: string, init: RequestInit & { signal: AbortSign
   }
   const last = rest ? JSON.parse(rest) : null;
   if (last && 'done' in last) return last.done as T;
-  if (last?.error) throw new ApiError(last.error, last.status, last.reason, last.waitMs);
+  if (last?.error) throw new ApiError(last.error, last.status, last.reason, last.waitMs, last.held);
   throw stopped();
 }
 
@@ -92,6 +95,10 @@ export const saveConnection = (connection: Pick<ConnectionInfo, 'provider' | 'la
 export const removeConnection = (id: string) => call<object>(`/api/ai/connections/${id}`, { method: 'DELETE' });
 export const testConnection = (id: string) => call<{ message: string }>(`/api/ai/connections/${id}/test`, { method: 'POST' });
 export const listModels = (id: string, kind: AiKind) => call<ModelInfo[]>(`/api/ai/connections/${id}/models?kind=${kind}`);
+/** Free requests left today, or null for a service without such a limit. `fresh` asks the service again even if that was just done. */
+export const loadFreeLeft = (id: string, fresh: boolean) => call<{ left: FreeLeft | null }>(`/api/ai/connections/${id}/free${fresh ? '?fresh' : ''}`);
+/** Stops holding back free requests for the rest of the day. */
+export const sendAnyway = (id: string) => call<object>(`/api/ai/connections/${id}/send-anyway`, { method: 'POST' });
 export const rememberWriter = (choice: AiChoice) => call<object>('/api/ai/last-writer', json('PUT', choice));
 /** Every AI request that may have cost something, or only those for one cartoon. */
 export const loadUsage = (projectId?: string) => call<UsageEntry[]>(`/api/ai/usage${projectId ? `?project=${projectId}` : ''}`);

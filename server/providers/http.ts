@@ -70,6 +70,12 @@ function askedWait(header: string | null): number | null {
   return Number.isFinite(wait) ? Math.max(0, wait) : null;
 }
 
+/** The same from a header that OpenRouter sends with its own limits: the moment they end, in milliseconds since 1970. Others put other things there. */
+function resetWait(header: string | null): number | null {
+  const wait = Number(header) - Date.now();
+  return Number(header) > 1e12 && wait < 32 * 86_400_000 ? Math.max(0, wait) : null;
+}
+
 async function readAll(response: Response): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -149,7 +155,7 @@ async function send<T>(
     }
 
     // These two mean the request was not carried out, so asking again cannot charge twice.
-    const asked = askedWait(response.headers.get('retry-after'));
+    const asked = askedWait(response.headers.get('retry-after')) ?? (response.status === 429 ? resetWait(response.headers.get('x-ratelimit-reset')) : null);
     const wait = asked ?? 1000 * 2 ** (attempt - 1);
     if ((response.status === 429 || response.status === 503) && attempt < TRIES && wait <= LONGEST_WAIT_MS) {
       await sleep(wait, undefined, { signal }).catch(() => { throw new HttpError(499, 'Cancelled.'); });

@@ -9,10 +9,18 @@ export const heard = (before: Live | undefined, since: number, progress: Progres
   // A corrected answer starts counting anew.
   ({ since, first: before && !!before.progress.again === !!progress.again ? before.first : now, progress });
 
-export const inTime = (seconds: number): string => {
-  const [m, s] = [Math.floor(seconds / 60), Math.floor(seconds % 60)];
-  return [m > 0 && `${m} min`, (s > 0 || m === 0) && `${s} s`].filter(Boolean).join(' ');
+/** Such as "2 min 30 s". Without seconds from an hour on, or when they are said not to matter. */
+export const inTime = (seconds: number, rough = false): string => {
+  const whole = rough ? Math.ceil(seconds / 60) * 60 : Math.floor(seconds);
+  const [h, m, s] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
+  return [h > 0 && `${h} h`, m > 0 && `${m} min`, h === 0 && (s > 0 || m === 0) && `${s} s`].filter(Boolean).join(' ');
 };
+
+/** The time of day here, such as "05:30". */
+export const clock = (at: number): string => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/** Whether requests to a model count towards the free ones a service allows. Other models that cost nothing do not. */
+export const isLimited = (model: string): boolean => model.endsWith(':free') || model === 'openrouter/free';
 
 /** Two figures are as many as a rough count deserves. */
 const roughly = (n: number) => { const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1); return (Math.round(n / unit) * unit).toLocaleString('en'); };

@@ -8,12 +8,13 @@ import type { OpenProject } from '../projectStore';
 import { AiSettings } from './AiSettings';
 import { chooseModels, choiceFor, demoChoice } from './choices';
 import { ArtButtons, ARTS, useArtPrices } from './ArtButtons';
+import { FreeLeft } from './FreeLeft';
 import { ChooseModel, describeChoice, hasOnlyDemo, JOBS, OpenModels, sameModel as same, setModel } from './ChooseModel';
 import { languageName } from './languages';
 import { TryIt } from './ModelPicker';
 import { artOf, type JobState, type Needs, needsLeft, needsOf, stateOf, suggestionFor, thingsToMake } from './needs';
-import { slowBefore } from './progress';
-import { type Offers, useAi, useOffers } from './store';
+import { isLimited, slowBefore } from './progress';
+import { type Offers, useAi, useFreeLeft, useOffers } from './store';
 import { ThinkLess } from './ThinkLess';
 import { type Aim, AIMS, costOf, fitOf, inDollars, inShort, list, type Offer, plural, type Stars, starsOf, suggest, type Suggestion } from './suggest';
 import type { AiState } from './types';
@@ -134,8 +135,9 @@ function JobRow({ job, state, suggestion, chosen, offer, usd, project, ai, offer
   const other = chosen && proposal && !agreed ? listed.find((o) => same(proposal.choice, { connection: o.connection.id, model: o.model.id })) : undefined;
   const gone = !!chosen && known && !demo && !offer && listed.some((o) => o.connection.id === chosen.connection);
   const fit = offer && fitOf(job, needs, offer.model);
-  // Once it has made something, there is no need to warn about the account.
-  const beware = (fit?.beware ?? []).filter((x) => !(offer?.model.paidOnly && offer.usual && Object.keys(offer.usual).length && /free Google account/.test(x)));
+  const left = useFreeLeft(offer && isLimited(offer.model.id) ? offer.connection.id : undefined);
+  // The number itself says more than that there is a limit. Once it has made something, there is no need to warn about the account.
+  const beware = (fit?.beware ?? []).filter((x) => !(offer?.model.paidOnly && offer.usual && Object.keys(offer.usual).length && /free Google account/.test(x)) && !(left && /daily limits/.test(x)));
   const rating = offer && starsOf(job, needs, listed, offer.model);
   const choice = alone ? demoChoice(job) : known ? chosen ?? proposal?.choice : undefined;
   const cost = usd === null ? 'price not known' : usd === 0 && !demo && !offer?.model.free ? '' : inDollars(usd);
@@ -166,6 +168,7 @@ function JobRow({ job, state, suggestion, chosen, offer, usd, project, ai, offer
       {gone && <p className="warn">Not on its service's list, so nothing is known about it</p>}
       {fit?.cannot.map((x) => <p key={x} className="bad" title={x}>{inShort(x)}</p>)}
       {beware.map((x) => <p key={x} className="warn" title={x}>{inShort(x)}</p>)}
+      {left && offer && <FreeLeft connection={offer.connection.id} model={offer.model.id} />}
       {slow && <p className="warn">{slow}</p>}
       {chosen && known && !demo && <ThinkLess choice={chosen} model={offer?.model} onChange={onChoose} />}
       {!alone && !offers.loading && typeof suggestion === 'string' && !chosen && <p className="warn">{suggestion}</p>}
@@ -256,6 +259,7 @@ export function WriterChoice({ open, project, ai, onServices }: { open: OpenProj
           ? <button type="button" className="link" onClick={onServices}>Add an AI service</button>
           : <button type="button" className="link" onClick={() => openModels?.('writer')}>Change</button>}
       </p>
+      {settled && <FreeLeft connection={choice.connection} model={choice.model} />}
       {slow && <p className="warn">{slow}.</p>}
       {settled && !alone && <ThinkLess choice={choice} model={offer?.model} onChange={(to) => setModel(open, 'writer', to)} />}
       {alone && <p className="note">The demo is free, but it always writes the same sample, whatever the idea.</p>}

@@ -297,6 +297,13 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .live { display: block; color: var(--soft); font-variant-numeric: tabular-nums; }
 .live .slow { display: block; color: var(--accent); }
 .queue-bar .live { flex-basis: 100%; }
+.free-left.warn { color: var(--show); }
+span.free-left { display: block; }
+.free-left .link .spinner { width: 12px; height: 12px; }
+.ask-to-wait { align-items: center; }
+.ask-to-wait small { color: var(--soft); }
+.queue-bar .ask-to-wait { flex-basis: 100%; }
+.queue-bar .ask-to-wait .primary { background: var(--accent); }
 .think-less { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .think-less input { flex: none; width: auto; margin-top: 3px; }
 .think-less small { display: block; color: var(--soft); }

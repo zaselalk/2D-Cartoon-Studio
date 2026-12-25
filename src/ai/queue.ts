@@ -4,7 +4,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { ApiError, watchProgress } from '../api';
+import { ApiError, sendAnyway, watchProgress } from '../api';
 import { PART_SLOTS } from '../document/parts';
 import type { Project } from '../document/schema';
 import { placesShowing } from '../document/takes';
@@ -29,8 +29,8 @@ export interface QueueState {
   /** How many were finished since the queue was last empty. */
   done: number;
   paused: boolean;
-  /** Services that would refuse everything now, with what they said. */
-  blocked: { service: string; message: string }[];
+  /** Services that would refuse everything now, with what they said, and when there is room again if that is known. `held` when it is the studio that keeps to a limit. */
+  blocked: { service: string; message: string; until?: number; held?: string; /** The models chosen at the time. */ models?: string }[];
   /** When a service that had too many requests is asked again, in milliseconds since 1970. */
   resting: number | null;
   /** Work that was still waiting when the page was closed. Nothing is sent until the user wants it. */
@@ -47,6 +47,8 @@ const AT_ONCE_IN_ALL = 5;
 const RESTS_MS = [15_000, 30_000, 60_000, 60_000];
 /** Waiting longer than this is for the user to decide. */
 const LONGEST_REST_MS = 5 * 60_000;
+/** Timers stand still while a computer sleeps, so the clock is looked at every so often. */
+const LOOK_MS = 30_000;
 
 const laneOf = (p: Project, item: Item): Lane => {
   const job = jobOfItem(p, item);
@@ -83,7 +85,7 @@ export class Queue {
   /** The undo step each job belongs to: what one press asked for is undone together. */
   private readonly merges = new Map<string, string>();
   /** Services that had too many requests, and how many times in a row. */
-  private readonly rests = new Map<string, { until: number; times: number }>();
+  private readonly rests = new Map<string, { until: number; times: number; /** The models chosen when it was turned down, if the user decided to wait. */ models?: string }>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ended = false;
 
@@ -144,6 +146,18 @@ export class Queue {
     this.next();
   }
 
+  /** Leaves the services that are full alone until they have room again, and then goes on. */
+  waitForRoom(): void {
+    for (const { service, until, models } of this.state.blocked) if (until !== undefined) this.rests.set(service, { until, times: 0, models });
+    this.set({ blocked: this.state.blocked.filter((b) => b.until === undefined) });
+    this.next();
+  }
+  /** For accounts that have no limit after all. */
+  async sendAnyway(): Promise<void> {
+    await Promise.all(this.state.blocked.map(({ held }) => held && sendAnyway(held).catch(() => {})));
+    this.goOn();
+  }
+
   /** Goes on with what was waiting when the page was closed. */
   takeUp(): void {
     const { left } = this.state;
@@ -160,6 +174,7 @@ export class Queue {
   }
 
   private get project(): Project { return this.open.getState().project; }
+  private get models(): string { return JSON.stringify(this.project.ai ?? null); }
   private isBlocked(item: Item): boolean {
     const { connection } = choiceForItem(this.project, item);
     return this.state.blocked.some((b) => b.service === connection);
@@ -168,6 +183,11 @@ export class Queue {
   /** Starts whatever can be started now. */
   private next(): void {
     if (this.ended || this.state.paused) return;
+    // What waited for a free model must not go to one that costs something without being asked.
+    if (this.state.jobs.some((j) => j.state === 'waiting') && [...this.rests.values()].some((r) => r.models !== undefined && r.models !== this.models)) {
+      this.rests.clear();
+      return this.set({ paused: true, resting: null });
+    }
     const p = this.project;
     const now = Date.now();
     const starting = new Map<string, Job[]>();
@@ -212,7 +232,7 @@ export class Queue {
     clearTimeout(this.timer);
     const untils = [...this.rests.values()].map((r) => r.until).filter((t) => t > now);
     const resting = untils.length > 0 && this.state.jobs.some((j) => j.state === 'waiting') ? Math.min(...untils) : null;
-    if (resting !== null) this.timer = setTimeout(() => this.next(), resting - now + 5);
+    if (resting !== null) this.timer = setTimeout(() => this.next(), Math.min(resting - now + 5, LOOK_MS));
     if (resting !== this.state.resting) this.set({ resting });
   }
 
@@ -281,7 +301,7 @@ export class Queue {
 
   private failed(key: string, service: string, error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
-    const { reason, waitMs = 0 } = error instanceof ApiError ? error : {};
+    const { reason, waitMs = 0, held } = error instanceof ApiError ? error : {};
     const change = (to: Partial<Job>) => this.state.jobs.map((j) => (j.key === key ? { ...j, ...to } : j));
     if (!reason) return this.set({ jobs: change({ state: 'failed', error: message }) });
     // The others would go the same way, so this one waits with them.
@@ -296,7 +316,7 @@ export class Queue {
       }
     }
     this.rests.delete(service);
-    this.set({ jobs, blocked: [...this.state.blocked.filter((b) => b.service !== service), { service, message }] });
+    this.set({ jobs, blocked: [...this.state.blocked.filter((b) => b.service !== service), { service, message, held, ...(reason === 'limited' && waitMs > 0 ? { until: Date.now() + waitMs, models: this.models } : {}) }] });
   }
 
   private set(change: Partial<QueueState>): void {

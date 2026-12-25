@@ -1,9 +1,9 @@
 /** The page's copy of the AI settings, shared by everything that shows them. */
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { listModels, loadAi, loadTypical, loadWaits, whenAiUsed } from '../api';
+import { listModels, loadAi, loadFreeLeft, loadTypical, loadWaits, whenAiUsed } from '../api';
 import { AI_JOBS, type AiJob } from '../document/schema';
 import type { Offer } from './suggest';
-import type { AiKind, AiState, ConnectionInfo, ModelInfo, TypicalUse, TypicalWait } from './types';
+import type { AiKind, AiState, ConnectionInfo, FreeLeft, ModelInfo, TypicalUse, TypicalWait } from './types';
 
 interface Loaded<T> { value?: T; error?: string }
 const LOADING: Loaded<never> = {};
@@ -30,6 +30,7 @@ export async function refreshAi(): Promise<void> {
 /** Call after a connection changes: it may now offer other models. */
 export function forgetModels(connection: string): void {
   for (const key of models.keys()) if (key.startsWith(`${connection}/`)) models.delete(key);
+  free.delete(connection);
   tell();
 }
 
@@ -73,6 +74,28 @@ function needTypical(): void {
 }
 const ofModel = (known: Record<string, Record<string, number>> | null, model: string): Partial<Record<AiJob, number>> =>
   Object.fromEntries(AI_JOBS.flatMap((job) => { const n = known?.[job]?.[model]; return n === undefined ? [] : [[job, n]]; }));
+
+/** Free requests left today, by connection. Kept up to date for those that have been shown. */
+const free = new Map<string, FreeLeft | null>();
+export async function checkFree(connection: string, fresh = false): Promise<FreeLeft | null> {
+  const { left } = await loadFreeLeft(connection, fresh);
+  free.set(connection, left);
+  tell();
+  return left;
+}
+let following = false;
+export function useFreeLeft(connection: string | undefined): FreeLeft | null {
+  const left = useSyncExternalStore(subscribe, () => (connection === undefined ? undefined : free.get(connection)));
+  useEffect(() => {
+    if (connection === undefined) return;
+    // Not knowing it is no trouble: the server looks again before it sends anything.
+    void checkFree(connection).catch(() => {});
+    if (following) return;
+    following = true;
+    whenAiUsed(() => { for (const id of free.keys()) void checkFree(id).catch(() => {}); });
+  }, [connection]);
+  return left ?? null;
+}
 
 export interface Offers { offers: Record<AiKind, Offer[]>; loading: boolean; errors: string[] }
 

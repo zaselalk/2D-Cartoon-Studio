@@ -23,6 +23,8 @@ export interface ProviderInfo {
   embeds?: string;
   /** Whether it can search the web for the studio. */
   searches?: boolean;
+  /** Whether it allows only so many requests to free models, and tells how many are left. */
+  limitsFree?: boolean;
   /** Why not, if there is more to say than that the studio does not support it. */
   noSearch?: string;
   /** Well-known services this provider can reach, to save looking up their address. */
@@ -111,6 +113,14 @@ export interface AiState {
   lastWriter?: AiChoice;
   /** What a large library is searched with by meaning, once that is turned on. */
   matcher?: AiChoice;
+}
+
+/** Requests to free models that a service still allows today. */
+export interface FreeLeft {
+  used: number; limit: number; remaining: number;
+  /** When the count starts again, in milliseconds since 1970. */
+  resetsAt: number;
+  perMinute: number;
 }
 
 /** How far an answer that is still being written has come. */

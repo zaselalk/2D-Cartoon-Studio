@@ -52,6 +52,8 @@ export interface ImageResult { image: Buffer; type: string; used: Used }
  */
 export interface ProviderAdapter {
   info: ProviderInfo;
+  /** For services that limit free requests by the day and the minute. `left` asks how today's stand, which does not count as one. */
+  freeLimit?: { isFree(model: string): boolean; perMinute: number; left(connection: Connection, signal: AbortSignal): Promise<{ used: number; limit: number; remaining: number }> };
   /** Checks a connection without spending anything. Returns a short confirmation. */
   test(connection: Connection, signal: AbortSignal): Promise<string>;
   listModels(connection: Connection, kind: AiKind, signal: AbortSignal): Promise<ModelInfo[]>;

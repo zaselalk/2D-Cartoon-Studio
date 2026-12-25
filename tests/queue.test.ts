@@ -163,7 +163,7 @@ describe('the queue', () => {
     await vi.advanceTimersByTimeAsync(2000);
     calls[1].fail(tooMany(3_600_000));
     await settle();
-    expect(queue.getState().blocked).toEqual([{ service: 'demo', message: 'Too many.' }]);
+    expect(queue.getState().blocked).toEqual([{ service: 'demo', message: 'Too many.', until: Date.now() + 3_600_000, models: expect.any(String) }]);
   });
 
   it('stops asking when it is still too many after several waits', async () => {

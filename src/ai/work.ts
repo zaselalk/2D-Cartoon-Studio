@@ -24,6 +24,7 @@ import { choiceFor, voiceFor } from './choices';
 import { artOf } from './needs';
 import { sameStyle } from '../library/items';
 import { languageName } from './languages';
+import type { StoryReply } from './replies';
 import { asDrawn } from '../document/linked';
 import { picksIn, fillFrom, withoutDropped } from '../library/script';
 import { fetchItem, likely } from '../library/store';
@@ -42,18 +43,22 @@ const apply = (open: OpenProject, signal: AbortSignal, change: (p: Project) => P
 };
 
 /** Looks things up on the web if asked to, and sorts what was found and the user's notes into facts. */
-export const findFacts = (open: OpenProject, web: boolean) => tasksOf(open).run('facts', async (signal, step) => {
-  const p = now(open);
-  const choice = choiceFor(p, 'researcher');
-  const notes = p.story!.facts?.notes ?? '';
-  const found = web ? (await askStory(p.id, 'search', choice, { topic: p.brief, notes }, signal)).value : { text: '', sources: [] };
-  step();
-  const { value } = await askStory(p.id, 'facts', choice, { topic: p.brief, notes, findings: found.text, sources: found.sources }, signal);
-  apply(open, signal, (x) => {
-    const before = x.story!.facts ?? { notes, list: [] };
-    return setStory(x, { facts: { ...before, list: factsFrom(value, found.sources, before.list) } });
-  });
-}, web ? 2 : 1);
+export const findFacts = (open: OpenProject, web: boolean) => {
+  /** Kept in case the second request has to wait, since searching costs something. */
+  let found: StoryReply['search'] | undefined = web ? undefined : { text: '', sources: [] };
+  return tasksOf(open).run('facts', async (signal, step) => {
+    const p = now(open);
+    const choice = choiceFor(p, 'researcher');
+    const notes = p.story!.facts?.notes ?? '';
+    const { text: findings, sources } = found ??= (await askStory(p.id, 'search', choice, { topic: p.brief, notes }, signal)).value;
+    step();
+    const { value } = await askStory(p.id, 'facts', choice, { topic: p.brief, notes, findings, sources }, signal);
+    apply(open, signal, (x) => {
+      const before = x.story!.facts ?? { notes, list: [] };
+      return setStory(x, { facts: { ...before, list: factsFrom(value, sources, before.list) } });
+    });
+  }, web ? 2 : 1);
+};
 
 export const writeScript = (open: OpenProject, language: string, note: string | null) => tasksOf(open).run('script', async (signal) => {
   const p = now(open);

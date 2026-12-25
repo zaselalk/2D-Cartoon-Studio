@@ -121,6 +121,10 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
         if (kind !== 'text' && kind !== 'speech' && kind !== 'image') throw new HttpError(400, 'Ask for text, speech or image models.');
         return ai.listModels(id, kind);
       }
+      case 'GET connections/:id/free':
+        return ai.freeLeft(id, query.has('fresh'));
+      case 'POST connections/:id/send-anyway':
+        return ai.sendAnyway(id);
       case 'PUT last-writer':
         return settings.rememberWriter(await readJson(req));
       case 'PUT matcher':
@@ -236,7 +240,7 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
       if (!live) res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         error: error instanceof HttpError ? error.message : 'Something went wrong in the studio server.',
-        reason: refusalOf(error), waitMs: error instanceof ProviderError ? error.waitMs : undefined, ...(live ? { status } : {}),
+        reason: refusalOf(error), ...(error instanceof ProviderError ? { waitMs: error.waitMs, held: error.held } : {}), ...(live ? { status } : {}),
       }));
     }
   };

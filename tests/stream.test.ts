@@ -11,14 +11,14 @@ import { openAiCompatible } from '../server/providers/openaiCompatible';
 import { openRouter } from '../server/providers/openrouter';
 import type { Connection } from '../server/providers/types';
 import { typicalWait } from '../server/usage';
-import { askStory, watchProgress } from '../src/api';
+import { askStory, loadFreeLeft, saveConnection, sendAnyway, tryAi, watchProgress } from '../src/api';
 import { heard, inTime, sayProgress, slowBefore, slowNote } from '../src/ai/progress';
 import { Tasks } from '../src/ai/tasks';
 import type { ModelInfo, Progress } from '../src/ai/types';
 
 const KEY = 'sk-secret-1234567890';
 /** What the stand-in sends: pieces with a pause between them, and then an end, a silence or a broken line. */
-interface Reply { status?: number; json?: unknown; pieces?: (string | Buffer)[]; every?: number; then?: 'end' | 'hang' | 'cut' }
+interface Reply { status?: number; headers?: Record<string, string>; json?: unknown; pieces?: (string | Buffer)[]; every?: number; then?: 'end' | 'hang' | 'cut' }
 
 let service: Server;
 let url: string;
@@ -43,8 +43,8 @@ beforeEach(async () => {
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
     if (req.method === 'POST') asked.push(body);
     res.on('close', () => { if (!res.writableEnded) gone += 1; });
-    const { status = 200, json, pieces, every = 1, then = 'end' } = answer(body, req.url!);
-    res.writeHead(status, { 'content-type': pieces ? 'text/event-stream; charset=utf-8' : 'application/json' });
+    const { status = 200, headers, json, pieces, every = 1, then = 'end' } = answer(body, req.url!);
+    res.writeHead(status, { ...headers, 'content-type': pieces ? 'text/event-stream; charset=utf-8' : 'application/json' });
     if (!pieces) return void res.end(JSON.stringify(json));
     for (const piece of pieces) {
       res.write(piece);
@@ -230,6 +230,69 @@ describe('from the service to the page', () => {
     expect(error.message).toMatch(/connection to OpenRouter was lost/);
     replies({ status: 402, json: { error: { message: 'no' } } });
     expect(await failed(ask(new AbortController().signal))).toMatchObject({ reason: 'credit' });
+  });
+});
+
+describe('free requests', () => {
+  const key = (remaining: number) => ({ json: { data: { free_model_daily_requests: { used: 50 - remaining, limit: 50, remaining } } } });
+  const models: Reply = { json: { data: ['m', 'm:free'].map((id) => ({ id, name: id, architecture: { output_modalities: ['text'] } })) } };
+  let folder: string;
+  let id: string;
+  let left: number;
+  let paths: string[];
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'studio-free-'));
+    const api = createApi(folder, { settingsFolder: join(folder, 'settings'), providers: [openRouter(url)] });
+    const base = at(await listen((req, res) => { req.url = req.url!.replace(/^\/api/, ''); void api(req, res); }));
+    const real = fetch;
+    vi.stubGlobal('fetch', (path: string, init: RequestInit = {}) => real(path.startsWith('/') ? base + path : path, path.startsWith('/') ? { ...init, headers: { ...init.headers, origin: base } } : init));
+    left = 1;
+    paths = [];
+    answer = (body, path) => {
+      paths.push(path);
+      return path === '/key' ? key(left) : body ? { pieces: [chat({ content: '{"line":"Hi"}' }), DONE] } : models;
+    };
+    ({ id } = await saveConnection({ provider: 'openrouter', label: 'Mine', config: { apiKey: KEY } }));
+  });
+  afterEach(() => rm(folder, { recursive: true, force: true }));
+  const ask = (model: string) => tryAi({ job: 'writer', choice: { connection: id, model } }, never);
+
+  it('are held back when none are left, unless they are to be sent anyway', async () => {
+    await ask('m:free');
+    const error = await failed(ask('m:free'));
+    expect(error).toMatchObject({ reason: 'limited', held: id });
+    expect(error.waitMs).toBeGreaterThan(0);
+    expect(error.message).toMatch(/all 50 free requests/);
+    expect(asked).toHaveLength(1);
+    expect(paths.filter((p) => p === '/key')).toHaveLength(1);
+    // What costs something has no such limit.
+    await ask('m');
+    expect(asked).toHaveLength(2);
+    left = 0;
+    expect((await loadFreeLeft(id, true)).left).toMatchObject({ used: 50, limit: 50, remaining: 0, perMinute: 20 });
+    await sendAnyway(id);
+    await ask('m:free');
+    expect(asked).toHaveLength(3);
+    // Nothing that was held back is noted as a request.
+    const noted = (await readFile(join(folder, 'settings', 'usage.jsonl'), 'utf8')).trim().split('\n');
+    expect(noted).toHaveLength(3);
+  });
+
+  it('are still sent when the count cannot be read', async () => {
+    const usual = answer;
+    answer = (body, path) => (path === '/key' ? { json: { data: {} } } : usual(body, path));
+    await ask('m:free');
+    expect(asked).toHaveLength(1);
+    expect((await failed(loadFreeLeft(id, true))).message).toMatch(/did not say how many/);
+  });
+
+  it('wait as long as OpenRouter says when it refuses one all the same', async () => {
+    const usual = answer;
+    answer = (body, path) => (body ? { status: 429, json: { error: { message: 'Rate limit exceeded: free-models-per-day' } }, headers: { 'x-ratelimit-reset': String(Date.now() + 3_600_000) } } : usual(body, path));
+    const error = await failed(ask('m:free'));
+    expect(error).toMatchObject({ reason: 'limited', held: undefined });
+    expect(error.waitMs).toBeGreaterThan(3_590_000);
+    expect(asked).toHaveLength(1);
   });
 });
 

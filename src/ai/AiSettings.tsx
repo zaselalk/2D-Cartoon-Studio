@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { removeConnection, saveConnection, testConnection } from '../api';
 import { WaitButton } from '../Busy';
 import { Dialog } from '../Dialog';
-import { forgetModels, refreshAi, useAi } from './store';
+import { sayLeft } from './FreeLeft';
+import { clock } from './progress';
+import { checkFree, forgetModels, refreshAi, useAi } from './store';
 import type { AiState, ConnectionInfo, ProviderInfo } from './types';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -43,6 +45,7 @@ export function AiSettings({ onClose }: { onClose: () => void }) {
 function Connection({ ai, connection, onEdit }: { ai: AiState; connection: ConnectionInfo; onEdit: () => void }) {
   const [state, setState] = useState<{ busy?: boolean; ok?: string; bad?: string }>({});
   const [removing, setRemoving] = useState(false);
+  const [checking, setChecking] = useState(false);
   const provider = ai.providers.find((p) => p.id === connection.provider);
   const secrets = provider?.fields.filter((f) => f.kind === 'secret') ?? [];
   const about = connection.builtIn ? 'Offline and free. Gives stand-in answers, not real AI.'
@@ -55,6 +58,19 @@ function Connection({ ai, connection, onEdit }: { ai: AiState; connection: Conne
     } catch (error) {
       setState({ bad: message(error) });
     }
+  };
+  const checkLimit = async () => {
+    setChecking(true);
+    setState({});
+    try {
+      const left = await checkFree(connection.id, true);
+      setState(!left ? { ok: 'This service has no limit on free requests that the studio knows of.' }
+        : left.remaining > 0 ? { ok: `${sayLeft(left)}. The count starts again at ${clock(left.resetsAt)}. No more than ${left.perMinute} can be sent in a minute.` }
+          : { bad: `${sayLeft(left)}.` });
+    } catch (error) {
+      setState({ bad: message(error) });
+    }
+    setChecking(false);
   };
   const remove = async () => {
     setState({ busy: true });
@@ -77,6 +93,7 @@ function Connection({ ai, connection, onEdit }: { ai: AiState; connection: Conne
       ) : (
         <span className="buttons">
           <WaitButton waiting={!!state.busy} onClick={test} title="Free: checks the address and key only">Test</WaitButton>
+          {provider?.limitsFree && <WaitButton waiting={checking} onClick={checkLimit} title="Free: asks how many requests to free models you have left today">Free limit</WaitButton>}
           <button onClick={onEdit}>Edit</button>
           <button className="danger" onClick={() => setRemoving(true)}>Remove</button>
         </span>

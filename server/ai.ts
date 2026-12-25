@@ -2,12 +2,13 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Findings } from '../src/ai/replies.ts';
-import type { AiKind, AiResult, ModelInfo, Price, UsageEntry, Used } from '../src/ai/types.ts';
+import type { AiKind, AiResult, FreeLeft, ModelInfo, Price, UsageEntry, Used } from '../src/ai/types.ts';
 import { priceOf } from '../src/ai/usage.ts';
 import { AI_JOBS, aiChoiceSchema, JOB_KINDS, type AiChoice, type AiJob } from '../src/document/schema.ts';
 import { newDrawing } from '../src/document/drawing.ts';
 import { askDrawing } from './drawings.ts';
 import { HttpError, ProviderError } from './errors.ts';
+import { FreeLimits } from './freeLimits.ts';
 import type { ProjectStore } from './projects.ts';
 import type { Connection, EmbedRequest, ImageRequest, OnProgress, TextRequest } from './providers/types.ts';
 import type { SettingsStore } from './settings.ts';
@@ -55,6 +56,7 @@ function jsonIn(text: string): unknown {
 
 export class Ai {
   private readonly models = new Map<string, { at: number; list: Promise<ModelInfo[]> }>();
+  private readonly free = new FreeLimits();
   private readonly settings: SettingsStore;
   private readonly storeOf: (projectId: string) => ProjectStore;
   private readonly usage: UsageLog;
@@ -85,6 +87,17 @@ export class Ai {
 
   forget(id: string): void {
     for (const key of this.models.keys()) if (key.startsWith(`${id}/`)) this.models.delete(key);
+    this.free.forget(id);
+  }
+
+  async freeLeft(id: string, fresh: boolean): Promise<{ left: FreeLeft | null }> {
+    const connection = await this.settings.connection(id);
+    return { left: await this.free.left(connection, this.settings.adapter(connection.provider), fresh) };
+  }
+
+  async sendAnyway(id: string): Promise<object> {
+    this.free.ignore((await this.settings.connection(id)).id);
+    return {};
   }
 
   private async open(choice: AiChoice, kind: AiKind) {
@@ -94,10 +107,11 @@ export class Ai {
     return { connection, adapter: this.settings.adapter(connection.provider), info };
   }
 
-  /** Sends one request that may cost something, and notes what it used even if nothing useful came back. */
+  /** Sends one request that may cost something, and notes what it used even if nothing useful came back. A free one waits its turn. */
   private async metered<T extends { used: Used }>(
-    { connection, info }: { connection: Connection; info?: ModelInfo }, model: string, { job, project, made }: Purpose, signal: AbortSignal, send: () => Promise<T>,
+    { connection, info }: { connection: Connection; info?: ModelInfo }, model: string, { job, project, made }: Purpose, signal: AbortSignal, send: () => Promise<T>, patient = false,
   ): Promise<T & { price: Price }> {
+    await this.free.allow(connection, this.settings.adapter(connection.provider), model, signal, patient);
     const from = Date.now();
     const note = async ({ usd, ...used }: Used, ended?: UsageEntry['ended']) => {
       const price = priceOf({ usd, ...used }, info);
@@ -109,6 +123,7 @@ export class Ai {
       const result = await send();
       return { ...result, price: await note(result.used) };
     } catch (error) {
+      if (error instanceof ProviderError && error.providerStatus === 429) this.free.forget(connection.id);
       if (error instanceof HttpError && error.used) await note(error.used, signal.aborted ? 'cancelled' : 'failed');
       throw error;
     }
@@ -125,8 +140,9 @@ export class Ai {
     const { connection, adapter, info } = opened;
     const think = choice.think === 'less' ? info?.thinksLess : undefined;
     let tell = onProgress;
+    let sent = 0;
     const generate = (request: Omit<TextRequest, 'model'>) =>
-      this.metered(opened, choice.model, purpose, signal, () => adapter.generateText(connection, { model: choice.model, ...(think ? { think } : {}), ...request }, signal, tell));
+      this.metered(opened, choice.model, purpose, signal, () => adapter.generateText(connection, { model: choice.model, ...(think ? { think } : {}), ...request }, signal, tell), (sent += 1) > 1);
     const { $schema: _, ...schema } = z.toJSONSchema(ask.schema) as Record<string, unknown>;
     const user = { role: 'user' as const, content: ask.prompt };
     const spelledOut: TextRequest['messages'] = [

@@ -6,6 +6,7 @@
 import { type AiChoice, type AiJob, JOB_KINDS } from '../document/schema';
 import { languageName } from './languages';
 import type { Needs } from './needs';
+import { isLimited } from './progress';
 import type { ConnectionInfo, ModelInfo, Scores } from './types';
 
 export const AIMS = { value: 'Good value', quality: 'Best quality', cost: 'Lowest cost' } as const;
@@ -64,7 +65,7 @@ export function fitOf(job: AiJob, needs: Needs, m: ModelInfo, today = Date.now()
     if (met) { fit.wishes += 1; fit.good.push(good); } else fit.beware.push(otherwise);
   };
   if (m.ends && Date.parse(m.ends) < today + 30 * DAY) fit.cannot.push(`It is being withdrawn on ${m.ends.slice(0, 10)}.`);
-  if (m.free && m.id.endsWith(':free')) fit.beware.push('Free models have daily limits.');
+  if (m.free && isLimited(m.id)) fit.beware.push('Free models have daily limits.');
   if (m.paidOnly) fit.beware.push('Does not work on a free Google account; billing has to be on.');
 
   if (JOB_KINDS[job] === 'text') {

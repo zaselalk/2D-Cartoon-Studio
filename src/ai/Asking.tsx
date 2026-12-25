@@ -3,6 +3,7 @@ import { type AiJob, JOB_KINDS, type Project } from '../document/schema';
 import type { OpenProject } from '../projectStore';
 import { choiceFor } from './choices';
 import { OpenModels } from './ChooseModel';
+import { AskToWait, FreeLeft, sayWhen, useCountdown } from './FreeLeft';
 import { LiveLine } from './LiveLine';
 import { useModels } from './store';
 import { tasksOf, useTask } from './tasks';
@@ -24,6 +25,7 @@ export function Who({ ai, project, job }: { ai: AiState; project: Project; job: 
         : connection.builtIn ? job === 'writer' ? 'By the demo: free, but it always writes the same sample.' : 'By the demo: free, but not real AI.'
           : `By ${name}, through ${connection.label}. One request.`}
       {openModels && <> <button type="button" className="link" onClick={() => openModels(job)}>{real ? 'Change' : 'Choose a model'}</button></>}
+      {real && <FreeLeft connection={connection.id} model={choice.model} inline />}
     </small>
   );
 }
@@ -46,8 +48,22 @@ export function Asking({ open, task, busy, children }: { open: OpenProject; task
           </span>
           <button type="button" onClick={() => tasksOf(open).cancel(task)}>Cancel</button>
         </div>
-      ) : children}
+      ) : state?.wait?.chosen ? <Waiting until={state.wait.until} onCancel={() => tasksOf(open).cancel(task)} /> : children}
       {state?.error && <p className="bad" role="alert">{state.error}</p>}
+      {state?.wait && !state.wait.chosen && (
+        <AskToWait until={state.wait.until} held={!!state.wait.held} onWait={() => tasksOf(open).waitFor(task)} onAnyway={() => void tasksOf(open).sendAnyway(task)} />
+      )}
     </>
+  );
+}
+
+function Waiting({ until, onCancel }: { until: number; onCancel: () => void }) {
+  const seconds = useCountdown(until);
+  return (
+    <div className="asking" role="status">
+      <span className="spinner" />
+      <span>Waiting for room. It is sent {sayWhen(until, seconds)}.</span>
+      <button type="button" onClick={onCancel}>Cancel</button>
+    </div>
   );
 }

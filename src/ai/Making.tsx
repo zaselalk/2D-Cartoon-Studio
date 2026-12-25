@@ -8,7 +8,9 @@ import type { OpenProject } from '../projectStore';
 import { needsModel, OpenModels } from './ChooseModel';
 import { usePriceOf } from './prices';
 import { jobFor, make, notAskedFor, queueOf, useQueue } from './queue';
+import { AskToWait, FreeLeft, sayWhen, useCountdown } from './FreeLeft';
 import { LiveLine } from './LiveLine';
+import { isLimited } from './progress';
 import { useAi } from './store';
 import { inDollars, list } from './suggest';
 import { choiceFor } from './choices';
@@ -136,6 +138,8 @@ export function MakeList({ open, project, ai, items, what }: { open: OpenProject
   }
   if (missing.length === 0 && finished.length < 2) return null;
   const blocked = missing.length > 0 && cannot(missing);
+  /** One for each service whose limit on free requests this counts towards. */
+  const limited = [...new Map(missing.map((item) => choiceForItem(project, item)).filter((c) => isLimited(c.model)).map((c) => [c.connection, c])).values()];
   return (
     <div className="make-list">
       {missing.length > 0 && (
@@ -143,7 +147,7 @@ export function MakeList({ open, project, ai, items, what }: { open: OpenProject
           <button disabled={blocked} onClick={() => make(open, missing)}><Icon name="ai" />Make {missing.length} missing {missing.length > 1 ? many(what) : what}</button>
           {blocked
             ? <small>Choose a model first. {openModels && <button type="button" className="link" onClick={() => openModels()}>Models</button>}</small>
-            : <small>{cost(missing)}</small>}
+            : <small>{cost(missing)}{limited.map(({ connection, model }) => <FreeLeft key={connection} connection={connection} model={model} inline />)}</small>}
         </>
       )}
       {finished.length > 1 && <button className="quiet again" disabled={cannot(finished)} onClick={() => setAsking(true)}>Make the finished ones again…</button>}
@@ -172,6 +176,7 @@ export function QueueBar({ open }: { open: OpenProject }) {
   }
   const parts = [making && `${making} being made`, waiting && `${waiting} waiting`, failed && `${failed} failed`, done && `${done} done`].filter(Boolean).join(', ');
   const stuck = waiting > 0 && blocked.length > 0;
+  const later = blocked.flatMap((b) => b.until ?? []);
   return (
     <div className="queue-bar" role="status">
       {making > 0 && <span className="spinner" />}
@@ -183,7 +188,7 @@ export function QueueBar({ open }: { open: OpenProject }) {
       {failed > 0 && <button onClick={() => queue.retryFailed()}>Try again</button>}
       {failed > 0 && <button className="quiet" onClick={() => queue.forgetFailed()}>Dismiss</button>}
       {paused && waiting > 0 && <small>Paused.</small>}
-      {!paused && resting !== null && <small>The service has too many requests. It is asked again in {seconds} s.</small>}
+      {!paused && resting !== null && <small>The service has no room for more requests now. It is asked again {sayWhen(resting, seconds)}.</small>}
       {live.map(({ keys, live: one }) => {
         const names = jobs.flatMap(({ key, item }) => (keys.includes(key) && 'elementId' in item ? [nameOf(project, item.elementId)] : [])).filter(Boolean);
         return <LiveLine key={keys.join()} since={one.since} live={one} job={keys.length === 1 ? 'drawer' : undefined} less={choiceFor(project, 'drawer').think === 'less'} name={list(names)} />;
@@ -191,17 +196,7 @@ export function QueueBar({ open }: { open: OpenProject }) {
       {stuck && blocked.map(({ service, message }) => (
         <p key={service} className="bad" role="alert">{ai?.connections.find((c) => c.id === service)?.label ?? 'A service'} is stopped. {message}</p>
       ))}
+      {stuck && later.length > 0 && <AskToWait until={Math.max(...later)} held={blocked.some((b) => b.held)} onWait={() => queue.waitForRoom()} onAnyway={() => void queue.sendAnyway()} />}
     </div>
   );
-}
-
-function useCountdown(until: number | null): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (until === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [until]);
-  return until === null ? 0 : Math.max(0, Math.ceil((until - now) / 1000));
 }
