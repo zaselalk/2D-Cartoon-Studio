@@ -9,7 +9,7 @@ import { newDrawing } from '../src/document/drawing.ts';
 import { askDrawing } from './drawings.ts';
 import { HttpError, ProviderError } from './errors.ts';
 import type { ProjectStore } from './projects.ts';
-import type { Connection, EmbedRequest, ImageRequest, TextRequest } from './providers/types.ts';
+import type { Connection, EmbedRequest, ImageRequest, OnProgress, TextRequest } from './providers/types.ts';
 import type { SettingsStore } from './settings.ts';
 import type { UsageLog } from './usage.ts';
 
@@ -98,10 +98,11 @@ export class Ai {
   private async metered<T extends { used: Used }>(
     { connection, info }: { connection: Connection; info?: ModelInfo }, model: string, { job, project, made }: Purpose, signal: AbortSignal, send: () => Promise<T>,
   ): Promise<T & { price: Price }> {
+    const from = Date.now();
     const note = async ({ usd, ...used }: Used, ended?: UsageEntry['ended']) => {
       const price = priceOf({ usd, ...used }, info);
       // The demo is not a service, so there is nothing to keep track of.
-      if (connection.provider !== 'demo') await this.usage.add({ at: new Date().toISOString(), job, service: connection.label, model, project, ...price, used, ended, ...(made && made > 1 ? { made } : {}) });
+      if (connection.provider !== 'demo') await this.usage.add({ at: new Date().toISOString(), job, service: connection.label, model, project, ...price, used, ended, ...(made && made > 1 ? { made } : {}), ms: Date.now() - from });
       return price;
     };
     try {
@@ -118,12 +119,14 @@ export class Ai {
    * reply is checked, and it gets one chance to correct a reply that does not fit.
    */
   async structured<T>(
-    choice: AiChoice, ask: { name: string; system: string; prompt: string; schema: z.ZodType<T> }, purpose: Purpose, signal: AbortSignal,
+    choice: AiChoice, ask: { name: string; system: string; prompt: string; schema: z.ZodType<T> }, purpose: Purpose, signal: AbortSignal, onProgress?: OnProgress,
   ): Promise<{ value: T } & Price> {
     const opened = await this.open(choice, 'text');
     const { connection, adapter, info } = opened;
+    const think = choice.think === 'less' ? info?.thinksLess : undefined;
+    let tell = onProgress;
     const generate = (request: Omit<TextRequest, 'model'>) =>
-      this.metered(opened, choice.model, purpose, signal, () => adapter.generateText(connection, { model: choice.model, ...request }, signal));
+      this.metered(opened, choice.model, purpose, signal, () => adapter.generateText(connection, { model: choice.model, ...(think ? { think } : {}), ...request }, signal, tell));
     const { $schema: _, ...schema } = z.toJSONSchema(ask.schema) as Record<string, unknown>;
     const user = { role: 'user' as const, content: ask.prompt };
     const spelledOut: TextRequest['messages'] = [
@@ -158,6 +161,7 @@ export class Ai {
     const first = await send([]);
     const checked = check(first.text);
     if ('value' in checked) return { value: checked.value, ...first.price };
+    if (onProgress) tell = (progress) => onProgress({ ...progress, again: true });
     const second = await send([
       { role: 'assistant', content: first.text },
       { role: 'user', content: `That reply does not fit:\n${checked.problem}\n\nReply again with only the corrected JSON.` },

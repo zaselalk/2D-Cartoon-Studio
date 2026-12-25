@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ModelInfo, Scores } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
-import { chatBody, chatUsed, readChat } from './chat.ts';
+import { chatBody, chatUsed, readChat, streamChat } from './chat.ts';
 import { embedBody, readEmbeddings } from './embeddings.ts';
 import { call, callJson } from './http.ts';
 import { STUDIO_VOICES } from './google.ts';
@@ -36,6 +36,16 @@ const fromGoogle = (id: string) => {
   const { languages, transparent, rates } = id.startsWith('google/') ? knownGoogle(id.slice(7)) : {};
   return { languages, transparent, picture: rates?.picture };
 };
+
+/** The least thinking a model can be asked for, unless it already thinks that little by itself. */
+function lessThinking(m: any): ModelInfo['thinksLess'] {
+  const can = m.reasoning;
+  if (!can || can.default_enabled === false || ['low', 'minimal', 'none'].includes(can.default_effort)) return undefined;
+  // Without a list of levels it can at most be turned off, and with an empty one every level goes.
+  if (can.supported_efforts === undefined) return can.mandatory === false ? 'none' : undefined;
+  const level = (['low', 'minimal', 'none'] as const).find((x) => !can.supported_efforts || can.supported_efforts.includes(x));
+  return level === 'none' && can.mandatory ? undefined : level;
+}
 
 const isFree = (pricing: any) => !!pricing && Object.values(pricing).every((p) => typeof p === 'object' || Number(p) === 0);
 
@@ -102,6 +112,7 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
             scores: scoresOf(m),
             context: m.context_length ?? undefined,
             search: !!m.supported_parameters?.includes('tools'),
+            thinksLess: lessThinking(m),
             ends: m.expiration_date ?? undefined,
           };
         });
@@ -153,13 +164,17 @@ export function openRouter(base = 'https://openrouter.ai/api/v1'): ProviderAdapt
       return readEmbeddings(SERVICE, await callJson({ ...to(connection, '/embeddings', signal), body: embedBody(request) }), request.texts.length);
     },
 
-    async generateText(connection, request, signal) {
-      const data = await callJson({
+    async generateText(connection, request, signal, onProgress) {
+      const { think } = request;
+      const data = await streamChat({
         ...to(connection, '/chat/completions', signal),
-        // Without this a schema can be dropped silently by a host that does not support it.
-        body: { ...chatBody(request), ...(request.schema ? { provider: { require_parameters: true } } : {}) },
-        timeoutMs: 240_000,
-      });
+        body: {
+          ...chatBody(request),
+          ...(think ? { reasoning: think === 'none' ? { enabled: false } : { effort: think } } : {}),
+          // Without this a schema can be dropped silently by a host that does not support it.
+          ...(request.schema ? { provider: { require_parameters: true } } : {}),
+        },
+      }, { quietMs: 120_000 }, onProgress);
       return readChat(SERVICE, data);
     },
 

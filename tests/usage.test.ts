@@ -130,7 +130,7 @@ describe('the record', () => {
     const [noted] = await usage();
     expect(noted).toEqual({
       at: expect.any(String), job: 'writer', service: 'Mine', model: 'gemini-3.5-flash-lite', usd: result.usd, estimated: true,
-      used: { input: 7, output: 72, thinking: 49, cached: 0 },
+      used: { input: 7, output: 72, thinking: 49, cached: 0 }, ms: expect.any(Number),
     });
   });
 

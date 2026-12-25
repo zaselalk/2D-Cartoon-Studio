@@ -2,13 +2,16 @@
 import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { WaitButton } from '../Busy';
 import type { AiJob, Project } from '../document/schema';
+import { nameOf } from '../elements';
 import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import { needsModel, OpenModels } from './ChooseModel';
 import { usePriceOf } from './prices';
 import { jobFor, make, notAskedFor, queueOf, useQueue } from './queue';
+import { LiveLine } from './LiveLine';
 import { useAi } from './store';
-import { inDollars } from './suggest';
+import { inDollars, list } from './suggest';
+import { choiceFor } from './choices';
 import type { AiState } from './types';
 import { MOST_AT_ONCE } from './replies';
 import { canShare, choiceForItem, type Item, itemKey, jobOfItem, missingItems } from './work';
@@ -151,7 +154,8 @@ export function MakeList({ open, project, ai, items, what }: { open: OpenProject
 /** What is being made and what waits, for as long as there is anything. */
 export function QueueBar({ open }: { open: OpenProject }) {
   const { value: ai } = useAi();
-  const { jobs, done, paused, blocked, resting, left } = useQueue(open);
+  const { jobs, done, paused, blocked, resting, left, live } = useQueue(open);
+  const { project } = open.getState();
   const queue = queueOf(open);
   const count = (state: string) => jobs.filter((j) => j.state === state).length;
   const [making, waiting, failed] = [count('making'), count('waiting'), count('failed')];
@@ -180,6 +184,10 @@ export function QueueBar({ open }: { open: OpenProject }) {
       {failed > 0 && <button className="quiet" onClick={() => queue.forgetFailed()}>Dismiss</button>}
       {paused && waiting > 0 && <small>Paused.</small>}
       {!paused && resting !== null && <small>The service has too many requests. It is asked again in {seconds} s.</small>}
+      {live.map(({ keys, live: one }) => {
+        const names = jobs.flatMap(({ key, item }) => (keys.includes(key) && 'elementId' in item ? [nameOf(project, item.elementId)] : [])).filter(Boolean);
+        return <LiveLine key={keys.join()} since={one.since} live={one} job={keys.length === 1 ? 'drawer' : undefined} less={choiceFor(project, 'drawer').think === 'less'} name={list(names)} />;
+      })}
       {stuck && blocked.map(({ service, message }) => (
         <p key={service} className="bad" role="alert">{ai?.connections.find((c) => c.id === service)?.label ?? 'A service'} is stopped. {message}</p>
       ))}

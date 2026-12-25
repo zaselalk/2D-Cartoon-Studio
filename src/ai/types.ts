@@ -86,6 +86,8 @@ export interface ModelInfo {
   scores?: Scores;
   /** Text: whether it can use web search, where the service has that. */
   search?: boolean;
+  /** Text: the setting that makes it think less than it does by itself. Only for models known to have one. */
+  thinksLess?: 'low' | 'minimal' | 'none';
   /** Text: how many tokens fit in one request. */
   context?: number;
   /** Speech: language codes. */
@@ -109,6 +111,16 @@ export interface AiState {
   lastWriter?: AiChoice;
   /** What a large library is searched with by meaning, once that is turned on. */
   matcher?: AiChoice;
+}
+
+/** How far an answer that is still being written has come. */
+export interface Progress {
+  /** It is still thinking, and nothing of the answer itself has come. */
+  thinking: boolean;
+  /** Written so far. Only roughly: services count exactly just once, at the end. */
+  tokens: number;
+  /** The first answer did not fit, and this is the corrected one. */
+  again?: boolean;
 }
 
 export interface WordTime { text: string; start: number; end: number }
@@ -147,6 +159,8 @@ export interface UsageEntry extends Price {
   ended?: 'failed' | 'cancelled';
   /** How many drawings it asked for, when that was more than one. */
   made?: number;
+  /** How long the answer took. */
+  ms?: number;
 }
 
 /** Why a service turns everything down for now, and not only the request at hand. */
@@ -154,6 +168,9 @@ export type Refusal = 'limited' | 'key' | 'credit' | 'unreachable';
 
 /** What one request usually came to, in dollars, by job and then by model. Only for those asked often enough to tell. */
 export type TypicalUse = Record<string, Record<string, number>>;
+
+/** How many seconds one request usually took, by job and then by model. */
+export type TypicalWait = Record<string, Record<string, number>>;
 
 /** The outcome of one request. */
 export type AiResult = Price & (

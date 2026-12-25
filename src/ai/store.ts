@@ -1,9 +1,9 @@
 /** The page's copy of the AI settings, shared by everything that shows them. */
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { listModels, loadAi, loadTypical, whenAiUsed } from '../api';
-import { AI_JOBS } from '../document/schema';
+import { listModels, loadAi, loadTypical, loadWaits, whenAiUsed } from '../api';
+import { AI_JOBS, type AiJob } from '../document/schema';
 import type { Offer } from './suggest';
-import type { AiKind, AiState, ConnectionInfo, ModelInfo, TypicalUse } from './types';
+import type { AiKind, AiState, ConnectionInfo, ModelInfo, TypicalUse, TypicalWait } from './types';
 
 interface Loaded<T> { value?: T; error?: string }
 const LOADING: Loaded<never> = {};
@@ -63,15 +63,16 @@ export function useModels(connection: string | undefined, kind: AiKind): Loaded<
 
 /** What requests came to before. Without it, costs are guessed, so a failure to load it is no trouble. */
 let typical: TypicalUse | null = null;
-const readTypical = () => loadTypical().then((value) => { typical = value; tell(); }, () => {});
+let waits: TypicalWait = {};
+const readTypical = () => Promise.all([loadTypical(), loadWaits().catch(() => ({}))]).then(([uses, times]) => { typical = uses; waits = times; tell(); }, () => {});
 function needTypical(): void {
   if (typical) return;
   typical = {};
   void readTypical();
   whenAiUsed(() => void readTypical());
 }
-const usualFor = (model: string): Offer['usual'] =>
-  Object.fromEntries(AI_JOBS.flatMap((job) => { const usd = typical?.[job]?.[model]; return usd === undefined ? [] : [[job, usd]]; }));
+const ofModel = (known: Record<string, Record<string, number>> | null, model: string): Partial<Record<AiJob, number>> =>
+  Object.fromEntries(AI_JOBS.flatMap((job) => { const n = known?.[job]?.[model]; return n === undefined ? [] : [[job, n]]; }));
 
 export interface Offers { offers: Record<AiKind, Offer[]>; loading: boolean; errors: string[] }
 
@@ -84,7 +85,7 @@ export function useOffers(connections: ConnectionInfo[], only?: AiKind): Offers 
   useEffect(() => { for (const c of real) for (const kind of only ? [only] : KINDS) load(c.id, kind); });
   return useMemo(() => {
     const listed = real.flatMap((connection) => (only ? [only] : KINDS).map((kind) => ({ connection, kind, list: models.get(`${connection.id}/${kind}`) ?? LOADING })));
-    const of = (kind: AiKind) => listed.filter((x) => x.kind === kind).flatMap(({ connection, list }) => (list.value ?? []).map((model): Offer => ({ connection, model, usual: usualFor(model.id) })));
+    const of = (kind: AiKind) => listed.filter((x) => x.kind === kind).flatMap(({ connection, list }) => (list.value ?? []).map((model): Offer => ({ connection, model, usual: ofModel(typical, model.id), took: ofModel(waits, model.id) })));
     return {
       offers: { text: of('text'), speech: of('speech'), image: of('image') },
       loading: listed.some(({ list }) => !list.value && !list.error),

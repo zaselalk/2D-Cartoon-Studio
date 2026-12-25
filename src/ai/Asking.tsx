@@ -3,6 +3,7 @@ import { type AiJob, JOB_KINDS, type Project } from '../document/schema';
 import type { OpenProject } from '../projectStore';
 import { choiceFor } from './choices';
 import { OpenModels } from './ChooseModel';
+import { LiveLine } from './LiveLine';
 import { useModels } from './store';
 import { tasksOf, useTask } from './tasks';
 import type { AiState } from './types';
@@ -27,15 +28,22 @@ export function Who({ ai, project, job }: { ai: AiState; project: Project; job: 
   );
 }
 
+/** Who does a piece of work, for those long enough to say how fast it goes. */
+const jobOf = (task: string): AiJob | undefined => (task === 'script' ? 'writer' : task === 'storyboard' ? 'director' : task.startsWith('draw') ? 'drawer' : undefined);
+
 /** The buttons that start a piece of AI work, replaced by its progress while it runs, with any problem below. */
 export function Asking({ open, task, busy, children }: { open: OpenProject; task: string; busy: string; children: ReactNode }) {
   const state = useTask(open, task);
+  const job = jobOf(task);
   return (
     <>
       {state?.running ? (
         <div className="asking" role="status">
           <span className="spinner" />
-          <span>{busy}{state.total > 1 && ` ${state.done} of ${state.total} done`}</span>
+          <span>
+            {busy}{state.total > 1 && ` ${state.done} of ${state.total} done`}
+            <LiveLine key={state.since} since={state.since} live={state.live} job={job} less={!!job && choiceFor(open.getState().project, job).think === 'less'} />
+          </span>
           <button type="button" onClick={() => tasksOf(open).cancel(task)}>Cancel</button>
         </div>
       ) : children}

@@ -16,6 +16,8 @@ export interface Offer {
   model: ModelInfo;
   /** What one request for a job came to before, in dollars. */
   usual?: Partial<Record<AiJob, number>>;
+  /** How many seconds it took before. */
+  took?: Partial<Record<AiJob, number>>;
 }
 export interface Suggestion {
   choice: AiChoice;

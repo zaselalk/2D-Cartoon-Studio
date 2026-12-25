@@ -76,6 +76,8 @@ export const aiChoiceSchema = z.object({
   connection: z.string().min(1).max(80),
   model: z.string().trim().min(1).max(200),
   voice: z.string().trim().min(1).max(200).optional(),
+  /** Quicker and cheaper, for models that think before they write. Missing means as much as the model likes. */
+  think: z.literal('less').optional(),
 });
 
 /** Older versions of a picture that are kept to go back to. */

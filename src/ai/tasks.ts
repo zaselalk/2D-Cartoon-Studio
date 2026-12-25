@@ -3,9 +3,11 @@
  * looking at something else does not throw away an answer that is being paid for.
  */
 import { useSyncExternalStore } from 'react';
+import { watchProgress } from '../api';
 import type { OpenProject } from '../projectStore';
+import { heard, type Live } from './progress';
 
-export interface Task { running: boolean; done: number; total: number; error: string }
+export interface Task { running: boolean; done: number; total: number; error: string; /** When its present request was sent. */ since: number; live?: Live }
 
 export class Tasks {
   private readonly tasks = new Map<string, Task>();
@@ -28,12 +30,17 @@ export class Tasks {
     const stop = new AbortController();
     this.stops.set(key, stop);
     let done = 0;
-    this.set(key, { running: true, done, total, error: '' });
+    let since = Date.now();
+    this.set(key, { running: true, done, total, error: '', since });
+    watchProgress(stop.signal, (progress) => {
+      if (this.stops.get(key) === stop) this.set(key, { running: true, done, total, error: '', since, live: heard(this.tasks.get(key)?.live, since, progress) });
+    });
     let error = '';
     try {
       await work(stop.signal, () => {
         done += 1;
-        if (!stop.signal.aborted) this.set(key, { running: true, done, total, error: '' });
+        since = Date.now();
+        if (!stop.signal.aborted) this.set(key, { running: true, done, total, error: '', since });
       });
     } catch (reason) {
       error = stop.signal.aborted ? '' : reason instanceof Error ? reason.message : String(reason);
@@ -41,7 +48,7 @@ export class Tasks {
     // After Cancel, something newer may already be running under this key.
     if (this.stops.get(key) !== stop) return false;
     this.stops.delete(key);
-    this.set(key, error ? { running: false, done, total, error } : undefined);
+    this.set(key, error ? { running: false, done, total, error, since } : undefined);
     return !error;
   }
 

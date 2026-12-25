@@ -2,10 +2,11 @@
 import type { AiKind, ModelInfo, VoiceInfo } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
 import { checked } from './embeddings.ts';
-import { callJson } from './http.ts';
+import { roughTokens } from './chat.ts';
+import { callEvents, callJson, failureIn, lost } from './http.ts';
 import { knownGoogle, TOKENS_PER_SECOND } from './knownModels.ts';
 import { asAudio, asImage, wavSeconds } from './media.ts';
-import type { Connection, ProviderAdapter } from './types.ts';
+import type { Connection, OnProgress, ProviderAdapter } from './types.ts';
 import { charged, count } from './used.ts';
 
 const SERVICE = 'Google AI Studio';
@@ -67,6 +68,35 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
   /** `store: false` asks Google not to keep a copy of the request and its answer. */
   const interact = (connection: Connection, body: object, timeoutMs: number, signal: AbortSignal) =>
     callJson({ ...to(connection, '/interactions', signal), body: { ...body, store: false }, timeoutMs });
+
+  /** The same with the answer sent in pieces, which are put together in the form it has when it comes at once. */
+  async function interactLive(connection: Connection, body: object, signal: AbortSignal, onProgress?: OnProgress): Promise<any> {
+    const request = { ...to(connection, '/interactions', signal), body: { ...body, store: false, stream: true } };
+    const steps: { type?: string; content: { type: 'text'; text: string }[] }[] = [];
+    let last: any;
+    let [written, thought] = [0, 0];
+    // Google says nothing while a model thinks, which can take minutes.
+    const { whole } = await callEvents(request, { quietMs: 280_000 }, (event) => {
+      const failure = failureIn(request, event);
+      if (failure) throw steps.length > 0 ? Object.assign(failure, { used: tokensIn(last) }) : failure;
+      if (event.usage) last = { ...last, usage: event.usage };
+      if (event.interaction) last = { ...last, ...event.interaction };
+      if (event.event_type === 'step.start') {
+        steps[event.index] = { type: event.step?.type, content: [] };
+        onProgress?.({ thinking: written === 0, tokens: roughTokens(written + thought) });
+      }
+      const delta = event.event_type === 'step.delta' ? event.delta : undefined;
+      if (delta?.type === 'text' && typeof delta.text === 'string') {
+        steps[event.index]?.content.push({ type: 'text', text: delta.text });
+        if (steps[event.index]?.type === 'model_output') written += delta.text.length;
+      } else if (delta?.type === 'thought_summary') thought += String(delta.content?.text ?? '').length;
+      else return;
+      onProgress?.({ thinking: written === 0, tokens: roughTokens(written + thought) });
+    });
+    if (whole) return whole;
+    if (!last?.status || last.status === 'in_progress') throw Object.assign(new ProviderError(0, lost(SERVICE)), { used: tokensIn(last) });
+    return { ...last, steps: steps.filter(Boolean) };
+  }
 
   async function voiceLibrary(connection: Connection, signal: AbortSignal): Promise<VoiceInfo[]> {
     const listed: any[] = [];
@@ -134,16 +164,17 @@ export function googleAiStudio(base = 'https://generativelanguage.googleapis.com
       return wanted.map((m) => ({ ...m, voices: hasLibrary(m.id) ? library : STUDIO_VOICES }));
     },
 
-    async generateText(connection, { model, messages, schema }, signal) {
+    async generateText(connection, { model, messages, schema, think }, signal, onProgress) {
       const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
-      const data = await interact(connection, {
+      const data = await interactLive(connection, {
         model,
         ...(system ? { system_instruction: system } : {}),
         input: messages.filter((m) => m.role !== 'system').map((m) => ({
           type: m.role === 'assistant' ? 'model_output' : 'user_input', content: [{ type: 'text', text: m.content }],
         })),
         ...(schema ? { response_format: { type: 'text', mime_type: 'application/json', schema: schema.schema } } : {}),
-      }, 240_000, signal);
+        ...(think && think !== 'none' ? { generation_config: { thinking_level: think } } : {}),
+      }, signal, onProgress);
       return charged(tokensIn(data), () => {
         const text = outputs(data, 'text').map((c) => c.text ?? '').join('');
         if (!text.trim()) throw new ProviderError(200, `${SERVICE} sent an empty answer. Try again or pick another model.`);

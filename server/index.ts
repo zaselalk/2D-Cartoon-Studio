@@ -13,10 +13,11 @@ import { HttpError, ProviderError, refusalOf } from './errors.ts';
 import { lipSync, rhubarbPath } from './lipsync.ts';
 import { ProjectStore } from './projects.ts';
 import { defaultProviders } from './providers/index.ts';
+import type { OnProgress } from './providers/types.ts';
 import { SampleStore } from './samples.ts';
 import { SettingsStore } from './settings.ts';
 import { runStory } from './story.ts';
-import { typicalUse, UsageLog } from './usage.ts';
+import { typicalUse, typicalWait, UsageLog } from './usage.ts';
 import { VectorStore } from './vectors.ts';
 
 const JSON_LIMIT = 20e6;
@@ -56,6 +57,28 @@ function assertOwnPage(req: IncomingMessage): void {
   }
 }
 
+/** How the page asks to be told how an answer is coming along: a line of JSON now and then, and the answer as the last one. */
+const LIVE = 'application/x-ndjson';
+/** More often than this nobody could read. */
+const TELL_EVERY_MS = 400;
+
+function liveTo(req: IncomingMessage, res: ServerResponse): OnProgress | undefined {
+  if (req.headers.accept !== LIVE) return undefined;
+  let last = 0;
+  let doing = '';
+  return (progress) => {
+    const now = `${progress.thinking}/${progress.again}`;
+    if (res.destroyed || (now === doing && Date.now() - last < TELL_EVERY_MS)) return;
+    if (!res.headersSent) {
+      res.setHeader('content-type', LIVE);
+      res.setHeader('cache-control', 'no-store');
+    }
+    last = Date.now();
+    doing = now;
+    res.write(`${JSON.stringify({ progress })}\n`);
+  };
+}
+
 export function createApi(root: string, { settingsFolder = join(homedir(), '.cartoon-studio'), providers = defaultProviders() } = {}) {
   const projects = new ProjectStore(join(root, 'projects'));
   const library = new ProjectStore(join(root, 'library'));
@@ -77,7 +100,7 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
     return [...earlier, ...noted].filter((e) => projectId === null || e.project?.id === projectId);
   }
 
-  async function handleAi(req: IncomingMessage, [area, id, action]: string[], query: URLSearchParams, signal: AbortSignal): Promise<unknown> {
+  async function handleAi(req: IncomingMessage, [area, id, action]: string[], query: URLSearchParams, signal: AbortSignal, onProgress?: OnProgress): Promise<unknown> {
     switch (`${req.method} ${[area, id && ':id', action].filter(Boolean).join('/')}`) {
       case 'GET ':
         return settings.state();
@@ -108,11 +131,13 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
         return listUsage(query.get('project'));
       case 'GET typical':
         return typicalUse(await listUsage(null));
+      case 'GET waits':
+        return typicalWait(await usage.read());
       case 'POST story': {
         const id = query.get('project');
         // Throwaway cartoons are not on disk. They may use AI too, but have no name to note.
         const project = id === null ? undefined : await storeOf(id).load(id).then(({ name }) => ({ id, name }), () => undefined);
-        return runStory(ai, await readJson(req), project, signal);
+        return runStory(ai, await readJson(req), project, signal, onProgress);
       }
       case 'POST lipsync':
         return lipSync(rhubarbPath(root), await readJson(req), signal);
@@ -134,7 +159,7 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
     // Leaving or pressing Cancel in the page also stops the request to the AI service.
     const gone = new AbortController();
     res.on('close', () => { if (!res.writableEnded) gone.abort(); });
-    if (parts[0] === 'ai') return handleAi(req, parts.slice(1), url.searchParams, gone.signal);
+    if (parts[0] === 'ai') return handleAi(req, parts.slice(1), url.searchParams, gone.signal, liveTo(req, res));
     const [area, id, sub, file] = parts;
     const route = `${req.method} ${area}${parts.length > 1 ? '/:id' : ''}${sub ? `/${sub}` : ''}${file ? '/:file' : ''}`;
     switch (parts.length > 4 ? '' : route) {
@@ -193,19 +218,25 @@ export function createApi(root: string, { settingsFolder = join(homedir(), '.car
     try {
       const result = await handle(req, res);
       if (result === undefined) return;
+      if (res.headersSent) {
+        res.end(JSON.stringify({ done: result }));
+        return;
+      }
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify(result));
     } catch (error) {
       if (res.destroyed) return;
       if (!(error instanceof HttpError)) console.error('[studio]', error);
-      if (res.headersSent) {
+      const live = res.headersSent && res.getHeader('content-type') === LIVE;
+      if (res.headersSent && !live) {
         res.destroy();
         return;
       }
-      res.writeHead(error instanceof HttpError ? error.status : 500, { 'content-type': 'application/json' });
+      const status = error instanceof HttpError ? error.status : 500;
+      if (!live) res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         error: error instanceof HttpError ? error.message : 'Something went wrong in the studio server.',
-        reason: refusalOf(error), waitMs: error instanceof ProviderError ? error.waitMs : undefined,
+        reason: refusalOf(error), waitMs: error instanceof ProviderError ? error.waitMs : undefined, ...(live ? { status } : {}),
       }));
     }
   };

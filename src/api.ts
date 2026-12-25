@@ -1,6 +1,6 @@
 import type { StoryInput, StoryReply, StoryTask } from './ai/replies';
 import type { SampleOf } from './ai/samples';
-import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, Refusal, TypicalUse, UsageEntry } from './ai/types';
+import type { AiKind, AiResult, AiRunRequest, AiState, ConnectionInfo, ModelInfo, Price, Progress, Refusal, TypicalUse, TypicalWait, UsageEntry } from './ai/types';
 import type { AiChoice, Asset, MouthShape, Project } from './document/schema';
 import type { LibraryEntry } from './library/items';
 
@@ -19,16 +19,50 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
+async function reach(path: string, init?: RequestInit): Promise<Response> {
   try {
-    response = await fetch(path, init);
+    return await fetch(path, init);
   } catch {
     throw new ApiError('The studio server is not answering. Is "npm run dev" still running?', 0, 'unreachable');
   }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  return answerIn<T>(await reach(path, init));
+}
+
+async function answerIn<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(body?.error ?? `The studio server answered ${response.status}.`, response.status, body?.reason, body?.waitMs);
   return body as T;
+}
+
+const LIVE = 'application/x-ndjson';
+const watchers = new WeakMap<AbortSignal, (progress: Progress) => void>();
+/** Hears how the answers to requests sent with this signal are coming along. */
+export const watchProgress = (signal: AbortSignal, listener: (progress: Progress) => void) => { watchers.set(signal, listener); };
+
+/** Like `call`, for answers that take a while. The server sends a line now and then, and the answer as the last one. */
+async function callLive<T>(path: string, init: RequestInit & { signal: AbortSignal }): Promise<T> {
+  const response = await reach(path, { ...init, headers: { ...init.headers, accept: LIVE } });
+  if (response.headers.get('content-type') !== LIVE) return answerIn<T>(response);
+  const stopped = () => new ApiError('The studio server stopped before the answer was complete. Is "npm run dev" still running?', 0);
+  let rest = '';
+  try {
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      const lines = (rest + part.value).split('\n');
+      rest = lines.pop()!;
+      const progress = lines.length > 0 && JSON.parse(lines.at(-1)!).progress;
+      if (progress) watchers.get(init.signal)?.(progress);
+    }
+  } catch {
+    throw stopped();
+  }
+  const last = rest ? JSON.parse(rest) : null;
+  if (last && 'done' in last) return last.done as T;
+  if (last?.error) throw new ApiError(last.error, last.status, last.reason, last.waitMs);
+  throw stopped();
 }
 
 const json = (method: string, body: unknown): RequestInit =>
@@ -63,6 +97,8 @@ export const rememberWriter = (choice: AiChoice) => call<object>('/api/ai/last-w
 export const loadUsage = (projectId?: string) => call<UsageEntry[]>(`/api/ai/usage${projectId ? `?project=${projectId}` : ''}`);
 /** What requests like this one came to before. */
 export const loadTypical = () => call<TypicalUse>('/api/ai/typical');
+/** How long they took. */
+export const loadWaits = () => call<TypicalWait>('/api/ai/waits');
 
 /** Turns searching the library by meaning on, which first reads all of it, or with null off. */
 export const chooseMatcher = (choice: AiChoice | null) => call<object>('/api/ai/matcher', json('PUT', { choice }));
@@ -70,8 +106,8 @@ export const chooseMatcher = (choice: AiChoice | null) => call<object>('/api/ai/
 const onUsed = new Set<() => void>();
 /** Calls back after each AI request, whether or not it worked. Returns a function that stops it. */
 export const whenAiUsed = (listener: () => void) => { onUsed.add(listener); return () => { onUsed.delete(listener); }; };
-const callAi = <T>(path: string, request: unknown, signal: AbortSignal) =>
-  call<T>(path, { ...json('POST', request), signal }).finally(() => onUsed.forEach((l) => l()));
+const used = () => onUsed.forEach((l) => l());
+const callAi = <T>(path: string, request: unknown, signal: AbortSignal) => call<T>(path, { ...json('POST', request), signal }).finally(used);
 
 /** The library by how close it comes to some words, or null when it is only searched by words. */
 export const matchLibrary = (words: string, signal: AbortSignal) => callAi<{ ids: string[] | null }>('/api/ai/match', { words }, signal);
@@ -87,7 +123,7 @@ export const listSamples = () => call<SampleOf[]>('/api/ai/samples');
 export const runAi = (projectId: string, request: AiRunRequest, signal: AbortSignal) =>
   callAi<AiResult>(`/api/projects/${projectId}/ai`, request, signal);
 export const askStory = <T extends StoryTask>(projectId: string, task: T, choice: AiChoice, input: StoryInput[T], signal: AbortSignal) =>
-  callAi<{ value: StoryReply[T] } & Price>(`/api/ai/story?project=${projectId}`, { task, choice, input }, signal);
+  callLive<{ value: StoryReply[T] } & Price>(`/api/ai/story?project=${projectId}`, { ...json('POST', { task, choice, input }), signal }).finally(used);
 /** `cues` is null when lip-sync is not set up or found nothing. */
 export const lipSync = (request: { language: string; text: string; wav: string }, signal: AbortSignal) =>
   call<{ cues: { t: number; shape: MouthShape }[] | null }>('/api/ai/lipsync', { ...json('POST', request), signal });

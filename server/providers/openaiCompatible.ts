@@ -1,6 +1,6 @@
 import type { ModelInfo } from '../../src/ai/types.ts';
 import { ProviderError } from '../errors.ts';
-import { chatBody, readChat } from './chat.ts';
+import { chatBody, readChat, streamChat } from './chat.ts';
 import { embedBody, readEmbeddings } from './embeddings.ts';
 import { call, callJson } from './http.ts';
 import { asAudio, asImage } from './media.ts';
@@ -54,9 +54,16 @@ export const openAiCompatible: ProviderAdapter = {
     return data.filter((m) => typeof m?.id === 'string').map((m): ModelInfo => ({ id: m.id, name: m.id })).sort((a, b) => a.id.localeCompare(b.id));
   },
 
-  async generateText(connection, request, signal) {
-    // Models on a home computer can be slow to load and to answer.
-    return readChat(connection.label, await callJson({ ...to(connection, '/chat/completions', signal), body: chatBody(request), timeoutMs: 600_000 }));
+  async generateText(connection, request, signal, onProgress) {
+    const asked = { ...to(connection, '/chat/completions', signal), body: chatBody(request) };
+    try {
+      // Models on a home computer can be slow to load, and say nothing until they have.
+      return readChat(connection.label, await streamChat({ ...asked, body: { ...asked.body, stream_options: { include_usage: true } } }, { quietMs: 280_000 }, onProgress));
+    } catch (error) {
+      // Some turn down answers in pieces, such as OpenAI for accounts it has not verified.
+      if (!(error instanceof ProviderError) || ![400, 403, 422].includes(error.providerStatus) || !/stream/i.test(error.message)) throw error;
+      return readChat(connection.label, await callJson({ ...asked, timeoutMs: 280_000 }));
+    }
   },
 
   async embed(connection, request, signal) {

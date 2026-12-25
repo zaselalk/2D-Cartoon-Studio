@@ -10,6 +10,7 @@ import type { Ai, Purpose } from './ai.ts';
 import { type Ask, INPUT_MARK } from './ask.ts';
 import { askDrawing, askDrawings, askFront, askPart, askRedrawing, askRepart } from './drawings.ts';
 import { HttpError } from './errors.ts';
+import type { OnProgress } from './providers/types.ts';
 
 const STAGE = `A cartoon can show and do this, and nothing else:
 ${WHAT_IS_POSSIBLE}
@@ -284,7 +285,7 @@ const JOB_OF: Record<StoryTask, AiJob> = {
 
 const bodySchema = z.object({ task: z.enum(STORY_TASKS), choice: aiChoiceSchema, input: z.unknown() });
 
-export async function runStory(ai: Ai, body: unknown, project: Purpose['project'], signal: AbortSignal): Promise<{ value: unknown } & Price> {
+export async function runStory(ai: Ai, body: unknown, project: Purpose['project'], signal: AbortSignal, onProgress?: OnProgress): Promise<{ value: unknown } & Price> {
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) throw new HttpError(400, parsed.error.issues[0].message);
   const { task, choice } = parsed.data;
@@ -301,5 +302,5 @@ If sources disagree, say so. ${MATERIAL}`,
     }, purpose, signal);
   }
   const ask = asks[task] as (input: unknown) => Ask<unknown>;
-  return ai.structured(choice, { name: task, ...ask(input.data) }, purpose, signal);
+  return ai.structured(choice, { name: task, ...ask(input.data) }, purpose, signal, onProgress);
 }

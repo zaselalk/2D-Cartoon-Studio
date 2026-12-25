@@ -12,7 +12,9 @@ import { ChooseModel, describeChoice, hasOnlyDemo, JOBS, OpenModels, sameModel a
 import { languageName } from './languages';
 import { TryIt } from './ModelPicker';
 import { artOf, type JobState, type Needs, needsLeft, needsOf, stateOf, suggestionFor, thingsToMake } from './needs';
+import { slowBefore } from './progress';
 import { type Offers, useAi, useOffers } from './store';
+import { ThinkLess } from './ThinkLess';
 import { type Aim, AIMS, costOf, fitOf, inDollars, inShort, list, type Offer, plural, type Stars, starsOf, suggest, type Suggestion } from './suggest';
 import type { AiState } from './types';
 import { VoicePicker } from './VoicePicker';
@@ -141,6 +143,7 @@ function JobRow({ job, state, suggestion, chosen, offer, usd, project, ai, offer
   const [thing] = thingsToMake(project).filter((t) => artOf(project, t) === (job === 'drawer' ? 'drawn' : 'painted'));
   const sample = (job === 'drawer' || job === 'illustrator') && thing
     ? `${[thing.name, thing.about].filter((x) => x?.trim()).join(': ')}.${job === 'drawer' ? '' : ` Style: ${project.style}. Only this, with nothing around it and no text.`}` : undefined;
+  const slow = !demo && slowBefore(offer?.took?.[job]);
   const id = `about-${job}`;
   return (
     <li>
@@ -163,6 +166,8 @@ function JobRow({ job, state, suggestion, chosen, offer, usd, project, ai, offer
       {gone && <p className="warn">Not on its service's list, so nothing is known about it</p>}
       {fit?.cannot.map((x) => <p key={x} className="bad" title={x}>{inShort(x)}</p>)}
       {beware.map((x) => <p key={x} className="warn" title={x}>{inShort(x)}</p>)}
+      {slow && <p className="warn">{slow}</p>}
+      {chosen && known && !demo && <ThinkLess choice={chosen} model={offer?.model} onChange={onChoose} />}
       {!alone && !offers.loading && typeof suggestion === 'string' && !chosen && <p className="warn">{suggestion}</p>}
       {other && proposal && (
         <p className="instead">
@@ -237,10 +242,12 @@ export function useWriter(project: Project, ai: AiState): { choice: AiChoice; of
 }
 
 /** One line under the idea. All other models are chosen after the script, when it is clear what is needed. */
-export function WriterChoice({ project, ai, onServices }: { project: Project; ai: AiState; onServices: () => void }) {
+export function WriterChoice({ open, project, ai, onServices }: { open: OpenProject; project: Project; ai: AiState; onServices: () => void }) {
   const openModels = useContext(OpenModels);
   const { choice, offers, settled } = useWriter(project, ai);
   const alone = ai.connections.every((c) => c.builtIn);
+  const offer = offers.offers.text.find((o) => same(choice, { connection: o.connection.id, model: o.model.id }));
+  const slow = settled && slowBefore(offer?.took?.writer);
   return (
     <div className="written-by">
       <p>
@@ -249,6 +256,8 @@ export function WriterChoice({ project, ai, onServices }: { project: Project; ai
           ? <button type="button" className="link" onClick={onServices}>Add an AI service</button>
           : <button type="button" className="link" onClick={() => openModels?.('writer')}>Change</button>}
       </p>
+      {slow && <p className="warn">{slow}.</p>}
+      {settled && !alone && <ThinkLess choice={choice} model={offer?.model} onChange={(to) => setModel(open, 'writer', to)} />}
       {alone && <p className="note">The demo is free, but it always writes the same sample, whatever the idea.</p>}
       <p className="note">Models for everything else are suggested once the script is ready.</p>
     </div>

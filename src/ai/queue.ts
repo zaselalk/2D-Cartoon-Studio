@@ -4,12 +4,13 @@
  */
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { ApiError } from '../api';
+import { ApiError, watchProgress } from '../api';
 import { PART_SLOTS } from '../document/parts';
 import type { Project } from '../document/schema';
 import { placesShowing } from '../document/takes';
 import { newId } from '../document/templates';
 import type { OpenProject } from '../projectStore';
+import { heard, type Live } from './progress';
 import { MOST_AT_ONCE } from './replies';
 import { canShare, choiceForItem, drawTogether, isStillThere, type Item, itemKey, jobOfItem, makeItem } from './work';
 
@@ -34,6 +35,8 @@ export interface QueueState {
   resting: number | null;
   /** Work that was still waiting when the page was closed. Nothing is sent until the user wants it. */
   left: Pick<Job, 'key' | 'item' | 'language'>[];
+  /** Requests whose answers are coming in, with what each is for. */
+  live: { keys: string[]; live: Live }[];
 }
 
 type Lane = 'voice' | 'drawing' | 'painting';
@@ -86,7 +89,7 @@ export class Queue {
 
   constructor(private readonly open: OpenProject, private readonly maker: Maker = makeItem, together?: Together) {
     this.together = together ?? (maker === makeItem ? drawTogether : undefined);
-    this.state = { jobs: [], done: 0, paused: false, blocked: [], resting: null, left: this.readLeft() };
+    this.state = { jobs: [], done: 0, paused: false, blocked: [], resting: null, left: this.readLeft(), live: [] };
   }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -213,8 +216,19 @@ export class Queue {
     if (resting !== this.state.resting) this.set({ resting });
   }
 
+  /** Follows an answer as it comes, for as long as anything it is for is still wanted. */
+  private watch(keys: string[], signal: AbortSignal): void {
+    const since = Date.now();
+    watchProgress(signal, (progress) => {
+      if (this.ended || !this.state.jobs.some((j) => j.state === 'making' && keys.includes(j.key))) return;
+      const before = this.state.live.find((l) => l.keys === keys);
+      this.set({ live: [...this.state.live.filter((l) => l !== before), { keys, live: heard(before?.live, since, progress) }].sort((a, b) => a.live.since - b.live.since) });
+    });
+  }
+
   private async run({ key, item, language }: Job): Promise<void> {
     const mine = this.running.get(key)!;
+    this.watch([key], mine.stop.signal);
     let failure: { reason?: unknown } | undefined;
     try {
       // The words are read now rather than when it was asked for, so changes made since count.
@@ -240,6 +254,7 @@ export class Queue {
     const stop = new AbortController();
     // Taking one out leaves the others to be made.
     for (const { stop: one } of mine) one.signal.addEventListener('abort', () => { if (mine.every((x) => x.stop.signal.aborted)) stop.abort(); });
+    this.watch(mine.map((j) => j.key), stop.signal);
     let again: Item[] = [];
     let failure: { reason?: unknown } | undefined;
     try {
@@ -286,6 +301,10 @@ export class Queue {
 
   private set(change: Partial<QueueState>): void {
     this.state = { ...this.state, ...change };
+    if (change.jobs && this.state.live.length > 0) {
+      const making = new Set(change.jobs.filter((j) => j.state === 'making').map((j) => j.key));
+      this.state.live = this.state.live.filter((l) => l.keys.some((key) => making.has(key)));
+    }
     if (change.jobs || change.left) this.writeLeft();
     this.listeners.forEach((l) => l());
   }

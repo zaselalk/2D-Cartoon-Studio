@@ -7,6 +7,7 @@ import { Icon } from '../Icon';
 import type { OpenProject } from '../projectStore';
 import { chooseModels, demoChoice } from './choices';
 import { needsOf } from './needs';
+import { slowBefore } from './progress';
 import { type Offers, useOffers } from './store';
 import { type Candidate, inDollars, rank, type Stars, starsOf, suggest } from './suggest';
 import type { AiState, ModelInfo } from './types';
@@ -25,6 +26,7 @@ export const JOBS: Record<AiJob, { title: string; about: string; /** Completes "
 /** Opens the models for a job, or all of the cartoon's when no job is named. */
 export const OpenModels = createContext<((job?: AiJob) => void) | null>(null);
 
+/** The same model, whatever else is set about it. */
 export const sameModel = (a: AiChoice | undefined, b: AiChoice) => a?.connection === b.connection && a.model === b.model;
 
 /** The name and service of a choice, as people know them. */
@@ -98,7 +100,7 @@ export function ChooseModel({ open, project, ai, job, onClose, onAll, onServices
           {shown.map((c) => (
             <Row
               key={`${c.offer.connection.id}/${c.offer.model.id}`} name={c.offer.model.name} chosen={sameModel(now, choiceOf(c))} suggested={c === top}
-              facts={[real.length > 1 && `Through ${c.offer.connection.label}`, c.usd === null ? 'price not known' : c.usd === 0 ? 'free' : `${inDollars(c.usd)} ${each}`]}
+              facts={[real.length > 1 && `Through ${c.offer.connection.label}`, c.usd === null ? 'price not known' : c.usd === 0 ? 'free' : `${inDollars(c.usd)} ${each}`, slowBefore(c.offer.took?.[job]).toLowerCase()]}
               rating={starsOf(job, needs, listed, c.offer.model)} warning={c.cannot[0] ?? c.beware[0]} onClick={() => choose(choiceOf(c), c.offer.model)}
             />
           ))}

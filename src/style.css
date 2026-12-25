@@ -126,7 +126,7 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .job-rows .card-actions, .job-rows .try { display: contents; }
 .job-rows .card-actions > button { grid-column: 5; padding-inline: 8px; }
 .job-rows .try > .waits { grid-column: 6; padding-inline: 8px; }
-.job-rows > li > :is(p, ul, .voice-picker), .job-rows .try > :is(p, .note, .quiet, .result) { grid-column: 2 / -1; }
+.job-rows > li > :is(p, ul, .voice-picker, .think-less), .job-rows .try > :is(p, .note, .quiet, .result) { grid-column: 2 / -1; }
 .job-rows .try > .quiet { justify-self: start; }
 .stars { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 28px; padding: 0 6px; background: none; font-variant-numeric: tabular-nums; }
 .stars i, .star { color: var(--accent); font-style: normal; }
@@ -164,7 +164,7 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
   .job-rows .job { grid-column: 1; } .job-rows .stars { grid-column: 2 / 4; grid-row: 1; justify-self: end; }
   .job-rows .model { grid-column: 1; } .job-rows .cost { grid-column: 2 / 4; justify-self: end; }
   .job-rows .card-actions > button { grid-column: 2; } .job-rows .try > .waits { grid-column: 3; }
-  .job-rows > li > :is(p, ul, .voice-picker), .job-rows .try > :is(p, .note, .quiet, .result) { grid-column: 1 / -1; }
+  .job-rows > li > :is(p, ul, .voice-picker, .think-less), .job-rows .try > :is(p, .note, .quiet, .result) { grid-column: 1 / -1; }
 }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .card-actions > .try { display: contents; }
@@ -294,6 +294,12 @@ textarea.grow { field-sizing: content; min-height: 58px; max-height: 150px; }
 .chosen { background: var(--tint); border-color: var(--accent); color: var(--accent); }
 .asking { display: flex; align-items: center; gap: 10px; min-height: 40px; color: var(--soft); }
 .asking span:nth-child(2) { flex: 1; min-width: 0; }
+.live { display: block; color: var(--soft); font-variant-numeric: tabular-nums; }
+.live .slow { display: block; color: var(--accent); }
+.queue-bar .live { flex-basis: 100%; }
+.think-less { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.think-less input { flex: none; width: auto; margin-top: 3px; }
+.think-less small { display: block; color: var(--soft); }
 .spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--edge); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }

@@ -1,5 +1,5 @@
 import type { Findings } from '../../src/ai/replies.ts';
-import type { AiKind, ModelInfo, ProviderInfo, Used, WordTime } from '../../src/ai/types.ts';
+import type { AiKind, ModelInfo, Progress, ProviderInfo, Used, WordTime } from '../../src/ai/types.ts';
 
 export interface Connection {
   id: string;
@@ -14,7 +14,11 @@ export interface TextRequest {
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
   /** A JSON schema the reply must match, for models that can be held to one. */
   schema?: { name: string; schema: Record<string, unknown> };
+  /** How little to think, for models that can be told. Left out, the model decides. */
+  think?: ModelInfo['thinksLess'];
 }
+/** Told now and then while an answer is being written. */
+export type OnProgress = (progress: Progress) => void;
 export interface TextResult { text: string; used: Used }
 
 export interface SpeechRequest {
@@ -51,7 +55,7 @@ export interface ProviderAdapter {
   /** Checks a connection without spending anything. Returns a short confirmation. */
   test(connection: Connection, signal: AbortSignal): Promise<string>;
   listModels(connection: Connection, kind: AiKind, signal: AbortSignal): Promise<ModelInfo[]>;
-  generateText(connection: Connection, request: TextRequest, signal: AbortSignal): Promise<TextResult>;
+  generateText(connection: Connection, request: TextRequest, signal: AbortSignal, onProgress?: OnProgress): Promise<TextResult>;
   /** Answers after searching the web, with the pages it cites. Only for services whose terms let the studio keep what was found. */
   search?(connection: Connection, request: TextRequest, signal: AbortSignal): Promise<Findings & { used: Used }>;
   generateSpeech(connection: Connection, request: SpeechRequest, signal: AbortSignal): Promise<SpeechResult>;

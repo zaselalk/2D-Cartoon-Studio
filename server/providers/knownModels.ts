@@ -7,7 +7,7 @@
  */
 import type { ModelInfo, Rates } from '../../src/ai/types.ts';
 
-type Known = Pick<ModelInfo, 'scores' | 'languages' | 'transparent' | 'paidOnly'> & {
+type Known = Pick<ModelInfo, 'scores' | 'languages' | 'transparent' | 'paidOnly' | 'thinksLess'> & {
   rates: Rates;
   /** Announced price changes, with the day they start. */
   later?: { from: string; rates: Rates };
@@ -23,17 +23,17 @@ const LITE = ['en', 'ar', 'bn', 'cs', 'da', 'de', 'el', 'es', 'fr', 'he', 'hi', 
 const FULL = [...LITE, 'fi', 'sv', 'th'];
 
 const GOOGLE: Record<string, Known> = {
-  'gemini-4-carbon': { rates: perMillion(4, 20), scores: { thinking: 55, svg: 1448 }, paidOnly: true },
-  'gemini-4-neon': { rates: perMillion(3, 15), scores: { thinking: 59, svg: 1389 }, paidOnly: true },
-  'gemini-helium': { rates: perMillion(1.5, 7.5), scores: { thinking: 55 } },
-  'gemini-4-hydrogen': { rates: perMillion(1.5, 7.5), scores: { thinking: 50, svg: 1372 } },
-  'gemini-3.8-flash': { rates: perMillion(0.75, 3.75), later: { from: '2027-01-01', rates: perMillion(1.5, 7.5) }, scores: { svg: 1335 } },
-  'gemini-3.6-flash': { rates: perMillion(0.75, 3.75), later: { from: '2027-01-01', rates: perMillion(1.5, 7.5) } },
+  'gemini-4-carbon': { rates: perMillion(4, 20), scores: { thinking: 55, svg: 1448 }, paidOnly: true, thinksLess: 'low' },
+  'gemini-4-neon': { rates: perMillion(3, 15), scores: { thinking: 59, svg: 1389 }, paidOnly: true, thinksLess: 'low' },
+  'gemini-helium': { rates: perMillion(1.5, 7.5), scores: { thinking: 55 }, thinksLess: 'low' },
+  'gemini-4-hydrogen': { rates: perMillion(1.5, 7.5), scores: { thinking: 50, svg: 1372 }, thinksLess: 'low' },
+  'gemini-3.8-flash': { rates: perMillion(0.75, 3.75), later: { from: '2027-01-01', rates: perMillion(1.5, 7.5) }, scores: { svg: 1335 }, thinksLess: 'low' },
+  'gemini-3.6-flash': { rates: perMillion(0.75, 3.75), later: { from: '2027-01-01', rates: perMillion(1.5, 7.5) }, thinksLess: 'low' },
   'gemini-3.5-flash-lite': { rates: perMillion(0.3, 2.5) },
   'gemini-3.1-flash-lite': { rates: perMillion(0.25, 1.5) },
-  'gemini-3-flash-preview': { rates: perMillion(0.5, 3) },
+  'gemini-3-flash-preview': { rates: perMillion(0.5, 3), thinksLess: 'low' },
   'gemini-2.5-flash-lite': { rates: perMillion(0.1, 0.4) },
-  'gemini-3.1-pro-preview': { rates: perMillion(2, 12), scores: { svg: 1327 }, paidOnly: true },
+  'gemini-3.1-pro-preview': { rates: perMillion(2, 12), scores: { svg: 1327 }, paidOnly: true, thinksLess: 'low' },
 
   'gemini-3.8-flash-tts': { rates: speech(0.5, 9), later: { from: '2027-01-01', rates: speech(1, 18) }, scores: { voice: 1289 }, languages: FULL },
   'gemini-3.8-flash-lite-tts': { rates: speech(0.5, 6), later: { from: '2027-01-01', rates: speech(1, 12) }, languages: LITE },

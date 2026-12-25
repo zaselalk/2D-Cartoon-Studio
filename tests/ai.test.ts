@@ -522,7 +522,7 @@ describe('Google AI Studio', () => {
     };
     answer = (r) => ({ body: pages[r.path] ?? { models: names.map((n) => ({ name: `models/${n}`, displayName: n.toUpperCase() })) } });
     const models = async (kind: string) => (await send('GET', `/ai/connections/${id}/models?kind=${kind}`)).body;
-    expect(await models('text')).toEqual([{ id: 'gemini-helium', name: 'GEMINI-HELIUM', structured: true, rates: { input: 0.0000015, output: 0.0000075 }, scores: { thinking: 55 } }, { id: 'gemma-4-31b-it', name: 'GEMMA-4-31B-IT' }]);
+    expect(await models('text')).toEqual([{ id: 'gemini-helium', name: 'GEMINI-HELIUM', structured: true, rates: { input: 0.0000015, output: 0.0000075 }, scores: { thinking: 55 }, thinksLess: 'low' }, { id: 'gemma-4-31b-it', name: 'GEMMA-4-31B-IT' }]);
     expect((await models('image')).map((m: any) => m.id)).toEqual(['gemini-nano-banana-3', 'gemini-3-pro-image']);
     const [current, older] = await models('speech');
     expect(current.voices).toHaveLength(32);

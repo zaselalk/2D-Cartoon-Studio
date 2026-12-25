@@ -191,7 +191,7 @@ function Idea({ open, project, ai, language, setLanguage, onServices, onFacts, o
           <small>A person, a place, history, how something works. You collect and check facts first, from your notes, the web or both, and the writer keeps to them.</small>
         </span>
       </label>
-      <WriterChoice project={project} ai={ai} onServices={onServices} />
+      <WriterChoice open={open} project={project} ai={ai} onServices={onServices} />
       <Asking open={open} task="script" busy="Writing the script…">
         <footer>
           <button className="primary" disabled={!project.brief.trim() || !settled}>{real ? story.facts?.list.length ? 'Next: check the facts' : 'Next: find the facts' : written ? 'Write a new script' : 'Write the script'}</button>
