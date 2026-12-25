@@ -5,7 +5,7 @@ import { missingItems } from '../src/ai/work';
 import { demoStory } from '../server/providers/demoStory';
 import { describeElement, setLineText, updateElement, updateScene } from '../src/document/edit';
 import { elementsOf, findElement } from '../src/elements';
-import { layoutProject } from '../src/document/layout';
+import { estimateSpeech, layoutProject } from '../src/document/layout';
 import { type ClipOf, type Project, projectSchema } from '../src/document/schema';
 import { applyScene, applyScript, applyStoryboard, describePlace, describeScene, lengthGap, plainScript, scriptSeconds, setScript } from '../src/document/storyboard';
 import {
@@ -102,6 +102,64 @@ describe('storyboard', () => {
       const { camera, elements } = evaluate(p, 0);
       const thing = elements.find((e) => e.kind === 'thing' && e.elementId === item.id) as ThingPose;
       expect(thing.x + thing.width / 2, shape).toBeLessThanOrEqual(camera.x + wideWidth(shape) / 2 + 1);
+    }
+  });
+
+  it('puts what is raised on top of the thing at the same place, however wide that is', () => {
+    const things = [['Throne', 0.95], ['Monkey', 0.4], ['Bird', 0.3]].map(([name, height]) => ({ id: String(name), kind: 'thing' as const, name: String(name), about: 'x', height: Number(height), scenes: [] }));
+    const start = setScript(scripted(storyProject({ ...OPTIONS, shape: 'vertical' })), (s) => ({ ...s, items: things }));
+    const show = (item: string, place: 'left' | 'right', lift: number | null) => ({ item, line: 0, delay: 0, until: null, enter: 'none' as const, exit: 'none' as const, place, facing: null, lift, size: null, front: null, position: null, motion: null });
+    const p = usable(staged(start, ({ scenes: [s] }) => {
+      s.cast = [{ character: 'Pip', place: 'left', facing: 'right', distance: null, lift: null }];
+      s.actions = [{ character: 'Pip', action: 'walkTo', line: 1, delay: 0, seconds: 1, to: 'right', facing: null, distance: null, lift: 0.95 }];
+      s.shows = [show('Monkey', 'right', 0.45), show('Throne', 'right', null), show('Bird', 'left', 1)];
+      s.moves = [];
+    }));
+    const [scene] = p.scenes;
+    const at = (id: string) => scene.placed.find((c) => c.elementId === id)!.x;
+    expect(at('Monkey')).toBe(at('Throne'));
+    // Nothing is under it, so it flies where it was wanted.
+    expect(at('Bird')).toBeLessThan(at('Throne'));
+    expect(scene.clips.find((c) => c.type === 'action')).toMatchObject({ toX: at('Throne'), toY: 475 });
+  });
+
+  it('lets the last one in the picture leave at the end of the line', () => {
+    const people = scripted().story!.script!.characters;
+    const other = people.find((c) => c.name !== 'Pip')!.name;
+    const leaving = (others: StoryboardReply['scenes'][number]['cast']) => {
+      const monologue = setScript(scripted(), (x) => { const me = x.characters.find((c) => c.name === 'Pip')!.id; return { ...x, scenes: x.scenes.map((y) => ({ ...y, lines: y.lines.map((l) => ({ ...l, elementId: me })) })) }; });
+      const p = usable(staged(monologue, ({ scenes: [s] }) => {
+        s.cast = [{ character: 'Pip', place: 'center', facing: 'right', distance: null, lift: null }, ...others];
+        s.actions = [{ character: 'Pip', action: 'walkTo', line: 1, delay: 0.1, seconds: 1, to: 'off right', facing: null, distance: null, lift: null }];
+      }));
+      const [scene] = p.scenes;
+      const walk = scene.clips.find((c): c is ClipOf<'action'> => c.type === 'action')!;
+      const line = scene.clips.find((c): c is ClipOf<'dialogue'> => c.type === 'dialogue')!;
+      return { at: walk.start.at, over: walk.start.at + walk.duration, said: estimateSpeech(line.versions.en!.text) };
+    };
+    const alone = leaving([]);
+    expect(alone.at).toBeGreaterThan(0.1);
+    expect(alone.over).toBeCloseTo(alone.said, 1);
+    // With somebody else still there to look at, the director's timing stays.
+    expect(leaving([{ character: other, place: 'left', facing: 'right', distance: null, lift: null }]).at).toBe(0.1);
+  });
+
+  it('leaves room in a wide shot for what stands beside somebody', () => {
+    const item = { id: 'throne', kind: 'thing' as const, name: 'Throne', about: 'Gold', height: 0.95, scenes: [] };
+    const start = setScript(scripted(storyProject({ ...OPTIONS, shape: 'vertical' })), (s) => ({ ...s, items: [item] }));
+    for (const place of ['left', 'far left'] as const) {
+      const p = usable(staged(start, ({ scenes: [s] }) => {
+        s.cast = [{ character: 'Pip', place, facing: 'right', distance: null, lift: null }];
+        s.actions = [];
+        s.shows = [{ item: 'Throne', line: 0, delay: 0, until: null, enter: 'none', exit: 'none', place: 'right', facing: null, lift: null, size: null, front: null, position: null, motion: null }];
+        s.moves = [];
+      }));
+      const { camera, elements, characters } = evaluate(p, 0);
+      const [left, right] = [camera.x - wideWidth('vertical') / 2, camera.x + wideWidth('vertical') / 2];
+      const throne = elements.find((e) => e.kind === 'thing') as ThingPose;
+      expect(throne.x - characters[0].x).toBeGreaterThan(110);
+      expect(throne.x + throne.width / 2).toBeLessThanOrEqual(right + 1);
+      expect(characters[0].x - 100).toBeGreaterThanOrEqual(left);
     }
   });
 

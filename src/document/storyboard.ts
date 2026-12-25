@@ -281,9 +281,21 @@ function inView(shape: Project['shape'], people: Placed[], held?: number): [numb
   return [Math.max(middle, closer) - half, Math.min(middle, closer) + half];
 }
 
+/** As close to the middle as a wide shot can look with everybody whole in it, if it can. */
+function middleWith(shape: Project['shape'], people: Placed[]): number | undefined {
+  const xs = people.map((c) => c.x);
+  const room = wideWidth(shape) / 2 - CLOSEST;
+  const [least, most] = [Math.max(...xs) - room, Math.min(...xs) + room];
+  return least > most ? undefined : Math.round(clamp(MIDDLE, least, most));
+}
+
+/** Where the thing is that something so high up at a place sits or stands on, if there is one. */
+type Under = (at: Place, y: number) => number | undefined;
+
 /** Where things, pictures and words are in a scene, and the clips that bring them in, move them and take them away. */
-function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find: (name: string) => Element | undefined, [from, to]: [number, number], place: PlaceElement | undefined): { placed: Placed[]; clips: Clip[]; changed: Element[] } {
+function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find: (name: string) => Element | undefined, [from, to]: [number, number], place: PlaceElement | undefined): { placed: Placed[]; clips: Clip[]; changed: Element[]; under: Under } {
   const placed: Placed[] = [];
+  const asked = new Map<string, Place>();
   const clips: Clip[] = [];
   const changed = new Map<string, Element>();
   /** Something wide has to wait further out to be out of view, and stand further in to be seen whole. */
@@ -303,6 +315,7 @@ function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find
     }
     const scale = round(clamp(size ?? 1, 0.05, Math.max(1, TALLEST / e.height)));
     const y = Math.round(clamp(lift ?? 0, 0, 3) * PERSON);
+    asked.set(e.id, place ?? 'center');
     placed.push({
       elementId: e.id, x: spot(e, place ?? 'center', scale), facing: facing ?? 'right', ...(y ? { y } : {}), ...(scale === 1 ? {} : { scale }), ...(front ? { layer: 'front' as const } : {}),
     });
@@ -332,7 +345,10 @@ function stageItems(p: Project, lines: Lines, shows: Show[], moves: Move[], find
       ...(goal === null ? {} : { toX: spot(e, goal, toScale ?? piece?.scale ?? placed.find((c) => c.elementId === e.id)?.scale ?? 1) }), ...(lift === null ? {} : { toY: Math.round(clamp(lift, 0, 3) * PERSON) }), ...(toScale === undefined ? {} : { toScale }),
     });
   }
-  return { placed, clips, changed: [...changed.values()] };
+  const under: Under = (at, y) => placed.filter((c) => asked.get(c.elementId) === at && (c.y ?? 0) < y).sort((a, b) => (a.y ?? 0) - (b.y ?? 0))[0]?.x;
+  // Each thing was moved by its own width to be seen whole, which must not pull apart what sits on something from what is under it.
+  const settled = placed.map((c) => ({ ...c, x: (c.y && under(asked.get(c.elementId)!, c.y)) || c.x }));
+  return { placed: settled, clips, changed: [...changed.values()], under };
 }
 
 const DEPTHS = { far: 0.7, behind: 0.25, near: -0.35 };
@@ -417,10 +433,16 @@ function stageScene(
   }
   const present = (id: string | undefined): id is string => cast.some((c) => c.elementId === id);
   const usesWings = reply.cast.some((c) => isOff(c.place)) || reply.actions.some((a) => a.action === 'walkTo' && isOff(a.to));
-  /** With someone waiting out of view, a shot of everyone would swing over to look for them. */
-  const wide = usesWings ? { x: MIDDLE } : {};
-  const people = spreadOut(p.shape, cast);
-  const items = stageItems(p, lines, reply.shows, reply.moves, itemOf, inView(p.shape, people, wide.x), place);
+  const spread = spreadOut(p.shape, cast);
+  const beside = reply.shows.some((s) => s.place !== null && !isOff(s.place) && itemOf(s.item)?.kind === 'thing');
+  /** With someone waiting out of view, a shot of everyone would swing over to look for them, and it would not leave room for what stands beside them. */
+  const held = usesWings ? MIDDLE : beside ? middleWith(p.shape, spread) : undefined;
+  const wide = held === undefined ? {} : { x: held };
+  const items = stageItems(p, lines, reply.shows, reply.moves, itemOf, inView(p.shape, spread, wide.x), place);
+  const people = spread.map((c) => {
+    const at = c.y ? reply.cast.find((x) => idOf(x.character) === c.elementId)?.place : undefined;
+    return { ...c, x: (at && items.under(at, c.y!)) ?? c.x };
+  });
 
   const clips: Clip[] = [];
   clips.push({ id: newId(), type: 'camera', shot: 'wide', ...wide, start: { at: 0 }, duration: 1.5, ease: 0 });
@@ -456,23 +478,28 @@ function stageScene(
     }
   });
 
-  const standing = new Map(cast.map((c) => [c.elementId, { x: c.x, y: c.y ?? 0, depth: c.depth ?? 0 }]));
+  const standing = new Map(people.map((c) => [c.elementId, { x: c.x, y: c.y ?? 0, depth: c.depth ?? 0 }]));
   for (const { character, action, line, delay, seconds, to, facing, distance, lift } of reply.actions) {
     const characterId = idOf(character);
     if (!present(characterId) || (action === 'walkTo' && !to && !distance && lift === null) || (action === 'turn' && !facing)) continue;
     let duration = clamp(seconds, 0.4, 12);
+    let wait = delay;
     let goal: { toX?: number; toY?: number; toDepth?: number } = {};
     if (action === 'walkTo') {
       const from = standing.get(characterId)!;
-      const there = { x: to ? placeToX(p.shape, to) : from.x, y: lift === null ? from.y : heightOf(lift), depth: distance ? PEOPLE_AT[distance] : from.depth };
+      const y = lift === null ? from.y : heightOf(lift);
+      const there = { x: to ? (y ? items.under(to, y) : undefined) ?? placeToX(p.shape, to) : from.x, y, depth: distance ? PEOPLE_AT[distance] : from.depth };
       const away = there.depth === from.depth ? 0 : (there.depth - from.depth) * DEPTH_LENGTH;
       // Stairs take longer.
       duration = Math.max(duration, (Math.hypot(there.x - from.x, away) + Math.abs(there.y - from.y)) / UNITS_PER_SECOND);
       standing.set(characterId, there);
+      const said = lines[Math.round(line) - 1];
+      // The last one to leave would leave an empty picture behind for the rest of the line.
+      if (said && isOff(to) && ![...standing].some(([id, at]) => id !== characterId && Math.abs(at.x - MIDDLE) < OFF_STAGE[p.shape])) wait = Math.max(delay, estimateSpeech(said.text) - duration);
       goal = { ...(to ? { toX: there.x } : {}), ...(there.y === from.y ? {} : { toY: there.y }), ...(away ? { toDepth: there.depth } : {}) };
     }
     clips.push({
-      id: newId(), type: 'action', elementId: characterId, action, start: startWith(lines, line, delay), duration: round(duration),
+      id: newId(), type: 'action', elementId: characterId, action, start: startWith(lines, line, wait), duration: round(duration),
       ...goal, ...(action === 'turn' ? { facing: facing! } : {}),
     });
   }

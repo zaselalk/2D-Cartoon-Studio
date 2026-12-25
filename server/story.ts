@@ -174,7 +174,7 @@ Items:
 - "shows" says when each item is in view. Every item must be shown at least once, in a scene it belongs in, and in every line that talks about it.
 - Bring an item in with the line that first speaks of it, and take it away when it is no longer needed. Something that belongs to the scene is there from line 0 with "none".
 - A picture hides the whole scene, so nobody seen speaking should be hidden for long. In a scene that only the narrator speaks in, pictures can follow each other.
-- Things stand beside people, not behind their faces. "lift" and "size" are 0 and 1 unless there is a reason, such as something that flies.
+- Things stand beside people, not behind their faces. "lift" and "size" are 0 and 1 unless there is a reason, such as something that flies. What sits or lies on another thing goes to the same "place", with the height of that seat or top as its "lift" and "front" true.
 - ${room(shape)}
 - Only one or two words on screen at the same time, never two in the same position.
 - "moves" is for a thing that travels, such as a car driving past: start it "off left" and move it to "off right". It is also for pieces of the place, by their name, such as a cloud that drifts slowly or a cart that passes behind the people.
