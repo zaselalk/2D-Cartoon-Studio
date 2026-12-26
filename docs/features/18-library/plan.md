@@ -36,4 +36,4 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- Git ignores the library, so it has to be backed up by hand ([R1](../../roadmap.md#r1-keep-the-code-safe), [R11](../../roadmap.md#r11-move-and-restore-cartoons)).
+- Git ignores the library, so it has to be backed up by hand ([R1](../../requirements.md#r1-keep-the-code-safe), [R11](../../requirements.md#r11-move-and-restore-cartoons)).

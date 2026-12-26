@@ -36,5 +36,5 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- Nothing stops costs from adding up ([R13](../../roadmap.md#r13-a-spending-limit)).
+- Nothing stops costs from adding up ([R13](../../requirements.md#r13-a-spending-limit)).
 - The number of searches a model makes is not part of the estimate.

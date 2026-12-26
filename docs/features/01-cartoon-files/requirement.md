@@ -26,6 +26,6 @@ A cartoon is always saved, and nobody loses work through a crash, a mistake or a
 
 ## Not included
 
-- Restoring a backup or emptying the trash from the page ([R11](../../roadmap.md#r11-move-and-restore-cartoons))
-- Moving a cartoon to another computer as one file ([R11](../../roadmap.md#r11-move-and-restore-cartoons))
+- Restoring a backup or emptying the trash from the page ([R11](../../requirements.md#r11-move-and-restore-cartoons))
+- Moving a cartoon to another computer as one file ([R11](../../requirements.md#r11-move-and-restore-cartoons))
 - Working on one cartoon together

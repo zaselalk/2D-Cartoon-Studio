@@ -7,11 +7,11 @@
 | Question | Document |
 | --- | --- |
 | Why does the studio exist, and what will it never be? | [Vision](docs/vision.md) |
-| What does it do now, and what is still to come? | [Requirements](docs/requirements.md) |
-| What comes next, and in which order? | [Roadmap](docs/roadmap.md) |
+| What does it do now, what is still to come, why, and in which order? | [Requirements](docs/requirements.md) |
+| What do we tell people about what comes next? | [Roadmap](docs/roadmap.md) |
 | Which rules must the code follow? | [Tech stack](docs/tech-stack.md#rules-for-every-spec) |
 | How does one feature work, and how is it checked? | Its folder in [docs/features/](docs/features/) |
-| How do the parts fit together? | [Architecture](docs/architecture.md), partly out of date until [R2](docs/roadmap.md#r2-bring-the-documents-up-to-date) is done |
+| How do the parts fit together? | [Architecture](docs/architecture.md), partly out of date until [R2](docs/requirements.md#r2-bring-the-documents-up-to-date) is done |
 
 If a document and the code disagree, the code shows what happens today. Say so, and correct the document as part of the work, or ask if the code may be what is wrong.
 
@@ -19,23 +19,23 @@ If a document and the code disagree, the code shows what happens today. Say so, 
 
 | The work | What to do |
 | --- | --- |
-| A new feature, or an item on the roadmap | Write a spec, as below |
+| A new feature, or a planned item (R1, R2 and so on) | Write a spec, as below |
 | Anything that changes the project format, what is sent to AI services, or what the user pays for | Always write a spec, or change the one of that feature |
 | Other changes to how a finished feature behaves | Change its requirement, plan and validation in the same commit as the code |
 | A small fix that brings the code back to its requirement | No spec. Add a test that fails without the fix |
-| An idea that is not on the roadmap | Suggest it first. The user decides whether it gets a number |
+| An idea that is not in the requirements | Suggest it first. The user decides whether it gets a number |
 
 ## Building a feature
 
-1. **Read** the roadmap item, the vision and the folders of the features it touches. Check that it is not waiting for another item.
-2. **Write the spec** in `docs/features/<next number>-<short-name>/`, as three files. In `requirement.md`, set the status to `⬜ To be implemented` and name the roadmap item.
+1. **Read** the item in the requirements, the vision and the folders of the features it touches. Check that it is not waiting for another item.
+2. **Write the spec** in `docs/features/<next number>-<short-name>/`, as three files. In `requirement.md`, set the status to `⬜ To be implemented` and name the item it comes from.
 3. **Stop and ask the user to agree** to the spec. Write no code for the feature before that. Put anything that has to be decided first in the plan, with your recommendation.
 4. **Build** in small steps. Every requirement gets a test, or a check by hand if a test is not possible.
 5. **Check** the work, as below.
 6. **Finish** the documents:
    - Fill in `validation.md`, and set the status to `✅ Implemented`.
    - In the requirements, move the item from To be implemented to Implemented, with its new IDs, and correct the totals at the top.
-   - In the roadmap, take the item out of its milestone and add it to Done.
+   - In the roadmap, take the item off the plans, and add it to What works today if people will notice it. It is written for people who use the studio, so leave out how things are built.
    - Correct the architecture and the user guide where they changed.
 
 ## The three files

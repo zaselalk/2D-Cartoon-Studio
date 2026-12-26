@@ -33,5 +33,5 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- Caption times are close, but not exact to the word ([R9](../../roadmap.md#r9-captions-that-follow-each-word)).
-- Many cartoons have voices only ([R8](../../roadmap.md#r8-music-and-sound-effects)).
+- Caption times are close, but not exact to the word ([R9](../../requirements.md#r9-captions-that-follow-each-word)).
+- Many cartoons have voices only ([R8](../../requirements.md#r8-music-and-sound-effects)).

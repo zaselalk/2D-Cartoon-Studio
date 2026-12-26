@@ -39,5 +39,5 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- An unfinished redesign of the editor waits for a decision ([R5](../../roadmap.md#r5-decide-on-the-editor-redesign)).
-- The screens have no automatic tests ([R4](../../roadmap.md#r4-test-drawing-and-export) covers only drawing and export).
+- An unfinished redesign of the editor waits for a decision ([R5](../../requirements.md#r5-decide-on-the-editor-redesign)).
+- The screens have no automatic tests ([R4](../../requirements.md#r4-test-drawing-and-export) covers only drawing and export).

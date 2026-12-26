@@ -37,6 +37,6 @@ How this was built. It was written afterwards, from the code and its history.
 ## Known limits
 
 - Rhubarb recognises words only in English. Other languages go by sounds alone.
-- The download is only for Windows ([R14](../../roadmap.md#r14-lip-sync-on-mac-and-linux)).
-- Word times arrive from some services but are not used yet ([R9](../../roadmap.md#r9-captions-that-follow-each-word)).
+- The download is only for Windows ([R14](../../requirements.md#r14-lip-sync-on-mac-and-linux)).
+- Word times arrive from some services but are not used yet ([R9](../../requirements.md#r9-captions-that-follow-each-word)).
 - The lip-sync tests are skipped where Rhubarb is not set up.

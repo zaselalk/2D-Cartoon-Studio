@@ -26,6 +26,6 @@ The user gets a video that is ready to upload, and can trust that it is right.
 ## Not included
 
 - Other video formats
-- Subtitle files ([R9](../../roadmap.md#r9-captions-that-follow-each-word))
-- All languages at once ([R12](../../roadmap.md#r12-export-all-languages-at-once))
+- Subtitle files ([R9](../../requirements.md#r9-captions-that-follow-each-word))
+- All languages at once ([R12](../../requirements.md#r12-export-all-languages-at-once))
 - Uploading

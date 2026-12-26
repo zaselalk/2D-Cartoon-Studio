@@ -24,5 +24,5 @@ The user knows what something will cost, and what everything has cost.
 
 ## Not included
 
-- A spending limit ([R13](../../roadmap.md#r13-a-spending-limit))
+- A spending limit ([R13](../../requirements.md#r13-a-spending-limit))
 - Replacing the bill of the service, which always counts

@@ -34,6 +34,6 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- No automatic test runs an export ([R4](../../roadmap.md#r4-test-drawing-and-export)). It is the largest gap in validation.
+- No automatic test runs an export ([R4](../../requirements.md#r4-test-drawing-and-export)). It is the largest gap in validation.
 - The browser needs H.264 and AAC encoders.
-- Long silences and hidden people are not noticed ([R16](../../roadmap.md#r16-no-silences-and-nobody-hidden)).
+- Long silences and hidden people are not noticed ([R16](../../requirements.md#r16-no-silences-and-nobody-hidden)).

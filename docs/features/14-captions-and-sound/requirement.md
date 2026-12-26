@@ -24,5 +24,5 @@ A cartoon can be followed without sound, and sounds even when it is on.
 
 ## Not included
 
-- Captions that follow each word, and subtitle files ([R9](../../roadmap.md#r9-captions-that-follow-each-word))
-- Making or suggesting music and sound effects ([R8](../../roadmap.md#r8-music-and-sound-effects))
+- Captions that follow each word, and subtitle files ([R9](../../requirements.md#r9-captions-that-follow-each-word))
+- Making or suggesting music and sound effects ([R8](../../requirements.md#r8-music-and-sound-effects))

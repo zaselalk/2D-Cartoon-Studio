@@ -23,5 +23,5 @@ One cartoon can be published in several languages without being made again.
 
 ## Not included
 
-- Exporting all languages at once ([R12](../../roadmap.md#r12-export-all-languages-at-once))
+- Exporting all languages at once ([R12](../../requirements.md#r12-export-all-languages-at-once))
 - The studio’s own screens in other languages

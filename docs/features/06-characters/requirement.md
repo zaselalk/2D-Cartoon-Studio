@@ -25,6 +25,6 @@ Characters act, feel and look like someone, without being animated by hand.
 
 ## Not included
 
-- Sitting, holding and touching things ([R6](../../roadmap.md#r6-characters-that-sit-and-hold-things))
-- Running, kneeling, sleeping and more faces ([R17](../../roadmap.md#r17-more-ways-to-move-and-to-feel))
-- Characters that are not people ([R7](../../roadmap.md#r7-characters-that-are-not-people))
+- Sitting, holding and touching things ([R6](../../requirements.md#r6-characters-that-sit-and-hold-things))
+- Running, kneeling, sleeping and more faces ([R17](../../requirements.md#r17-more-ways-to-move-and-to-feel))
+- Characters that are not people ([R7](../../requirements.md#r7-characters-that-are-not-people))

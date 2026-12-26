@@ -36,5 +36,5 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- Drawing itself has no automatic test ([R4](../../roadmap.md#r4-test-drawing-and-export)).
-- Light is part of the painting and cannot change ([R18](../../roadmap.md#r18-light-weather-and-things-that-switch-on)).
+- Drawing itself has no automatic test ([R4](../../requirements.md#r4-test-drawing-and-export)).
+- Light is part of the painting and cannot change ([R18](../../requirements.md#r18-light-weather-and-things-that-switch-on)).

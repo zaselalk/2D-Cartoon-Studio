@@ -24,5 +24,5 @@ Backgrounds, things and pictures are painted by AI and still look as if they bel
 
 ## Not included
 
-- Light and weather that change ([R18](../../roadmap.md#r18-light-weather-and-things-that-switch-on))
-- Backgrounds in the same simple style as the characters ([R20](../../roadmap.md#r20-people-and-places-in-one-style))
+- Light and weather that change ([R18](../../requirements.md#r18-light-weather-and-things-that-switch-on))
+- Backgrounds in the same simple style as the characters ([R20](../../requirements.md#r20-people-and-places-in-one-style))

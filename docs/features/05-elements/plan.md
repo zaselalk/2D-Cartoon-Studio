@@ -37,4 +37,4 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- A thing moves as one stiff picture, so animals cannot act ([R7](../../roadmap.md#r7-characters-that-are-not-people)).
+- A thing moves as one stiff picture, so animals cannot act ([R7](../../requirements.md#r7-characters-that-are-not-people)).

@@ -37,5 +37,5 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- Six faces and nine actions make characters look alike ([R17](../../roadmap.md#r17-more-ways-to-move-and-to-feel)).
-- Two characters can come out of a script in the same clothes ([R16](../../roadmap.md#r16-no-silences-and-nobody-hidden)).
+- Six faces and nine actions make characters look alike ([R17](../../requirements.md#r17-more-ways-to-move-and-to-feel)).
+- Two characters can come out of a script in the same clothes ([R16](../../requirements.md#r16-no-silences-and-nobody-hidden)).

@@ -38,5 +38,5 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- The Director answers line by line, so nothing happens without words ([R19](../../roadmap.md#r19-direct-in-shots-not-only-in-lines)).
+- The Director answers line by line, so nothing happens without words ([R19](../../requirements.md#r19-direct-in-shots-not-only-in-lines)).
 - How good a script is cannot be tested automatically.

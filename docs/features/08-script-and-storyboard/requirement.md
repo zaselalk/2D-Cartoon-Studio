@@ -26,5 +26,5 @@ An idea becomes a staged cartoon in steps, and the user approves each one.
 
 ## Not included
 
-- Shots without words ([R19](../../roadmap.md#r19-direct-in-shots-not-only-in-lines))
+- Shots without words ([R19](../../requirements.md#r19-direct-in-shots-not-only-in-lines))
 - Several versions of a script side by side

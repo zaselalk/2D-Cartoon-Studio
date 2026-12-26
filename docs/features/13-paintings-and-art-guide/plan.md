@@ -38,5 +38,5 @@ How this was built. It was written afterwards, from the code and its history.
 
 ## Known limits
 
-- Detailed paintings and simple characters can look like two cartoons ([R20](../../roadmap.md#r20-people-and-places-in-one-style)).
+- Detailed paintings and simple characters can look like two cartoons ([R20](../../requirements.md#r20-people-and-places-in-one-style)).
 - Whether art fits together can only be judged by eye.

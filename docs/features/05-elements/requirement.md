@@ -26,4 +26,4 @@ A cartoon can show more than people: things, pictures, words, places and a narra
 ## Not included
 
 - Things with moving parts, such as turning wheels
-- Things with a second state, such as on and off ([R18](../../roadmap.md#r18-light-weather-and-things-that-switch-on))
+- Things with a second state, such as on and off ([R18](../../requirements.md#r18-light-weather-and-things-that-switch-on))

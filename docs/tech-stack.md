@@ -87,12 +87,20 @@ On 26 December 2026 the type check passed, and so did all 415 tests in 24 files.
 
 **Not covered by automatic tests:** drawing on the canvas, playback, export and the screens. The check after each export and the sync test on the home page help, but someone has to run them.
 
+## Regular upkeep
+
+| What | When |
+| --- | --- |
+| Google's models and prices in [knownModels.ts](../server/providers/knownModels.ts), last checked on 24 December 2026 | Monthly, and when Google announces a change |
+| Dependencies | Monthly, with the type check, the tests and one checked export |
+| [Requirements](requirements.md) and [roadmap](roadmap.md) | When a spec is finished, or an idea is accepted |
+
 ## Known limits
 
 | Limit | Effect |
 | --- | --- |
 | No production server | The studio runs only from its source folder |
-| No automatic checks on commits, and no remote repository | A broken change is noticed only if someone runs the tests, and the code is on one computer |
+| No automatic checks on commits | A broken change is noticed only if someone runs the tests |
 | The lip-sync download is for Windows only | On other systems it has to be set up by hand |
 | Rhubarb recognises words only in English | Other languages go by sounds alone |
 | Export needs H.264 and AAC in the browser | Some browsers and systems cannot export |
@@ -103,6 +111,6 @@ On 26 December 2026 the type check passed, and so did all 415 tests in 24 files.
 
 | Question | Needed for |
 | --- | --- |
-| How to run without the dev server: a small Node server, or a desktop app | [R10](roadmap.md#r10-start-without-the-source-code) |
-| How to test drawing and export in a real browser | [R4](roadmap.md#r4-test-drawing-and-export) |
-| Where the remote repository and the automatic checks live | [R1](roadmap.md#r1-keep-the-code-safe) and [R3](roadmap.md#r3-check-every-change-automatically) |
+| How to run without the dev server: a small Node server, or a desktop app | [R10](requirements.md#r10-start-without-the-source-code) |
+| How to test drawing and export in a real browser | [R4](requirements.md#r4-test-drawing-and-export) |
+| Where the automatic checks run | [R3](requirements.md#r3-check-every-change-automatically) |
