@@ -6,7 +6,7 @@ Written before building, and corrected afterwards where something turned out dif
 
 ## How it works
 
-1. GitHub Actions starts one job on Windows for every push.
+1. GitHub Actions starts one job on Windows for every push to a branch, and for every pull request from a copy of the repository. A pull request from a branch here was already checked when it was pushed. For version tags, [releases](../20-releases/plan.md) call the same job.
 2. The job gets the code, sets up Node 24 and installs the exact versions in `package-lock.json`.
 3. It takes Rhubarb from the cache, or runs `npm run setup:lipsync`, which refuses any file but the expected one.
 4. It runs `npm run build`, which includes the type check, and then `npm test`. The tests run even if the build failed, so that one push shows every problem.
@@ -27,16 +27,9 @@ Written before building, and corrected afterwards where something turned out dif
 
 ## Cost
 
-The repository is private, so runs are paid from an amount that GitHub includes in the free plan. When it becomes public, they are free. From [GitHub's pages](https://docs.github.com/en/billing/concepts/product-billing/github-actions), read on 26 December 2026:
+None. GitHub runs the checks of public repositories for free, on its ordinary computers. From [GitHub's pages](https://docs.github.com/en/billing/concepts/product-billing/github-actions), read on 26 December 2026.
 
-| | |
-| --- | --- |
-| Included each month | $12 |
-| Windows, per minute | $0.010, so about 1,200 minutes a month |
-| When it is used up, without a payment method | GitHub stops running the checks |
-| When it is used up, with a payment method | Further use may be charged, within the budgets set there |
-
-A run takes a little over a minute, as measured in four full runs on 26 December 2026. Even if each counts as two minutes, that is about 600 runs a month.
+If the repository became private again, runs would be paid from the $12 a month that the free plan includes. A run takes a little over a minute and Windows costs $0.010 a minute, so that is about 600 runs even if each counts as two minutes.
 
 ## Where it is
 
@@ -53,6 +46,6 @@ The project format, what is sent to AI services and what the user pays for AI di
 ## Known limits
 
 - GitHub's computers are slower than most. A test that takes over a second here may need a longer limit there.
-- Whether the GitHub account can be charged after the included amount has to be checked in its settings.
+- Someone who sends a change for the first time waits until the maintainer allows the check to run. This is GitHub’s setting for public repositories.
 - It cannot see whether a picture or a video is right.
 - If GitHub or the Rhubarb download is not reachable, a check can fail although the change is fine.

@@ -8,7 +8,7 @@ Everything the studio does and everything it is going to do, in one list.
 | Mark | Meaning | Requirements |
 | --- | --- | --- |
 | ✅ | **Implemented.** It is in the code | 146, in 19 features |
-| ⬜ | **To be implemented.** It is planned | 68, in 20 items. Three more, in R1 and R21, are done |
+| ⬜ | **To be implemented.** It is planned | 69, in 21 items. Five more, in R1 and R21, are done |
 
 Implemented does not always mean tested. Of the 146, 120 have at least one automatic test, and 26 can only be checked by hand so far. The **Checked by** column says which. A test may cover only part of a requirement, and none of them looks at the screen or runs an export.
 
@@ -269,7 +269,7 @@ Implemented does not always mean tested. Of the 146, 120 have at least one autom
 
 | | ID | Requirement | Checked by |
 | :-: | --- | --- | --- |
-| ✅ | F19.1 | Every push to GitHub, on any branch, runs the type check, the build and all tests on Windows. | Hand |
+| ✅ | F19.1 | Every push to GitHub, on any branch, and every pull request from someone else’s copy runs the type check, the build and all tests on Windows. | Hand |
 | ✅ | F19.2 | GitHub shows beside the commit whether it passed, and a failure names the step and the test. | Hand |
 | ✅ | F19.3 | The lip-sync tests run too. If Rhubarb cannot be set up, the check fails instead of skipping them. | Hand |
 | ✅ | F19.4 | The checks need no key, send nothing to an AI service, and can only read the repository. | Hand |
@@ -291,7 +291,7 @@ Specs are only useful if the documents are right and a broken change is noticed.
 
 #### R1 Keep the code safe
 
-**Why:** Losing one computer must not mean losing the studio, or anyone’s cartoons. The code is in a private repository on GitHub since 26 December 2026. The `editor-redesign` branch is not pushed yet, and the cartoons have no backup.
+**Why:** Losing one computer must not mean losing the studio, or anyone’s cartoons. The code is on GitHub since 26 December 2026, and public since the same day. The `editor-redesign` branch is not pushed yet, and the cartoons have no backup.
 
 | | ID | Requirement |
 | :-: | --- | --- |
@@ -463,6 +463,19 @@ This milestone closes that gap in what the studio can show. AI still fills in fo
 
 The studio becomes open source under the [MIT licence](../LICENSE).
 
+#### R22 Release numbered versions
+
+**Why:** The repository is public, but there is no version to point at. People get whatever is on `main` that day, and cannot see what is new or how to update without losing cartoons.
+
+**Spec:** [F20 Releases](features/20-releases/requirement.md). It is built, and waiting for its first try on GitHub.
+
+| | ID | Requirement |
+| :-: | --- | --- |
+| ⬜ | R22.1 | A version tag makes a draft release with its notes, and a person publishes it. |
+| ⬜ | R22.2 | There is a draft only if the code passed all checks, and the tag, the version and the notes fit together. The maintainer can check this before pushing anything. |
+| ⬜ | R22.3 | The notes say what is new, what does not work yet, what is needed, and how to update without losing cartoons. |
+| ⬜ | R22.4 | A released version is never made twice or changed. |
+
 #### R10 Start without the source code
 
 **Why:** The studio runs only through the Vite dev server, so a user needs the source code and the tools for changing it.
@@ -487,16 +500,17 @@ The studio becomes open source under the [MIT licence](../LICENSE).
 
 | | ID | Requirement |
 | :-: | --- | --- |
-| ⬜ | R21.1 | R10 and R14 are done. |
 | ⬜ | R21.2 | The readme takes a newcomer on Windows, Mac or Linux from download to a first exported video without a key, in 15 minutes. Someone has followed it on each of the three. |
 | ⬜ | R21.3 | The automatic checks run on all three. |
 | ✅ | R21.4 | A contributor guide says how to set up, test and suggest a change, how specs work, and where to add a service, an element or an action. |
-| ⬜ | R21.5 | There is a code of conduct, a private way to report security problems, and forms for faults and ideas. |
+| ✅ | R21.5 | There is a code of conduct, a private way to report security problems, and forms for faults and ideas. |
 | ⬜ | R21.6 | The licences of everything the studio uses or downloads are listed, and allow it. |
-| ⬜ | R21.7 | The whole Git history has been checked for keys and private data, and what becomes public is agreed, including the email address in the commits. |
+| ✅ | R21.7 | The whole Git history has been checked for keys and private data, and what becomes public is agreed, including the email address in the commits. |
 | ⬜ | R21.8 | The repository is public, with a first numbered release and notes on what works and what does not. |
 
-The [contributor guide](../CONTRIBUTING.md), the [code of conduct](../CODE_OF_CONDUCT.md), the [security page](../SECURITY.md) and the forms are written. R21.5 is done once private reports are turned on at GitHub, which is only possible when the repository is public.
+The [contributor guide](../CONTRIBUTING.md), the [code of conduct](../CODE_OF_CONDUCT.md), the [security page](../SECURITY.md) and the forms are written, and private reports are turned on at GitHub. The history was searched on 26 December 2026: it holds no keys or private files, and the email address in the commits may be public. For R21.8, the repository is public since that day. The first release is still missing.
+
+**Changed on 26 December 2026:** R21.1 said that R10 and R14 had to be done first. It was dropped, because the studio is public as a very early version. Both are still planned, and come later. Its number is not used again.
 
 **Not included:** a website, and packages for app stores.
 

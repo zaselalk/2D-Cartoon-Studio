@@ -1,7 +1,12 @@
-# Checks every push. What it has to do is in docs/features/19-automatic-checks/.
+# Checks every push, and what other people suggest. What it has to do is in docs/features/19-automatic-checks/.
 name: Checks
 
-on: push
+on:
+  # Not on tags: release.yml calls these checks for them, and two runs for one tag would stop each other.
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -14,6 +19,8 @@ concurrency:
 jobs:
   checks:
     name: Types, build and tests
+    # A pull request from a branch of this repository was already checked when it was pushed.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:

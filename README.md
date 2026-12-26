@@ -106,6 +106,7 @@ AI keys are stored as plain text. They are kept away from the cartoons, so shari
 | `npm run typecheck` | Checks the types |
 | `npm run build` | Checks the types and builds the page into `dist/` |
 | `npm run setup:lipsync` | Downloads Rhubarb Lip Sync for Windows |
+| `npm run release:check` | Says whether this version can be [released](docs/releases/README.md) |
 
 `npm run build` makes only the page. The server that saves cartoons and talks to AI is part of `npm run dev`, so the files in `dist/` do not work by themselves.
 
@@ -126,6 +127,7 @@ AI keys are stored as plain text. They are kept away from the cartoons, so shari
 - [Vision](docs/vision.md): what the studio is for, and what it will not become
 - [Tech stack](docs/tech-stack.md): what it is built with, and why
 - [Roadmap](docs/roadmap.md): what is done, and what comes next
+- [Releases](https://github.com/zaselalk/2D-Cartoon-Studio/releases): what is new in each version, and how to update
 
 ## Built with
 

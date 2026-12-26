@@ -135,7 +135,7 @@ flowchart TB
 | `server/` | The local API |
 | `server/providers/` | One plug-in for each kind of AI service |
 | `tests/` | Vitest tests |
-| `scripts/` | The Rhubarb download |
+| `scripts/` | The Rhubarb download, the start of the tests, and the check before a release |
 
 The server imports code from `src/document/` and `src/ai/`, so both sides check data with the same schemas. Code it imports must not depend on the browser.
 
@@ -803,7 +803,8 @@ npm test
 | `lipsync` | Rhubarb. Skipped if it is not set up, except on GitHub |
 | `start` | Starting the tests from a small drive letter |
 | `documents` | Links, totals, IDs and test names in the documents |
+| `releases` | What a version needs before it can be released |
 
 The tests use temporary folders and stand-ins for the AI services, so they need no keys and cost nothing. Drawing and exporting need a browser and are not covered. The check after each export and the sync test help there.
 
-GitHub runs all of this after every push. See [Automatic checks](features/19-automatic-checks/plan.md).
+GitHub runs all of this after every push and for pull requests. See [Automatic checks](features/19-automatic-checks/plan.md).

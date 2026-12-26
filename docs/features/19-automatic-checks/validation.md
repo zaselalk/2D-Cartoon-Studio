@@ -20,6 +20,7 @@ These were done on two short-lived branches. Do them again when the workflow cha
 | Requirement | Do this | This should happen | Last done |
 | --- | --- | --- | --- |
 | F19.1 | Push a branch and open the run on GitHub. | The type check, the build and as many tests as on the user's computer have run. | 26 December 2026 |
+| F19.1 | Open a pull request from a copy of the repository that belongs to someone else. | The same checks run, after the maintainer allowed it if it is their first. | |
 | F19.2 | On a branch for trying, push a type error, a failing test and a dead link, then remove the branch. | All three are named, and the commit is marked as failed. | 26 December 2026 |
 | F19.3 | Open the test step of the run. | No lip-sync test was skipped. The second run takes Rhubarb from the cache. | 26 December 2026 |
 | F19.4 | Read the workflow. | It names no secrets, and its permission is to read the contents only. | 26 December 2026 |
@@ -31,5 +32,6 @@ No automatic test covers F19.1, F19.2, F19.3, F19.4 and F19.5. They rest on the 
 
 These parts were not tried:
 
+- F19.1: a pull request from someone else, since there was none yet
 - F19.3: that the check fails when Rhubarb cannot be set up
 - F19.5: the limit of 15 minutes

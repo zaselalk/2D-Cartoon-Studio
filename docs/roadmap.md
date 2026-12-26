@@ -52,6 +52,7 @@ Cartoons you have already made will still open.
 
 | What you will be able to do | Details |
 | --- | --- |
+| **Get numbered versions,** with notes on what is new and how to update without losing your cartoons | [R22](requirements.md#r22-release-numbered-versions) |
 | **Start the studio with one command or one download,** without tools for programmers | [R10](requirements.md#r10-start-without-the-source-code) |
 | **Set up lip-sync on Mac and Linux** as easily as on Windows | [R14](requirements.md#r14-lip-sync-on-mac-and-linux) |
 | **Make a first video in 15 minutes** after the download, without paying for AI | [R21](requirements.md#r21-open-the-project-to-others) |

@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
-    "setup:lipsync": "node scripts/get-rhubarb.mjs"
+    "setup:lipsync": "node scripts/get-rhubarb.mjs",
+    "release:check": "node scripts/release-check.mjs"
   },
   "dependencies": {
     "mediabunny": "^1.66.8",

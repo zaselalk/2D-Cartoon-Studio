@@ -83,9 +83,9 @@ npm run typecheck
 npm test
 ```
 
-On 26 December 2026 the type check passed, and so did all 421 tests in 26 files. The tests also check these documents: links, totals, IDs and the names of tests.
+On 26 December 2026 the type check passed, and so did all 428 tests in 27 files. The tests also check these documents: links, totals, IDs and the names of tests.
 
-GitHub runs the same after every push, on Windows, and shows the result beside the commit. See [Automatic checks](features/19-automatic-checks/plan.md).
+GitHub runs the same after every push and for pull requests, on Windows, and shows the result beside the commit. See [Automatic checks](features/19-automatic-checks/plan.md). A version tag runs them too, and then makes a draft release. See [How to release a version](releases/README.md).
 
 **Not covered by automatic tests:** drawing on the canvas, playback, export and the screens. The check after each export and the sync test on the home page help, but someone has to run them.
 

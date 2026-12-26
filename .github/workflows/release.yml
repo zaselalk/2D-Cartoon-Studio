@@ -1,0 +1,60 @@
+# Makes a draft release for a version tag. A person reads and publishes it. What it has to do is in docs/features/20-releases/.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# One after the other, so that the second sees what the first one made.
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  ready:
+    name: Version and notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # All of it, to see whether the commit is on main.
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check the version and its notes
+        run: node scripts/release-check.mjs "$GITHUB_REF_NAME"
+
+  checks:
+    name: Checks
+    needs: ready
+    uses: ./.github/workflows/checks.yml
+
+  draft:
+    name: Draft
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The only job that may change anything. It installs no packages and runs none of our code.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Drafts are shown only to those who may write, so this cannot be done in the first job.
+      - name: Look for an earlier release of this version
+        run: |
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$releases"; then
+            echo "::error::$GITHUB_REF_NAME already has a release or a draft, and it was not changed. Delete the draft to make it again, or use a new number."
+            exit 1
+          fi
+      - name: Make the draft
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

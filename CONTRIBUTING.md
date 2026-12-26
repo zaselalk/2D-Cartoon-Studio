@@ -111,6 +111,10 @@ The tests also check the documents: links, totals, IDs and the names of tests. F
 - Say what you tested and what you did not. That is more useful than a promise that it works.
 - Add a picture or a short video if something looks different.
 
+GitHub runs the same checks on your pull request. If it is your first, they start after the maintainer has allowed it.
+
+Leave the version number as it is. The maintainer raises it for each [release](docs/releases/README.md).
+
 One person looks after this project in their own time, so an answer can take a while.
 
 **If you used an AI tool,** that is fine. Tools such as Claude Code read [AGENTS.md](AGENTS.md) by themselves. You are still the author: read every line, test it, and be able to explain it.

@@ -14,7 +14,7 @@ A change that breaks something is noticed within minutes, without anyone having 
 
 | ID | Requirement |
 | --- | --- |
-| F19.1 | Every push to GitHub, on any branch, runs the type check, the build and all tests on Windows. |
+| F19.1 | Every push to GitHub, on any branch, and every pull request from someone else’s copy runs the type check, the build and all tests on Windows. |
 | F19.2 | GitHub shows beside the commit whether it passed, and a failure names the step and the test. |
 | F19.3 | The lip-sync tests run too. If Rhubarb cannot be set up, the check fails instead of skipping them. |
 | F19.4 | The checks need no key, send nothing to an AI service, and can only read the repository. |
@@ -25,6 +25,6 @@ A change that breaks something is noticed within minutes, without anyone having 
 ## Not included
 
 - Opening a browser to test drawing and export ([R4](../../requirements.md#r4-test-drawing-and-export))
-- Mac and Linux, and changes sent by other people ([R21](../../requirements.md#r21-open-the-project-to-others))
+- Mac and Linux ([R21](../../requirements.md#r21-open-the-project-to-others))
 - Stopping a broken change from being merged. The check only reports
-- Releasing or publishing anything
+- Releasing or publishing anything ([F20](../20-releases/requirement.md))
