@@ -26,7 +26,7 @@ The [user guide](user-guide.md) shows how to use it.
 
 ## A solid base
 
-You will notice little of this, but the rest depends on it. Every change to the studio is going to be tested automatically, including whether the exported video still matches the preview. We are also deciding on a clearer look for the editor.
+You will notice little of this, but the rest depends on it. Every change to the studio is now tested automatically. Next, that will include whether the exported video still matches the preview. We are also deciding on a clearer look for the editor.
 
 ## Better cartoons
 

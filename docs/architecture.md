@@ -800,8 +800,10 @@ npm test
 | `story` | Turning AI answers into scenes |
 | `ai`, `models`, `usage` | Providers, suggestions and prices |
 | `server` | Saving, backups, the trash and assets |
-| `lipsync` | Rhubarb. Skipped if it is not set up |
+| `lipsync` | Rhubarb. Skipped if it is not set up, except on GitHub |
+| `start` | Starting the tests from a small drive letter |
+| `documents` | Links, totals, IDs and test names in the documents |
 
 The tests use temporary folders and stand-ins for the AI services, so they need no keys and cost nothing. Drawing and exporting need a browser and are not covered. The check after each export and the sync test help there.
 
-If every test file fails to load on Windows, see [Problems](../README.md#problems) in the readme.
+GitHub runs all of this after every push. See [Automatic checks](features/19-automatic-checks/plan.md).

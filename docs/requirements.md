@@ -7,10 +7,10 @@ Everything the studio does and everything it is going to do, in one list.
 
 | Mark | Meaning | Requirements |
 | --- | --- | --- |
-| ✅ | **Implemented.** It is in the code | 139, in 18 features |
-| ⬜ | **To be implemented.** It is planned | 70, in 21 items. Three more, in R1 and R21, are done |
+| ✅ | **Implemented.** It is in the code | 146, in 19 features |
+| ⬜ | **To be implemented.** It is planned | 68, in 20 items. Three more, in R1 and R21, are done |
 
-Implemented does not always mean tested. Of the 139, 118 have at least one automatic test, and 21 can only be checked by hand so far. The **Checked by** column says which. A test may cover only part of a requirement, and none of them looks at the screen or runs an export.
+Implemented does not always mean tested. Of the 146, 120 have at least one automatic test, and 26 can only be checked by hand so far. The **Checked by** column says which. A test may cover only part of a requirement, and none of them looks at the screen or runs an export.
 
 ## Implemented
 
@@ -34,6 +34,7 @@ Implemented does not always mean tested. Of the 139, 118 have at least one autom
 | ✅ [F16 Model choice](#f16-model-choice) | [Requirement](features/16-model-choice/requirement.md) · [Plan](features/16-model-choice/plan.md) · [Validation](features/16-model-choice/validation.md) |
 | ✅ [F17 Costs](#f17-costs) | [Requirement](features/17-costs/requirement.md) · [Plan](features/17-costs/plan.md) · [Validation](features/17-costs/validation.md) |
 | ✅ [F18 Library](#f18-library) | [Requirement](features/18-library/requirement.md) · [Plan](features/18-library/plan.md) · [Validation](features/18-library/validation.md) |
+| ✅ [F19 Automatic checks](#f19-automatic-checks) | [Requirement](features/19-automatic-checks/requirement.md) · [Plan](features/19-automatic-checks/plan.md) · [Validation](features/19-automatic-checks/validation.md) |
 
 ### F01 Cartoon files
 
@@ -264,11 +265,23 @@ Implemented does not always mean tested. Of the 139, 118 have at least one autom
 | ✅ | F18.7 | Items in another art style are marked. | Tests |
 | ✅ | F18.8 | Library items and cartoons are kept apart on disk. | Tests |
 
+### F19 Automatic checks
+
+| | ID | Requirement | Checked by |
+| :-: | --- | --- | --- |
+| ✅ | F19.1 | Every push to GitHub, on any branch, runs the type check, the build and all tests on Windows. | Hand |
+| ✅ | F19.2 | GitHub shows beside the commit whether it passed, and a failure names the step and the test. | Hand |
+| ✅ | F19.3 | The lip-sync tests run too. If Rhubarb cannot be set up, the check fails instead of skipping them. | Hand |
+| ✅ | F19.4 | The checks need no key, send nothing to an AI service, and can only read the repository. | Hand |
+| ✅ | F19.5 | A newer push to the same branch stops the older check, and a check that hangs is stopped after 15 minutes. | Hand |
+| ✅ | F19.6 | `npm test` works from a folder path with a small drive letter. Starting the tests another way from there gives a message that says what to do. | Tests |
+| ✅ | F19.7 | The tests also check the documents: links and headings exist, the totals in the requirements are right, IDs match the feature folders, and every test named in a validation exists. | Tests |
+
 ## To be implemented
 
 Each item says why it matters and what must be true when it is finished. The [roadmap](roadmap.md) says the same for people who use the studio, in short.
 
-- **The order** is that of this page. Milestone 1 comes first. After R1 to R4, milestones 2 and 3 can go on side by side.
+- **The order** is that of this page. Milestone 1 comes first. After R1, R2 and R4, milestones 2 and 3 can go on side by side.
 - **Numbers are names,** not an order. An item keeps its number when it moves.
 - **A feature folder** is made when work on an item starts.
 
@@ -301,15 +314,6 @@ Specs are only useful if the documents are right and a broken change is noticed.
 | :-: | --- | --- |
 | ⬜ | R2.1 | Everything listed above as wrong or missing is corrected. |
 | ⬜ | R2.2 | A change that alters behaviour also changes the documents. |
-
-#### R3 Check every change automatically
-
-**Why:** The type check and 415 tests exist, but run only when someone remembers. Needs R1.
-
-| | ID | Requirement |
-| :-: | --- | --- |
-| ⬜ | R3.1 | Every push runs the type check, the tests and the build, on Windows. |
-| ⬜ | R3.2 | Starting from a folder path with a small drive letter no longer breaks the tests, or gives a clear message. |
 
 #### R4 Test drawing and export
 

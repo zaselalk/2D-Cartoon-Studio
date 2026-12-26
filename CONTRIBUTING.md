@@ -102,7 +102,7 @@ npm test
 
 No test looks at the screens, drawing, playback or export. If you changed one of these, try it in the browser. For anything that changes what is drawn, also export a cartoon and see that all checks pass.
 
-On Windows, if every test file fails to load, see [Problems](README.md#problems).
+The tests also check the documents: links, totals, IDs and the names of tests. For only some of the tests, use `npm test -- tests/edit.test.ts`.
 
 ## Open a pull request
 

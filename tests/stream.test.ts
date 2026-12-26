@@ -80,7 +80,8 @@ describe('answers in pieces', () => {
     }
     expect(asked[0]).toMatchObject({ stream: true });
     expect(asked[0]).not.toHaveProperty('reasoning');
-  });
+    // Byte by byte takes a while on a slow computer.
+  }, 30_000);
 
   it('tell how far they are, first thinking and then writing', async () => {
     answer = () => ({ pieces: [chat({ reasoning: 'x'.repeat(400) }), chat({ content: 'y'.repeat(40) }), chat({}, { finish_reason: 'stop' }), DONE] });

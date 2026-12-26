@@ -62,9 +62,10 @@ npm test
 ```
 
 - Run both before saying that something is finished, and report failures as they are.
-- On Windows, start from a path with a capital drive letter (`C:\`), or every test file fails to load.
+- Start the tests with `npm test`, not with Vitest directly. For some of them, use `npm test -- tests/edit.test.ts`.
+- GitHub runs the same checks after every push. If you pushed, look at the result.
 - No test covers drawing on the canvas, playback, export or the screens. If you changed one of these, try it in the browser with `npm run dev`, or say clearly that you did not.
-- After changing documents, check that their links and headings still exist.
+- `npm test` also checks the documents: links, totals, IDs, and whether the tests named in a validation exist.
 
 ## Take care
 

@@ -83,7 +83,9 @@ npm run typecheck
 npm test
 ```
 
-On 26 December 2026 the type check passed, and so did all 415 tests in 24 files. On Windows, start from a folder path with a capital drive letter, or every test file fails to load. See [Problems](../README.md#problems).
+On 26 December 2026 the type check passed, and so did all 421 tests in 26 files. The tests also check these documents: links, totals, IDs and the names of tests.
+
+GitHub runs the same after every push, on Windows, and shows the result beside the commit. See [Automatic checks](features/19-automatic-checks/plan.md).
 
 **Not covered by automatic tests:** drawing on the canvas, playback, export and the screens. The check after each export and the sync test on the home page help, but someone has to run them.
 
@@ -100,7 +102,6 @@ On 26 December 2026 the type check passed, and so did all 415 tests in 24 files.
 | Limit | Effect |
 | --- | --- |
 | No production server | The studio runs only from its source folder |
-| No automatic checks on commits | A broken change is noticed only if someone runs the tests |
 | The lip-sync download is for Windows only | On other systems it has to be set up by hand |
 | Rhubarb recognises words only in English | Other languages go by sounds alone |
 | Export needs H.264 and AAC in the browser | Some browsers and systems cannot export |
@@ -113,4 +114,3 @@ On 26 December 2026 the type check passed, and so did all 415 tests in 24 files.
 | --- | --- |
 | How to run without the dev server: a small Node server, or a desktop app | [R10](requirements.md#r10-start-without-the-source-code) |
 | How to test drawing and export in a real browser | [R4](requirements.md#r4-test-drawing-and-export) |
-| Where the automatic checks run | [R3](requirements.md#r3-check-every-change-automatically) |

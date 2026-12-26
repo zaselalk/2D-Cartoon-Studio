@@ -111,7 +111,7 @@ AI keys are stored as plain text. They are kept away from the cartoons, so shari
 
 ## Problems
 
-**All tests fail with `Cannot read properties of undefined (reading 'config')`.** On Windows this happens when the terminal's folder starts with a small `c:`, as it can in VS Code. Go to the folder again with a capital letter, for example `cd "C:\path\to\the\project"`, and run the tests again.
+**"The tests cannot run from c:\…"** On Windows, some terminals write the drive with a small letter, as VS Code can. Use `npm test`, which takes care of it, or go to the folder again with a capital letter, for example `cd "C:\path\to\the\project"`.
 
 **"This browser cannot encode…" when exporting.** Try a lower resolution, or another browser.
 

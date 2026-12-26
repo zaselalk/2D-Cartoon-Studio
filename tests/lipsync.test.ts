@@ -8,8 +8,8 @@ import { lipSync, rhubarbPath } from '../server/lipsync';
 const program = rhubarbPath(join(import.meta.dirname, '..'));
 const { signal } = new AbortController();
 
-/** Needs `npm run setup:lipsync`. The recording is the sample that comes with Rhubarb. */
-describe.skipIf(!existsSync(program))('lip-sync with Rhubarb', () => {
+/** Needs `npm run setup:lipsync`, and is never left out of the automatic checks. The recording is the sample that comes with Rhubarb. */
+describe.skipIf(!existsSync(program) && !process.env.CI)('lip-sync with Rhubarb', () => {
   it.each([['en', 'pocketSphinx'], ['es', 'phonetic']])('gives mouth shapes in order for "%s" (%s)', async (language) => {
     const wav = (await readFile(join(dirname(program), 'extras', 'AdobeAfterEffects', 'demo', 'riddle.wav'))).toString('base64');
     const { cues } = await lipSync(program, { language, text: '', wav }, signal);
