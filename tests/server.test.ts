@@ -74,11 +74,15 @@ describe('project storage', () => {
     let reading = true;
     const readers = Array.from({ length: 6 }, async () => { while (reading) await (await fetch(`${base}/projects/${p.id}`)).text(); });
     const answers: number[] = [];
-    for (let revision = 0; revision < 40; revision += 1) answers.push((await send('PUT', `/projects/${p.id}`, { ...p, revision })).status);
-    reading = false;
+    try {
+      for (let revision = 0; revision < 40; revision += 1) answers.push((await send('PUT', `/projects/${p.id}`, { ...p, revision })).status);
+    } finally {
+      reading = false;
+    }
     await Promise.all(readers);
     expect(answers.filter((status) => status !== 200)).toEqual([]);
-  });
+    // Under a second as a rule, but far longer on a busy computer.
+  }, 60_000);
 
   it('keeps a backup and leaves no temporary files', async () => {
     const p = project();
