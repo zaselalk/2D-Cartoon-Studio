@@ -1,0 +1,36 @@
+name: Suggest an idea
+description: Something you would like to be able to do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look at the [roadmap](https://github.com/zaselalk/2D-Cartoon-Studio/blob/main/docs/roadmap.md) first. If your idea is there, add what you need to its issue, or open one here and name it.
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to do?
+      description: Say what you want to make or change, not only which button to add.
+      placeholder: I want my character to hold a cup of tea while they talk, because …
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?
+      description: What gets in the way? "I cannot" is a good answer.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: An example
+      description: A sketch, a link to a cartoon, or a scene where you would use it.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to help?
+      description: You do not have to.
+      options:
+        - label: I could write the spec or build it
+        - label: I could try it out when it is ready

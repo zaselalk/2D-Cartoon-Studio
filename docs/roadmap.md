@@ -9,7 +9,7 @@ This is version 0.1.0, a very early version. The plan has an order but no dates,
 | [What works today](#what-works-today) | From an idea to a checked video | ✅ Done |
 | [A solid base](#a-solid-base) | Mistakes in the studio are found before they reach you | Next |
 | [Better cartoons](#better-cartoons) | Livelier characters, light and weather, sound, and shots that tell the story | Planned |
-| [Easy to run, open to all](#easy-to-run-open-to-all) | A simple start on Windows, Mac and Linux, and a guide for contributors | Planned |
+| [Easy to run, open to all](#easy-to-run-open-to-all) | A simple start on Windows, Mac and Linux | Planned |
 | [Later](#later) | Moving cartoons, all languages at once, a spending limit, and help with publishing | Planned |
 
 ## What works today
@@ -55,7 +55,6 @@ Cartoons you have already made will still open.
 | **Start the studio with one command or one download,** without tools for programmers | [R10](requirements.md#r10-start-without-the-source-code) |
 | **Set up lip-sync on Mac and Linux** as easily as on Windows | [R14](requirements.md#r14-lip-sync-on-mac-and-linux) |
 | **Make a first video in 15 minutes** after the download, without paying for AI | [R21](requirements.md#r21-open-the-project-to-others) |
-| **Take part,** with a guide for contributors and clear places to report faults and share ideas | [R21](requirements.md#r21-open-the-project-to-others) |
 
 Work on this can go on beside the better cartoons.
 
@@ -83,4 +82,4 @@ The [vision](vision.md) says more about what the studio is for.
 
 [Open an issue](https://github.com/zaselalk/2D-Cartoon-Studio/issues) if something you need is missing, or if you want to build something on this page. Tell us what you would like to do, not only which button to add.
 
-To build something, start with [how we work from specs](features/README.md) and the [requirements](requirements.md#to-be-implemented), which say what each item has to do.
+To take part, read the [contributor guide](../CONTRIBUTING.md). To build something, also see [how we work from specs](features/README.md) and the [requirements](requirements.md#to-be-implemented), which say what each item has to do.

@@ -131,6 +131,15 @@ AI keys are stored as plain text. They are kept away from the cartoons, so shari
 
 TypeScript, React, Vite, [PixiJS](https://pixijs.com) for drawing, [Mediabunny](https://mediabunny.dev) for video, and Zod for checking data.
 
+## Taking part
+
+Reports, ideas, corrections and code are all welcome.
+
+- [Contributor guide](CONTRIBUTING.md): how to set the studio up, test and suggest a change
+- [Report a fault or suggest an idea](https://github.com/zaselalk/2D-Cartoon-Studio/issues/new/choose)
+- [Security](SECURITY.md): how to report a security problem in private
+- [Code of conduct](CODE_OF_CONDUCT.md): how we treat each other
+
 ## License
 
 [MIT](LICENSE)

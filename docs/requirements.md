@@ -8,7 +8,7 @@ Everything the studio does and everything it is going to do, in one list.
 | Mark | Meaning | Requirements |
 | --- | --- | --- |
 | ✅ | **Implemented.** It is in the code | 139, in 18 features |
-| ⬜ | **To be implemented.** It is planned | 71, in 21 items. Two more, in R1, are done |
+| ⬜ | **To be implemented.** It is planned | 70, in 21 items. Three more, in R1 and R21, are done |
 
 Implemented does not always mean tested. Of the 139, 118 have at least one automatic test, and 21 can only be checked by hand so far. The **Checked by** column says which. A test may cover only part of a requirement, and none of them looks at the screen or runs an export.
 
@@ -486,11 +486,13 @@ The studio becomes open source under the [MIT licence](../LICENSE).
 | ⬜ | R21.1 | R10 and R14 are done. |
 | ⬜ | R21.2 | The readme takes a newcomer on Windows, Mac or Linux from download to a first exported video without a key, in 15 minutes. Someone has followed it on each of the three. |
 | ⬜ | R21.3 | The automatic checks run on all three. |
-| ⬜ | R21.4 | A contributor guide says how to set up, test and suggest a change, how specs work, and where to add a service, an element or an action. |
+| ✅ | R21.4 | A contributor guide says how to set up, test and suggest a change, how specs work, and where to add a service, an element or an action. |
 | ⬜ | R21.5 | There is a code of conduct, a private way to report security problems, and forms for faults and ideas. |
 | ⬜ | R21.6 | The licences of everything the studio uses or downloads are listed, and allow it. |
 | ⬜ | R21.7 | The whole Git history has been checked for keys and private data, and what becomes public is agreed, including the email address in the commits. |
 | ⬜ | R21.8 | The repository is public, with a first numbered release and notes on what works and what does not. |
+
+The [contributor guide](../CONTRIBUTING.md), the [code of conduct](../CODE_OF_CONDUCT.md), the [security page](../SECURITY.md) and the forms are written. R21.5 is done once private reports are turned on at GitHub, which is only possible when the repository is public.
 
 **Not included:** a website, and packages for app stores.
 

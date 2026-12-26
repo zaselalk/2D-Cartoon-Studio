@@ -1,0 +1,74 @@
+name: Report a fault
+description: Something does not work, or looks or sounds wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. **Everyone can read this, so leave out AI keys and anything private.**
+        Is it a security problem? [Tell us in private](https://github.com/zaselalk/2D-Cartoon-Studio/security/advisories/new) instead.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What did you see or hear, and what did you expect? Copy the message if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: If it happens with the sample cartoon or the offline demo, say so. That helps the most.
+      placeholder: |
+        1. Make a new cartoon from the sample
+        2. Choose …
+        3. See …
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - Starting or installing the studio
+        - Idea, facts, script or storyboard
+        - Voices and lip-sync
+        - Pictures and drawings
+        - Timeline and editing
+        - Preview and playback
+        - Exporting a video
+        - Library
+        - AI services, models or costs
+        - Somewhere else
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options: [Windows, Mac, Linux, Another one]
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Your browser and its version
+      placeholder: Chrome 143
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the studio, and of Node.js
+      description: The first is in package.json. For the second, run node --version.
+      placeholder: 0.1.0, Node 24.19
+  - type: input
+    id: service
+    attributes:
+      label: AI service and model, if one was used
+      placeholder: The offline demo
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures, video or anything else
+      description: Drag files here. Check that no key can be seen in them.

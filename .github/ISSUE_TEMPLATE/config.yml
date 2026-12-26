@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/zaselalk/2D-Cartoon-Studio/security/advisories/new
+    about: In private. Please do not open an issue for it.
+  - name: Read the user guide
+    url: https://github.com/zaselalk/2D-Cartoon-Studio/blob/main/docs/user-guide.md
+    about: How to make a cartoon, step by step.
