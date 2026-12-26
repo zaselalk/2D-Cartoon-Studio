@@ -134,3 +134,10 @@ TypeScript, React, Vite, [PixiJS](https://pixijs.com) for drawing, [Mediabunny](
 ## License
 
 [MIT](LICENSE)
+
+## Developer
+
+Made by **Asela Priyadarshana**.
+
+- Website: [asela.dev](https://asela.dev)
+- LinkedIn: [linkedin.com/in/zaselalk](https://www.linkedin.com/in/zaselalk/)
